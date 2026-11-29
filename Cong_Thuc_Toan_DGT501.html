@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Giải Thích Công Thức Định Lý Lấy Mẫu (Sampling Theorem)</title>
+  <!-- MathJax để render công thức toán chuẩn sách giáo khoa -->
+  <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card-bg: #1e293b;
+      --card-border: #334155;
+      --primary: #38bdf8;
+      --primary-glow: rgba(56, 189, 248, 0.15);
+      --accent: #f43f5e;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --green: #10b981;
+      --amber: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text-main);
+      line-height: 1.6;
+      padding: 2rem 1rem;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.35rem 1rem;
+      background: var(--primary-glow);
+      border: 1px solid var(--primary);
+      color: var(--primary);
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 9999px;
+      margin-bottom: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 0.5rem;
+    }
+
+    p.subtitle {
+      color: var(--text-muted);
+      font-size: 1.05rem;
+    }
+
+    /* Math Box Presentation */
+    .math-hero {
+      background: linear-gradient(145deg, #1e293b, #0f172a);
+      border: 2px solid var(--primary);
+      box-shadow: 0 10px 30px var(--primary-glow);
+      border-radius: 16px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    .math-hero .formula-title {
+      font-size: 0.95rem;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-weight: 700;
+      margin-bottom: 1.25rem;
+    }
+
+    .math-hero .formula-display {
+      font-size: 1.8rem;
+      color: #fff;
+      margin: 1rem 0;
+      overflow-x: auto;
+      padding: 0.5rem 0;
+    }
+
+    /* Visual Diagram Card */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 1.75rem;
+      margin-bottom: 2rem;
+    }
+
+    .card h2 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--primary);
+    }
+
+    /* Anatomy Grid */
+    .anatomy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
+      margin-top: 1.5rem;
+    }
+
+    .anatomy-card {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      transition: all 0.2s ease;
+    }
+
+    .anatomy-card:hover {
+      border-color: var(--primary);
+      transform: translateY(-2px);
+    }
+
+    .symbol-tag {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 0.5rem;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .symbol-name {
+      font-weight: 600;
+      color: #fff;
+      font-size: 1.05rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .symbol-desc {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    /* Interactive Diagram Canvas */
+    .canvas-container {
+      background: #090d16;
+      border-radius: 10px;
+      padding: 1rem;
+      border: 1px solid var(--card-border);
+      margin-top: 1rem;
+      text-align: center;
+    }
+
+    canvas {
+      width: 100%;
+      max-width: 800px;
+      height: 260px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 1.5rem;
+      margin-top: 1rem;
+      font-size: 0.85rem;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+
+    /* Software Recommendation Table */
+    .soft-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+    }
+
+    .soft-table th, .soft-table td {
+      padding: 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .soft-table th {
+      color: var(--primary);
+      font-weight: 600;
+      font-size: 0.9rem;
+      text-transform: uppercase;
+    }
+
+    .soft-table td {
+      font-size: 0.92rem;
+    }
+
+    .soft-name {
+      font-weight: 700;
+      color: #fff;
+      font-size: 1rem;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--green);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <header>
+      <div class="badge">DGT501 • Digital Signal Processing</div>
+      <h1>Định Lý Lấy Mẫu (The Sampling Theorem)</h1>
+      <p class="subtitle">Trực quan hóa công thức và cách khôi phục sóng âm hoàn hảo từ các mẫu rời rạc</p>
+    </header>
+
+    <!-- FORMULA HERO SECTION -->
+    <div class="math-hero">
+      <div class="formula-title">Công thức tái tạo tín hiệu chuẩn (Reconstruction Formula)</div>
+      <div class="formula-display">
+        \[
+          x_a(t) = \sum_{n=-\infty}^{+\infty} x_a\left(\frac{n}{F_s}\right) \cdot g\left(t - \frac{n}{F_s}\right)
+        \]
+      </div>
+      <div style="margin-top: 1.5rem; color: var(--text-muted); font-size: 0.95rem;">
+        Trong đó hàm nội suy dạng xung chuông (Sinc function) là:
+      </div>
+      <div class="formula-display" style="font-size: 1.4rem; color: var(--primary);">
+        \[
+          g(t) = \frac{\sin(2\pi B t)}{2\pi B t}
+        \]
+      </div>
+      <div style="font-size: 0.95rem; color: #cbd5e1; margin-top: 1rem;">
+        Với điều kiện tần số lấy mẫu: <strong style="color: #38bdf8;">\(F_s > 2 F_{\max} = 2B\)</strong>
+      </div>
+    </div>
+
+    <!-- BÓC TÁCH TỪNG KÝ TỰ -->
+    <div class="card">
+      <h2>🔍 Bóc Tách Chi Tiết Từng Thành Phần Trong Công Thức</h2>
+      <div class="anatomy-grid">
+        
+        <div class="anatomy-card">
+          <div class="symbol-tag">\(x_a(t)\)</div>
+          <div class="symbol-name">Tín hiệu tương tự gốc</div>
+          <div class="symbol-desc">
+            Sóng âm liên tục trong đời thực tại thời điểm giây thứ \(t\). Chữ <code>a</code> viết tắt của <em>analog</em> (liên tục).
+          </div>
+        </div>
+
+        <div class="anatomy-card">
+          <div class="symbol-tag">\(\sum_{n=-\infty}^{+\infty}\)</div>
+          <div class="symbol-name">Tổng tích lũy vô hạn</div>
+          <div class="symbol-desc">
+            Cộng dồn tất cả các ngọn sóng chuông của từng mẫu \(n\) từ quá khứ đến tương lai lại với nhau.
+          </div>
+        </div>
+
+        <div class="anatomy-card">
+          <div class="symbol-tag">\(x_a\left(\frac{n}{F_s}\right) = x(n)\)</div>
+          <div class="symbol-name">Độ cao mẫu đo thứ n</div>
+          <div class="symbol-desc">
+            Chính là chấm đen máy tính lưu trong bộ nhớ. Đóng vai trò là <strong>chiều cao đỉnh sóng</strong> của hàm chuông thứ \(n\).
+          </div>
+        </div>
+
+        <div class="anatomy-card">
+          <div class="symbol-tag">\(g\left(t - \frac{n}{F_s}\right)\)</div>
+          <div class="symbol-name">Hàm nội suy Sinc trễ</div>
+          <div class="symbol-desc">
+            Dải sóng hình chuông mềm mại được dời tâm về đúng thời điểm đo \(t = n \cdot T = \frac{n}{F_s}\).
+          </div>
+        </div>
+
+        <div class="anatomy-card">
+          <div class="symbol-tag">\(F_s = \frac{1}{T}\)</div>
+          <div class="symbol-name">Tần số lấy mẫu</div>
+          <div class="symbol-desc">
+            Số lần máy tính bấm đo tín hiệu trong 1 giây (Hz). \(T\) là khoảng cách thời gian giữa 2 lần đo liên tiếp.
+          </div>
+        </div>
+
+        <div class="anatomy-card">
+          <div class="symbol-tag">\(B = F_{\max}\)</div>
+          <div class="symbol-name">Băng thông tín hiệu</div>
+          <div class="symbol-desc">
+            Nốt nhạc có tần số cao nhất trong tín hiệu. Định lý bắt buộc tốc độ đo phải nhanh hơn gấp đôi: \(F_s > 2B\).
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- MÔ PHỎNG ĐỒ THỊ TRỰC QUAN -->
+    <div class="card">
+      <h2>📊 Sơ Đồ Khôi Phục Sóng (Minh Họa Hình 1.4.6)</h2>
+      <p style="color: var(--text-muted); font-size: 0.95rem;">
+        Hình dưới đây mô phỏng chính xác cách các hàm chuông sinc (đường cong màu xám/xanh) cộng dồn với nhau để tạo thành đường sóng âm thanh mượt mà ban đầu (đường nét đứt màu đỏ):
+      </p>
+
+      <div class="canvas-container">
+        <canvas id="sincCanvas" width="800" height="260"></canvas>
+        <div class="legend">
+          <div class="legend-item">
+            <div class="legend-dot" style="background: #38bdf8;"></div>
+            <span>Các chấm đen mẫu \(x(n)\)</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background: #64748b;"></div>
+            <span>Các hàm chuông \(g(t - nT)\)</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background: #f43f5e;"></div>
+            <span>Sóng phục hồi \(x_a(t)\)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PHẦN MỀM HỖ TRỢ HỌC TOÁN -->
+    <div class="card">
+      <h2>🛠️ Top Phần Mềm Giúp Hiển Thị & Giải Thích Công Thức Toán Siêu Đẹp</h2>
+      <table class="soft-table">
+        <thead>
+          <tr>
+            <th>Phần mềm</th>
+            <th>Điểm mạnh vượt trội</th>
+            <th>Cách dùng tốt nhất</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <div class="soft-name">Mathpix Snip</div>
+              <span class="tag">Khuyên dùng số 1</span>
+            </td>
+            <td>Chụp ảnh bất kỳ công thức nào trong PDF -> Tự động chuyển thành LaTeX chuẩn, hiển thị cực đẹp và giải thích từng bước.</td>
+            <td>Cài app trên máy Mac/Win, bấm phím tắt chụp màn hình công thức trong slide.</td>
+          </tr>
+          <tr>
+            <td>
+              <div class="soft-name">Desmos / GeoGebra</div>
+              <span class="tag">Mô phỏng đồ thị</span>
+            </td>
+            <td>Vẽ đồ thị hàm số động, có thanh kéo trượt (slider) biến đổi tần số \(F_s\), \(B\) để nhìn thấy sóng biến đổi theo thời gian thực.</td>
+            <td>Mở web desmos.com, gõ <code>sin(x)/x</code> để thấy ngay hình dạng hàm sinc.</td>
+          </tr>
+          <tr>
+            <td>
+              <div class="soft-name">Wolfram Alpha</div>
+              <span class="tag">Bách khoa toàn thư</span>
+            </td>
+            <td>Giải toán, phân tích ý nghĩa công thức, tính tích phân, chuỗi Fourier và biến đổi Z chi tiết.</td>
+            <td>Nhập trực tiếp công thức vào wolframalpha.com để tra cứu nghiệm, đồ thị 3D.</td>
+          </tr>
+          <tr>
+            <td>
+              <div class="soft-name">VS Code + Math Preview</div>
+              <span class="tag">Lập trình & Đọc file</span>
+            </td>
+            <td>Extension "Markdown Preview Enhanced" giúp xem trước công thức LaTeX đẹp mắt ngay cạnh file code.</td>
+            <td>Cài extension trong VS Code, mở bất kỳ file markdown nào gõ công thức là hiện đẹp ngay.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <script>
+    // Vẽ đồ thị trực quan mô phỏng Figure 1.4.6
+    const canvas = document.getElementById('sincCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const samples = [
+      { n: -2, x: 1.2 },
+      { n: -1, x: 2.1 },
+      { n: 0, x: 2.7 },
+      { n: 1, x: 1.8 },
+      { n: 2, x: 0.6 }
+    ];
+
+    const T = 110; // pixel distance between samples
+    const centerX = W / 2;
+    const baseY = H * 0.75;
+    const scaleY = 55;
+
+    function sinc(x) {
+      if (Math.abs(x) < 0.0001) return 1.0;
+      const pix = Math.PI * x;
+      return Math.sin(pix) / pix;
+    }
+
+    // Clear
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw axis
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(30, baseY);
+    ctx.lineTo(W - 30, baseY);
+    ctx.stroke();
+
+    // Arrow
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(W - 30, baseY - 5);
+    ctx.lineTo(W - 20, baseY);
+    ctx.lineTo(W - 30, baseY + 5);
+    ctx.fill();
+
+    // Draw individual sinc curves
+    samples.forEach((s, idx) => {
+      const sX = centerX + s.n * T;
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let px = 30; px < W - 30; px += 2) {
+        const tVal = (px - sX) / T;
+        const yVal = baseY - s.x * sinc(tVal) * scaleY;
+        if (px === 30) ctx.moveTo(px, yVal);
+        else ctx.lineTo(px, yVal);
+      }
+      ctx.stroke();
+
+      // Sample vertical guide line
+      ctx.strokeStyle = '#1e293b';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(sX, baseY + 20);
+      ctx.lineTo(sX, baseY - s.x * scaleY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Tick label
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px "JetBrains Mono"';
+      ctx.textAlign = 'center';
+      const label = s.n === 0 ? 'nT' : (s.n > 0 ? `(n+${s.n})T` : `(n${s.n})T`);
+      ctx.fillText(label, sX, baseY + 25);
+
+      // Sample dot
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(sX, baseY - s.x * scaleY, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+
+    // Draw Reconstructed continuous sum xa(t)
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    for (let px = 60; px < W - 60; px += 2) {
+      let totalY = 0;
+      samples.forEach(s => {
+        const sX = centerX + s.n * T;
+        const tVal = (px - sX) / T;
+        totalY += s.x * sinc(tVal);
+      });
+      const py = baseY - totalY * scaleY;
+      if (px === 60) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  </script>
+</body>
+</html>
