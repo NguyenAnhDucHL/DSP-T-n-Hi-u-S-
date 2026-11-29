@@ -1,0 +1,149 @@
+"""Kiểm thử toàn diện 4 tầng kiến trúc MVC của ứng dụng Desktop AEC.
+
+Bao gồm:
+1. Tầng Model: AECConfig, AECResult, AudioSessionState.
+2. Tầng Service: ButterworthHighPass, DelayEstimator, NLMSFilter, PBFDAFFilter, AECService, AudioIOService.
+3. Tầng Controller & View: Khởi tạo MainWindowView (offscreen), kết nối Signal với AECController,
+   chuyển đổi thuật toán NLMS <-> PBFDAF và kiểm chứng chỉ số hiển thị.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import numpy as np
+
+_APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _APP_DIR not in sys.path:
+    sys.path.insert(0, _APP_DIR)
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from models.aec_models import AECConfig, AudioSessionState  # noqa: E402
+from services.adaptive_filters import NLMSFilter, PBFDAFFilter  # noqa: E402
+from services.aec_service import AECService  # noqa: E402
+from services.audio_io_service import AudioIOService  # noqa: E402
+from services.demo_service import DemoGeneratorService  # noqa: E402
+from services.dsp_modules import ButterworthHighPass, DelayEstimator  # noqa: E402
+import dsp_aec  # noqa: E402
+
+
+def test_model_and_dsp_modules() -> None:
+    """Kiểm thử tầng Model và các module DSP cơ bản (HighPass, Delay, Filters)."""
+    sr = 16000
+    demo_service = DemoGeneratorService()
+    x_far, d_mic, _ = demo_service.generate(sample_rate=sr, duration_s=1.0, delay_ms=25.0)
+
+    state = AudioSessionState(sample_rate=sr, x_far=x_far, d_mic=d_mic)
+    assert state.x_far is not None and len(state.x_far) == sr
+
+    hp = ButterworthHighPass(sample_rate=sr, cutoff_hz=85.0)
+    assert len(hp.filter(x_far)) == len(x_far)
+
+    delay = DelayEstimator(sample_rate=sr, max_delay_ms=100.0).estimate(x_far, d_mic)
+    assert abs(delay - 400) <= 30
+
+    nlms = NLMSFilter(filter_length=512, step_size=0.25)
+    e_nlms, _, _, _ = nlms.update(x_far, d_mic)
+    assert len(e_nlms) == len(d_mic) and np.any(nlms.weights != 0.0)
+    nlms.reset()
+    assert np.all(nlms.weights == 0.0)
+
+    pbfdaf = PBFDAFFilter(filter_length=512, step_size=0.30, block_size=128)
+    e_pb, _, _, _ = pbfdaf.update(x_far, d_mic)
+    assert len(e_pb) == len(d_mic) and np.any(pbfdaf.weights != 0.0)
+    pbfdaf.reset()
+    assert np.all(pbfdaf.weights == 0.0)
+
+    print("[PASS] Layer 1 & 2 (Models + DSP Modules + NLMS/PBFDAF Filters) verified.")
+
+
+def test_aec_service_both_engines() -> None:
+    """Kiểm thử tầng Service (`AECService`) với cả 2 bộ lọc NLMS và PBFDAF."""
+    sr = 16000
+    x_far, d_mic, s_near = DemoGeneratorService().generate(
+        sample_rate=sr, duration_s=4.0, delay_ms=25.0
+    )
+    aec_service = AECService()
+
+    for engine in ("NLMS", "PBFDAF"):
+        cfg = AECConfig(
+            sample_rate=sr,
+            engine=engine,
+            filter_length=1024,
+            step_size=0.30,
+            enable_aec=True,
+            enable_highpass=True,
+            enable_delay_align=True,
+            enable_dtd=True,
+            enable_postfilter=True,
+        )
+        res = aec_service.process(x_far, d_mic, cfg)
+
+        assert res.erle_db > 10.0, f"{engine} ERLE quá thấp: {res.erle_db:.2f} dB"
+        assert abs(res.delay_samples - 400) <= 25, f"Sai lệch căn trễ: {res.delay_samples}"
+
+        # Đảm bảo giọng nói người gần khi nói đè (1.9s..2.8s) không bị xóa mất
+        dt_slice = slice(int(1.9 * sr), int(2.8 * sr))
+        near_energy = float(np.mean(s_near[dt_slice] ** 2))
+        out_energy = float(np.mean(res.e_out[dt_slice] ** 2))
+        assert out_energy > 0.25 * near_energy, f"{engine} làm mất giọng nói đè!"
+
+        print(
+            f"[PASS] AECService [{engine}]: delay={res.delay_samples} samp, "
+            f"ERLE={res.erle_db:.2f} dB, DTD={res.dtd_ratio_pct:.1f}%, time={res.elapsed_ms:.1f} ms"
+        )
+
+
+def test_audio_io_service_wav_roundtrip() -> None:
+    """Kiểm thử đọc/ghi WAV PCM 16-bit trên `AudioIOService` (không cần GUI)."""
+    sr = 16000
+    x_far, d_mic, _ = DemoGeneratorService().generate(sample_rate=sr, duration_s=0.5)
+    audio_service = AudioIOService()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        p_before, p_after = audio_service.export_before_after(tmpdir, d_mic, x_far, sr)
+        assert os.path.isfile(p_before) and os.path.isfile(p_after)
+        loaded, loaded_sr = audio_service.load_wav_mono(p_before, target_sr=sr)
+        assert loaded_sr == sr and len(loaded) == len(d_mic)
+
+    print("[PASS] AudioIOService (WAV export & load roundtrip) verified.")
+
+
+def test_mvc_controller_and_view() -> None:
+    """Kiểm thử tầng View + Controller tích hợp đầy đủ qua PyQt5 offscreen."""
+    from PyQt5.QtWidgets import QApplication
+    from app import create_application
+
+    _qapp = QApplication.instance() or QApplication(sys.argv)
+    view, controller = create_application()
+
+    assert controller.state.last_result is not None
+    assert controller.state.last_result.erle_db > 8.0
+    assert "dB" in view.lbl_erle.text()
+
+    # Giả lập người dùng đổi thuật toán sang PBFDAF và bấm nút chạy
+    view.engine_combo.setCurrentText("PBFDAF")
+    view.run_aec_requested.emit()
+    assert controller.state.last_result is not None
+    assert controller.state.last_result.erle_db > 8.0
+
+    # Kiểm tra tương thích ngược qua dsp_aec facade
+    assert dsp_aec.AECConfig is AECConfig
+    assert dsp_aec.AECService is AECService
+
+    view.close()
+    print("[PASS] Layer 3 & 4 (MainWindowView + AECController + PyQt5 Signals) verified.")
+
+
+def run_all_tests() -> None:
+    """Chạy tuần tự toàn bộ kịch bản kiểm thử."""
+    test_model_and_dsp_modules()
+    test_aec_service_both_engines()
+    test_audio_io_service_wav_roundtrip()
+    test_mvc_controller_and_view()
+
+
+if __name__ == "__main__":
+    run_all_tests()

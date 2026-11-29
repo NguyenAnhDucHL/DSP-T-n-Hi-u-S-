@@ -10,6 +10,8 @@
 
 # Python cache & virtual environments
 __pycache__/
+.pytest_cache/
+.ruff_cache/
 *.py[cod]
 *$py.class
 *.so

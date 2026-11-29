@@ -1,0 +1,29 @@
+[project]
+name = "aec-desktop-app"
+version = "2.0.0"
+description = "Ứng dụng Desktop Khử Tiếng Vang Âm Học (AEC) — Kiến trúc 4 tầng MVC (Models - Services - Views - Controllers)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+    "matplotlib>=3.7.0",
+    "PyQt5>=5.15.0",
+    "sounddevice>=0.4.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+python_files = ["test_*.py"]
+testpaths = ["tests"]
+addopts = "-v"
+
+[tool.pyrefly]
+search-path = ["."]
