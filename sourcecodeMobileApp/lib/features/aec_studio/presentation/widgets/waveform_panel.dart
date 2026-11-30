@@ -1,0 +1,194 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import 'package:aec_mobile_app/app/theme/app_colors.dart';
+import 'package:aec_mobile_app/app/theme/app_tokens.dart';
+import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
+
+/// Khung vẽ so sánh sóng âm Loa x(n) và Micro d(n) vs Sau AEC e(n) + vùng nói đè DTD.
+class WaveformPanel extends StatelessWidget {
+  const WaveformPanel({super.key, required this.result});
+
+  final AecResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '1. Tín hiệu Loa tham chiếu x(n)',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              height: 82,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _AecWaveformPainter(
+                  primarySignal: result.xFar,
+                  primaryColor: AppColors.waveFar,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const Text(
+              '2. Micro có vang d(n) [Đỏ] vs Sau AEC e(n) [Xanh ngọc] + Nói đè [Cam]',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              height: 112,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _AecWaveformPainter(
+                  primarySignal: result.dMic,
+                  secondarySignal: result.eOut,
+                  dtdMask: result.dtdMask,
+                  primaryColor: AppColors.waveMic.withValues(alpha: 0.55),
+                  secondaryColor: AppColors.waveClean,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AecWaveformPainter extends CustomPainter {
+  const _AecWaveformPainter({
+    required this.primarySignal,
+    this.secondarySignal,
+    this.dtdMask,
+    required this.primaryColor,
+    this.secondaryColor,
+  });
+
+  final Float64List primarySignal;
+  final Float64List? secondarySignal;
+  final List<bool>? dtdMask;
+  final Color primaryColor;
+  final Color? secondaryColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bgPaint = Paint()..color = AppColors.surfaceSoft;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10)),
+      bgPaint,
+    );
+
+    final gridPaint = Paint()
+      ..color = AppColors.border
+      ..strokeWidth = 1.0;
+
+    final midY = size.height * 0.5;
+    canvas.drawLine(Offset(0, midY), Offset(size.width, midY), gridPaint);
+    canvas.drawLine(
+      Offset(0, size.height * 0.25),
+      Offset(size.width, size.height * 0.25),
+      gridPaint,
+    );
+    canvas.drawLine(
+      Offset(0, size.height * 0.75),
+      Offset(size.width, size.height * 0.75),
+      gridPaint,
+    );
+
+    final n = primarySignal.length;
+    if (n < 2) return;
+
+    final mask = dtdMask;
+    if (mask != null && mask.length == n) {
+      final dtdPaint = Paint()..color = AppColors.waveDtd.withValues(alpha: 0.18);
+      final bins = math.max(1, size.width.round());
+      final step = n / bins;
+      for (var px = 0; px < bins; px++) {
+        final s = (px * step).floor();
+        final e = math.min(n, ((px + 1) * step).ceil());
+        var hasDt = false;
+        for (var i = s; i < e; i++) {
+          if (mask[i]) {
+            hasDt = true;
+            break;
+          }
+        }
+        if (hasDt) {
+          canvas.drawRect(
+            Rect.fromLTWH(px.toDouble(), 0, 1.5, size.height),
+            dtdPaint,
+          );
+        }
+      }
+    }
+
+    var peak = 0.25;
+    for (var i = 0; i < n; i++) {
+      final a = primarySignal[i].abs();
+      if (a > peak) peak = a;
+    }
+    final sec = secondarySignal;
+    if (sec != null) {
+      for (var i = 0; i < math.min(n, sec.length); i++) {
+        final a = sec[i].abs();
+        if (a > peak) peak = a;
+      }
+    }
+
+    _drawWaveEnvelope(canvas, size, primarySignal, peak, primaryColor);
+    if (sec != null && secondaryColor != null) {
+      _drawWaveEnvelope(canvas, size, sec, peak, secondaryColor!);
+    }
+  }
+
+  void _drawWaveEnvelope(
+    Canvas canvas,
+    Size size,
+    Float64List data,
+    double peak,
+    Color color,
+  ) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+
+    final bins = math.max(1, size.width.round());
+    final step = data.length / bins;
+    final midY = size.height * 0.5;
+    final scaleY = (size.height * 0.44) / peak;
+
+    for (var px = 0; px < bins; px++) {
+      final s = (px * step).floor();
+      final e = math.min(data.length, ((px + 1) * step).ceil());
+      if (s >= e) continue;
+      var minVal = data[s];
+      var maxVal = data[s];
+      for (var i = s + 1; i < e; i++) {
+        final v = data[i];
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+      }
+      final x = px.toDouble();
+      canvas.drawLine(
+        Offset(x, midY - maxVal * scaleY),
+        Offset(x, midY - minVal * scaleY),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AecWaveformPainter oldDelegate) {
+    return oldDelegate.primarySignal != primarySignal ||
+        oldDelegate.secondarySignal != secondarySignal ||
+        oldDelegate.dtdMask != dtdMask;
+  }
+}

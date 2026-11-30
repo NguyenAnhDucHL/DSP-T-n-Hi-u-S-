@@ -1,0 +1,73 @@
+import 'package:aec_mobile_app/core/errors/app_error.dart';
+import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
+import 'package:aec_mobile_app/data/services/aec_dsp_service.dart';
+import 'package:aec_mobile_app/data/services/demo_signal_service.dart';
+import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
+import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
+
+/// Cài đặt cụ thể của `AecRepository` kết nối các Data Service (`lib/data/repositories/`).
+class AecRepositoryImpl implements AecRepository {
+  AecRepositoryImpl({
+    required AecDspService dspService,
+    required DemoSignalService demoService,
+    required NativeAudioChannelService nativeAudioService,
+  })  : _dspService = dspService,
+        _demoService = demoService,
+        _nativeAudioService = nativeAudioService;
+
+  final AecDspService _dspService;
+  final DemoSignalService _demoService;
+  final NativeAudioChannelService _nativeAudioService;
+
+  @override
+  DemoAudioSignals generateDemoSignals({
+    int sampleRate = 16000,
+    double durationS = 3.5,
+    double delayMs = 25.0,
+  }) {
+    return _demoService.generate(
+      sampleRate: sampleRate,
+      durationS: durationS,
+      delayMs: delayMs,
+    );
+  }
+
+  @override
+  AecResult runDspPipeline({
+    required DemoAudioSignals signals,
+    required AecConfig config,
+  }) {
+    final effectiveConfig = config.engine == AecEngineType.hardwareOs
+        ? config.copyWith(engine: AecEngineType.pbfdaf)
+        : config;
+    return _dspService.process(signals.xFar, signals.dMic, effectiveConfig);
+  }
+
+  @override
+  Future<NativeAecCapabilities> getHardwareCapabilities() {
+    return _nativeAudioService.getCapabilities();
+  }
+
+  @override
+  Future<bool> setAudioRoute(AudioRouteType route) {
+    return _nativeAudioService.setAudioRoute(route);
+  }
+
+  @override
+  Future<AppResult<bool>> startHardwareLoopback({
+    required bool enableAec,
+    required bool enableNs,
+    required AudioRouteType route,
+  }) {
+    return _nativeAudioService.startLiveLoopback(
+      enableAec: enableAec,
+      enableNs: enableNs,
+      route: route,
+    );
+  }
+
+  @override
+  Future<void> stopHardwareLoopback() {
+    return _nativeAudioService.stopLiveLoopback();
+  }
+}
