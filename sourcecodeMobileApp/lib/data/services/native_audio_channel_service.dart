@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/services.dart';
 
 import 'package:aec_mobile_app/core/config/app_config.dart';
@@ -229,6 +230,125 @@ class NativeAudioChannelService {
   Future<void> stopLanCamera() async {
     try {
       await _channel.invokeMethod<bool>('stopLanCamera');
+    } on MissingPluginException {
+      // Bỏ qua
+    } on PlatformException {
+      // Bỏ qua
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // API Thu-Phát Thật (Loa -> Phòng -> Micro) & Nghe lại cho Tab 1 DSP Studio
+  // ---------------------------------------------------------------------------
+
+  static Uint8List float64ToPcm16Bytes(Float64List signal) {
+    final out = Uint8List(signal.length * 2);
+    final bd = ByteData.sublistView(out);
+    for (var i = 0; i < signal.length; i++) {
+      final v = signal[i].clamp(-1.0, 1.0);
+      bd.setInt16(i * 2, (v * 32767.0).round(), Endian.little);
+    }
+    return out;
+  }
+
+  static Float64List pcm16BytesToFloat64(Uint8List bytes) {
+    final sampleCount = bytes.length ~/ 2;
+    final out = Float64List(sampleCount);
+    final bd = ByteData.sublistView(bytes);
+    for (var i = 0; i < sampleCount; i++) {
+      out[i] = bd.getInt16(i * 2, Endian.little) / 32768.0;
+    }
+    return out;
+  }
+
+  Future<AppResult<bool>> startLiveProbeRecording({
+    required Float64List probeSignal,
+    bool speakerphone = true,
+  }) async {
+    try {
+      final probeBytes = float64ToPcm16Bytes(probeSignal);
+      await _channel.invokeMethod<bool>('startLiveProbeRecording', {
+        'probePcm': probeBytes,
+        'speakerphone': speakerphone,
+      });
+      return const AppSuccess(true);
+    } on MissingPluginException catch (e) {
+      return AppError(
+        AppFailure(
+          code: 'MISSING_NATIVE_PLUGIN',
+          message: 'Tính năng thu Micro thật cần chạy trực tiếp trên điện thoại Android hoặc iOS.',
+          cause: e,
+        ),
+      );
+    } on PlatformException catch (e) {
+      return AppError(
+        AppFailure(
+          code: e.code,
+          message: e.message ?? 'Không thể bắt đầu thu âm trực tiếp từ Micro.',
+          cause: e,
+        ),
+      );
+    }
+  }
+
+  Future<AppResult<Float64List>> stopLiveProbeRecording() async {
+    try {
+      final recorded = await _channel.invokeMethod<Uint8List>('stopLiveProbeRecording');
+      if (recorded == null || recorded.isEmpty) {
+        return const AppError(
+          AppFailure(
+            code: 'EMPTY_CAPTURE',
+            message: 'Chưa thu được đủ dữ liệu từ Micro. Hãy thử thu ít nhất 1 giây rồi bấm Dừng.',
+          ),
+        );
+      }
+      return AppSuccess(pcm16BytesToFloat64(recorded));
+    } on MissingPluginException catch (e) {
+      return AppError(
+        AppFailure(
+          code: 'MISSING_NATIVE_PLUGIN',
+          message: 'Tính năng thu Micro thật cần chạy trực tiếp trên điện thoại Android hoặc iOS.',
+          cause: e,
+        ),
+      );
+    } on PlatformException catch (e) {
+      return AppError(
+        AppFailure(
+          code: e.code,
+          message: e.message ?? 'Không thể dừng và lấy dữ liệu thu âm Micro.',
+          cause: e,
+        ),
+      );
+    }
+  }
+
+  Future<AppResult<bool>> playFloatSignal(
+    Float64List signal, {
+    bool speakerphone = true,
+  }) async {
+    try {
+      final pcmBytes = float64ToPcm16Bytes(signal);
+      await _channel.invokeMethod<bool>('playPcmClip', {
+        'pcm': pcmBytes,
+        'speakerphone': speakerphone,
+      });
+      return const AppSuccess(true);
+    } on MissingPluginException {
+      return const AppSuccess(false);
+    } on PlatformException catch (e) {
+      return AppError(
+        AppFailure(
+          code: e.code,
+          message: e.message ?? 'Không thể phát âm thanh ra loa.',
+          cause: e,
+        ),
+      );
+    }
+  }
+
+  Future<void> stopClipPlayback() async {
+    try {
+      await _channel.invokeMethod<bool>('stopPcmClip');
     } on MissingPluginException {
       // Bỏ qua
     } on PlatformException {

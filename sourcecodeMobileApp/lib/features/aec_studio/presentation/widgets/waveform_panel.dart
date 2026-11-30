@@ -16,18 +16,30 @@ class WaveformPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      elevation: 0.5,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: const BorderSide(color: AppColors.border),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '1. Tín hiệu Loa tham chiếu x(n)',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '1. Tín hiệu Loa tham chiếu x(n)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                  ),
+                ),
+                _legendDot('Loa x(n)', AppColors.waveFar),
+              ],
             ),
-            const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: 6),
             SizedBox(
-              height: 82,
+              height: 70,
               width: double.infinity,
               child: CustomPaint(
                 painter: _AecWaveformPainter(
@@ -36,14 +48,24 @@ class WaveformPanel extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: 12),
             const Text(
-              '2. Micro có vang d(n) [Đỏ] vs Sau AEC e(n) [Xanh ngọc] + Nói đè [Cam]',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              '2. So sánh trước & sau khử tiếng vang',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
             ),
-            const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                _legendDot('Mic gốc d(n)', AppColors.waveMic),
+                _legendDot('Sau AEC e(n)', AppColors.waveClean),
+                _legendDot('Nói đè DTD', AppColors.waveDtd),
+              ],
+            ),
+            const SizedBox(height: 6),
             SizedBox(
-              height: 112,
+              height: 100,
               width: double.infinity,
               child: CustomPaint(
                 painter: _AecWaveformPainter(
@@ -58,6 +80,28 @@ class WaveformPanel extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _legendDot(String text, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
     );
   }
 }

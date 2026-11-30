@@ -10,6 +10,8 @@ class LiveHardwareState {
     this.enableHardwareAec = true,
     this.enableNoiseSuppressor = true,
     this.isLiveRunning = false,
+    this.liveRmsDb = -60.0,
+    this.liveWaveform = const [],
     this.statusMessage = 'Sẵn sàng kiểm tra phần cứng Audio AEC.',
     this.errorMessage,
   });
@@ -26,6 +28,8 @@ class LiveHardwareState {
   final bool enableHardwareAec;
   final bool enableNoiseSuppressor;
   final bool isLiveRunning;
+  final double liveRmsDb;
+  final List<double> liveWaveform;
   final String statusMessage;
   final String? errorMessage;
 
@@ -36,6 +40,8 @@ class LiveHardwareState {
     bool? enableHardwareAec,
     bool? enableNoiseSuppressor,
     bool? isLiveRunning,
+    double? liveRmsDb,
+    List<double>? liveWaveform,
     String? statusMessage,
     String? errorMessage,
     bool clearError = false,
@@ -47,6 +53,8 @@ class LiveHardwareState {
       enableHardwareAec: enableHardwareAec ?? this.enableHardwareAec,
       enableNoiseSuppressor: enableNoiseSuppressor ?? this.enableNoiseSuppressor,
       isLiveRunning: isLiveRunning ?? this.isLiveRunning,
+      liveRmsDb: liveRmsDb ?? this.liveRmsDb,
+      liveWaveform: liveWaveform ?? this.liveWaveform,
       statusMessage: statusMessage ?? this.statusMessage,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );

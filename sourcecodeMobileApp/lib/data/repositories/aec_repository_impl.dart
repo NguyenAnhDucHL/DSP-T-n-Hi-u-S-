@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/services/aec_dsp_service.dart';
@@ -41,6 +43,41 @@ class AecRepositoryImpl implements AecRepository {
         ? config.copyWith(engine: AecEngineType.pbfdaf)
         : config;
     return _dspService.process(signals.xFar, signals.dMic, effectiveConfig);
+  }
+
+  @override
+  Stream<Uint8List> get liveMicPcmStream => _nativeAudioService.micPcmStream;
+
+  @override
+  Future<AppResult<bool>> startLiveProbeRecording({
+    required Float64List probeSignal,
+    bool speakerphone = true,
+  }) {
+    return _nativeAudioService.startLiveProbeRecording(
+      probeSignal: probeSignal,
+      speakerphone: speakerphone,
+    );
+  }
+
+  @override
+  Future<AppResult<Float64List>> stopLiveProbeRecording() {
+    return _nativeAudioService.stopLiveProbeRecording();
+  }
+
+  @override
+  Future<AppResult<bool>> playAudioSignal(
+    Float64List signal, {
+    bool speakerphone = true,
+  }) {
+    return _nativeAudioService.playFloatSignal(
+      signal,
+      speakerphone: speakerphone,
+    );
+  }
+
+  @override
+  Future<void> stopAudioPlayback() {
+    return _nativeAudioService.stopClipPlayback();
   }
 
   @override

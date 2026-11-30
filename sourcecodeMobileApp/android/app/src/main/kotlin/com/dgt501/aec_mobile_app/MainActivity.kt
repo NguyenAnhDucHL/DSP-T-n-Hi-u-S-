@@ -70,6 +70,15 @@ class MainActivity : FlutterActivity() {
     @Volatile
     private var videoStreamSink: EventChannel.EventSink? = null
 
+    // --- Live Probe & Clip Playback (Tab 1) ---
+    private val isProbeRecording = AtomicBoolean(false)
+    private var probeRecThread: Thread? = null
+    private var probePlayThread: Thread? = null
+    private val probeCapturedStream = ByteArrayOutputStream()
+    private val probeLock = Any()
+    private val isClipPlaying = AtomicBoolean(false)
+    private var clipThread: Thread? = null
+
     // --- Live Loopback (Tab 2) ---
     private val isLoopbackRunning = AtomicBoolean(false)
     private var loopbackThread: Thread? = null
@@ -184,6 +193,39 @@ class MainActivity : FlutterActivity() {
                         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
                         @Suppress("DEPRECATION")
                         audioManager.isSpeakerphoneOn = (route == "speakerphone")
+                        result.success(true)
+                    }
+
+                    "startLiveProbeRecording" -> {
+                        val probePcm = call.argument<ByteArray>("probePcm")
+                        val speakerphone = call.argument<Boolean>("speakerphone") ?: true
+                        if (probePcm == null || probePcm.isEmpty()) {
+                            result.error("INVALID_ARGS", "Thiếu dữ liệu probePcm.", null)
+                        } else {
+                            stopClipPlayback()
+                            stopHardwareAecLoopback()
+                            stopLanAudio()
+                            startLiveProbeRecording(probePcm, speakerphone, result)
+                        }
+                    }
+
+                    "stopLiveProbeRecording" -> {
+                        val bytes = stopLiveProbeRecordingInternal()
+                        result.success(bytes)
+                    }
+
+                    "playPcmClip" -> {
+                        val pcm = call.argument<ByteArray>("pcm")
+                        val speakerphone = call.argument<Boolean>("speakerphone") ?: true
+                        if (pcm == null || pcm.isEmpty()) {
+                            result.success(true)
+                        } else {
+                            playPcmClipAudio(pcm, speakerphone, result)
+                        }
+                    }
+
+                    "stopPcmClip" -> {
+                        stopClipPlayback()
                         result.success(true)
                     }
 
@@ -318,6 +360,17 @@ class MainActivity : FlutterActivity() {
                         val read = recorder.read(frame, 0, frame.size)
                         if (read > 0) {
                             player.write(frame, 0, read)
+                            val sink = audioStreamSink
+                            if (sink != null) {
+                                val bytes = ByteArray(read * 2)
+                                ByteBuffer.wrap(bytes)
+                                    .order(ByteOrder.LITTLE_ENDIAN)
+                                    .asShortBuffer()
+                                    .put(frame, 0, read)
+                                mainHandler.post {
+                                    audioStreamSink?.success(bytes)
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -783,7 +836,185 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
     }
 
+    // =========================================================================
+    // 0. LIVE PROBE START/STOP RECORDING & CLIP PLAYBACK (TAB 1 DSP STUDIO)
+    // =========================================================================
+
+    private fun startLiveProbeRecording(
+        probePcm: ByteArray,
+        speakerphone: Boolean,
+        result: MethodChannel.Result
+    ) {
+        if (!ensureMicPermission(result)) return
+        stopLiveProbeRecordingInternal()
+
+        try {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audioManager.mode = AudioManager.MODE_NORMAL
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = speakerphone
+
+            val minRecBuf = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(1280)
+
+            val minPlayBuf = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(1280)
+
+            val recorder = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minRecBuf * 2
+            )
+            val player = buildAudioTrack(minPlayBuf * 2, voiceUsage = false)
+
+            synchronized(probeLock) {
+                probeCapturedStream.reset()
+            }
+            isProbeRecording.set(true)
+            recorder.startRecording()
+            player.play()
+
+            probePlayThread = Thread {
+                try {
+                    var offset = 0
+                    val chunkSize = 1280
+                    while (isProbeRecording.get()) {
+                        val toWrite = minOf(chunkSize, probePcm.size - offset)
+                        val written = player.write(probePcm, offset, toWrite)
+                        if (written <= 0) break
+                        offset += written
+                        if (offset >= probePcm.size) {
+                            offset = 0 // Lặp liên tục cho đến khi người dùng bấm Dừng
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try {
+                        player.stop()
+                        player.release()
+                    } catch (_: Exception) {}
+                }
+            }.apply {
+                name = "AEC-Probe-Play"
+                start()
+            }
+
+            probeRecThread = Thread {
+                val chunk = ByteArray(640)
+                try {
+                    while (isProbeRecording.get()) {
+                        val read = recorder.read(chunk, 0, chunk.size)
+                        if (read > 0) {
+                            synchronized(probeLock) {
+                                probeCapturedStream.write(chunk, 0, read)
+                            }
+                            val sink = audioStreamSink
+                            if (sink != null) {
+                                val copy = chunk.copyOf(read)
+                                mainHandler.post { audioStreamSink?.success(copy) }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try {
+                        recorder.stop()
+                        recorder.release()
+                    } catch (_: Exception) {}
+                }
+            }.apply {
+                name = "AEC-Probe-Record"
+                start()
+            }
+
+            result.success(true)
+        } catch (exc: Exception) {
+            stopLiveProbeRecordingInternal()
+            result.error("PROBE_CAPTURE_ERROR", exc.localizedMessage ?: exc.toString(), null)
+        }
+    }
+
+    private fun stopLiveProbeRecordingInternal(): ByteArray {
+        isProbeRecording.set(false)
+        try {
+            probeRecThread?.join(400)
+        } catch (_: InterruptedException) {}
+        try {
+            probePlayThread?.join(400)
+        } catch (_: InterruptedException) {}
+        probeRecThread = null
+        probePlayThread = null
+        return synchronized(probeLock) {
+            val bytes = probeCapturedStream.toByteArray()
+            probeCapturedStream.reset()
+            bytes
+        }
+    }
+
+    private fun playPcmClipAudio(
+        pcm: ByteArray,
+        speakerphone: Boolean,
+        result: MethodChannel.Result
+    ) {
+        stopClipPlayback()
+        isClipPlaying.set(true)
+        clipThread = Thread {
+            var player: AudioTrack? = null
+            try {
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.mode = AudioManager.MODE_NORMAL
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = speakerphone
+
+                val minPlayBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(1280)
+                player = buildAudioTrack(minPlayBuf * 2, voiceUsage = false)
+                player.play()
+                var offset = 0
+                val chunkSize = 1280
+                while (isClipPlaying.get() && offset < pcm.size) {
+                    val toWrite = minOf(chunkSize, pcm.size - offset)
+                    val written = player.write(pcm, offset, toWrite)
+                    if (written <= 0) break
+                    offset += written
+                }
+            } catch (_: Exception) {
+            } finally {
+                isClipPlaying.set(false)
+                try {
+                    player?.stop()
+                    player?.release()
+                } catch (_: Exception) {}
+            }
+        }.apply {
+            name = "AEC-Clip-Play"
+            start()
+        }
+        result.success(true)
+    }
+
+    private fun stopClipPlayback() {
+        isClipPlaying.set(false)
+        try {
+            clipThread?.join(250)
+        } catch (_: InterruptedException) {}
+        clipThread = null
+    }
+
     override fun onDestroy() {
+        stopLiveProbeRecordingInternal()
+        stopClipPlayback()
         stopHardwareAecLoopback()
         stopLanAudio()
         stopLanCamera()

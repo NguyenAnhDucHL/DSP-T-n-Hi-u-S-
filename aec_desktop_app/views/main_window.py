@@ -225,11 +225,11 @@ class MainWindowView(QMainWindow):
         main_layout.addWidget(sidebar)
         main_layout.addWidget(plot_frame, stretch=1)
 
-        # Tab 2: Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile)
+        # Tab 2: Gọi Video & Thoại LAN 2 chiều (Desktop Python <-> Mobile Flutter)
         self.lan_call_view = LanCallView()
 
         self.tabs.addTab(dsp_tab, "1. Phòng thí nghiệm DSP & Biểu đồ")
-        self.tabs.addTab(self.lan_call_view, "2. Gọi Video / Thoại LAN (Demo AEC 2 chiều)")
+        self.tabs.addTab(self.lan_call_view, "2. Gọi Video / Thoại LAN (Desktop ↔ Mobile Flutter)")
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Phát tín hiệu trước khi đóng cửa sổ để Controller dừng sạch socket/camera/audio."""

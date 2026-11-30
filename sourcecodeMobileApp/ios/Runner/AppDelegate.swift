@@ -21,9 +21,9 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
 /// Cầu nối Native iOS cho ứng dụng AEC Mobile Studio (DGT501).
 ///
 /// Hỗ trợ:
-/// 1. Hardware AEC (AVAudioEngine VoiceProcessingIO) ở chế độ Loopback.
-/// 2. Full-Duplex LAN Call Audio 16 kHz Mono Int16 PCM + chuyển Bật/Tắt AEC nóng.
-/// 3. Native Camera Capture (AVCaptureSession -> JPEG ~9 fps) cho Video Call qua mạng LAN.
+/// 1. Live Probe Capture (Tab 1 DSP Studio): phát loa + thu micro thật 16 kHz (không qua Hardware AEC) + nghe lại WAV/PCM.
+/// 2. Live Hardware Loopback (Tab 2): thu-phát với VoiceProcessingIO + đẩy PCM stream vẽ sóng giọng nói live.
+/// 3. Full-Duplex LAN Call Audio & Camera Capture (Tab 3): gọi Video & Thoại 2 chiều với Desktop Python.
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
   private let channelName = "dgt501.aec/audio"
@@ -32,6 +32,15 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
 
   private let audioStreamHandler = BinaryEventStreamHandler()
   private let videoStreamHandler = BinaryEventStreamHandler()
+
+  // Live Probe & Clip Playback (Tab 1)
+  private var probeEngine: AVAudioEngine?
+  private var probePlayerNode: AVAudioPlayerNode?
+  private let probeSyncQueue = DispatchQueue(label: "dgt501.aec.probe")
+  private var probeCapturedData = Data()
+  private var isProbeRecording = false
+  private var clipEngine: AVAudioEngine?
+  private var clipPlayerNode: AVAudioPlayerNode?
 
   // Loopback (Tab 2)
   private var loopbackEngine: AVAudioEngine?
@@ -114,11 +123,37 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
         result(FlutterError(code: "ROUTE_ERROR", message: error.localizedDescription, details: nil))
       }
 
+    case "startLiveProbeRecording":
+      let args = call.arguments as? [String: Any]
+      guard let typed = args?["probePcm"] as? FlutterStandardTypedData else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Thiếu dữ liệu probePcm.", details: nil))
+        return
+      }
+      let speakerphone = args?["speakerphone"] as? Bool ?? true
+      stopAllAudioEngines()
+      startLiveProbeRecording(probePcm: typed.data, speakerphone: speakerphone, result: result)
+
+    case "stopLiveProbeRecording":
+      stopLiveProbeRecording(result: result)
+
+    case "playPcmClip":
+      let args = call.arguments as? [String: Any]
+      guard let typed = args?["pcm"] as? FlutterStandardTypedData else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Thiếu dữ liệu pcm.", details: nil))
+        return
+      }
+      let speakerphone = args?["speakerphone"] as? Bool ?? true
+      playPcmClip(pcmData: typed.data, speakerphone: speakerphone, result: result)
+
+    case "stopPcmClip":
+      stopPcmClip()
+      result(true)
+
     case "startLiveLoopback":
       let args = call.arguments as? [String: Any]
       let enableAec = args?["enableAec"] as? Bool ?? true
       let speakerphone = args?["speakerphone"] as? Bool ?? true
-      stopLanAudio()
+      stopAllAudioEngines()
       startVoiceProcessingLoopback(enableAec: enableAec, speakerphone: speakerphone, result: result)
 
     case "stopLiveLoopback":
@@ -129,7 +164,7 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       let args = call.arguments as? [String: Any]
       let enableAec = args?["enableAec"] as? Bool ?? true
       let speakerphone = args?["speakerphone"] as? Bool ?? true
-      stopVoiceProcessingLoopback()
+      stopAllAudioEngines()
       startLanAudioEngine(enableAec: enableAec, speakerphone: speakerphone, result: result)
 
     case "setLanAec":
@@ -165,7 +200,245 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     }
   }
 
-  // MARK: - 1. Live Loopback (Tab 2)
+  private func stopAllAudioEngines() {
+    stopPcmClip()
+    stopProbeEngine()
+    stopVoiceProcessingLoopback()
+    stopLanAudio()
+  }
+
+  // MARK: - 0. Live Probe Start/Stop Recording & Clip Playback (Tab 1 DSP Studio)
+
+  private func startLiveProbeRecording(
+    probePcm: Data,
+    speakerphone: Bool,
+    result: @escaping FlutterResult
+  ) {
+    let session = AVAudioSession.sharedInstance()
+    if session.recordPermission != .granted {
+      session.requestRecordPermission { [weak self] granted in
+        DispatchQueue.main.async {
+          if granted {
+            self?.beginLiveProbeEngine(probePcm: probePcm, speakerphone: speakerphone, result: result)
+          } else {
+            result(FlutterError(code: "PERMISSION_DENIED", message: "Chưa cấp quyền Micro trên iPhone. Vào Cài đặt để bật quyền Micro cho AEC Mobile Studio.", details: nil))
+          }
+        }
+      }
+      return
+    }
+    beginLiveProbeEngine(probePcm: probePcm, speakerphone: speakerphone, result: result)
+  }
+
+  private func beginLiveProbeEngine(
+    probePcm: Data,
+    speakerphone: Bool,
+    result: @escaping FlutterResult
+  ) {
+    stopProbeEngine()
+    let sampleCount = probePcm.count / 2
+    guard sampleCount > 0 else {
+      result(FlutterError(code: "INVALID_ARGS", message: "Tín hiệu probe rỗng.", details: nil))
+      return
+    }
+
+    do {
+      let session = AVAudioSession.sharedInstance()
+      // Tắt Hardware AEC (mode: .default) để thu tiếng vọng thật từ loa ngoài + giọng nói người dùng cho lõi DSP Dart lọc
+      try session.setCategory(
+        .playAndRecord,
+        mode: .default,
+        options: [.defaultToSpeaker, .allowBluetooth]
+      )
+      try session.setPreferredSampleRate(16000)
+      try session.setPreferredIOBufferDuration(0.02)
+      try session.overrideOutputAudioPort(speakerphone ? .speaker : .none)
+      try session.setActive(true)
+
+      let engine = AVAudioEngine()
+      let inputNode = engine.inputNode
+      let playerNode = AVAudioPlayerNode()
+      engine.attach(playerNode)
+
+      guard let playFormat = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32,
+        sampleRate: 16000,
+        channels: 1,
+        interleaved: false
+      ), let targetInt16Format = AVAudioFormat(
+        commonFormat: .pcmFormatInt16,
+        sampleRate: 16000,
+        channels: 1,
+        interleaved: true
+      ) else {
+        throw NSError(domain: "AEC", code: -10, userInfo: [NSLocalizedDescriptionKey: "Cannot create audio formats"])
+      }
+
+      engine.connect(playerNode, to: engine.mainMixerNode, format: playFormat)
+
+      guard let playBuffer = AVAudioPCMBuffer(
+        pcmFormat: playFormat,
+        frameCapacity: AVAudioFrameCount(sampleCount)
+      ) else {
+        throw NSError(domain: "AEC", code: -11, userInfo: [NSLocalizedDescriptionKey: "Cannot allocate probe buffer"])
+      }
+      playBuffer.frameLength = AVAudioFrameCount(sampleCount)
+      if let dst = playBuffer.floatChannelData?[0] {
+        probePcm.withUnsafeBytes { raw in
+          if let src = raw.baseAddress?.assumingMemoryBound(to: Int16.self) {
+            for i in 0..<sampleCount {
+              dst[i] = Float(Int16(littleEndian: src[i])) / 32768.0
+            }
+          }
+        }
+      }
+
+      let inputFormat = inputNode.outputFormat(forBus: 0)
+      let converter = AVAudioConverter(from: inputFormat, to: targetInt16Format)
+
+      probeSyncQueue.sync {
+        probeCapturedData = Data(capacity: 16000 * 2 * 10)
+        isProbeRecording = true
+      }
+
+      inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { [weak self] buffer, _ in
+        guard let self = self, let conv = converter else { return }
+        let ratio = 16000.0 / max(1.0, inputFormat.sampleRate)
+        let outFrames = AVAudioFrameCount(max(64, Int(Double(buffer.frameLength) * ratio) + 16))
+        guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetInt16Format, frameCapacity: outFrames) else {
+          return
+        }
+        var consumed = false
+        var convError: NSError?
+        conv.convert(to: outBuf, error: &convError) { _, outStatus in
+          if consumed {
+            outStatus.pointee = .noDataNow
+            return nil
+          }
+          consumed = true
+          outStatus.pointee = .haveData
+          return buffer
+        }
+        guard convError == nil, outBuf.frameLength > 0, let ptr = outBuf.int16ChannelData else { return }
+        let byteCount = Int(outBuf.frameLength) * MemoryLayout<Int16>.size
+        let chunk = Data(bytes: ptr[0], count: byteCount)
+
+        self.probeSyncQueue.async {
+          if self.isProbeRecording {
+            self.probeCapturedData.append(chunk)
+          }
+        }
+
+        // Đẩy sóng live lên EventChannel để Tab 1 hiện mức âm lượng nhảy theo giọng nói
+        DispatchQueue.main.async {
+          self.audioStreamHandler.sink?(FlutterStandardTypedData(bytes: chunk))
+        }
+      }
+
+      try engine.start()
+      probeEngine = engine
+      probePlayerNode = playerNode
+      playerNode.scheduleBuffer(playBuffer, at: nil, options: [.loops], completionHandler: nil)
+      playerNode.play()
+      result(true)
+    } catch {
+      stopProbeEngine()
+      result(FlutterError(code: "PROBE_CAPTURE_ERROR", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  private func stopLiveProbeRecording(result: @escaping FlutterResult) {
+    var captured = Data()
+    probeSyncQueue.sync {
+      isProbeRecording = false
+      captured = probeCapturedData
+      probeCapturedData = Data()
+    }
+    stopProbeEngine()
+    result(FlutterStandardTypedData(bytes: captured))
+  }
+
+  private func stopProbeEngine() {
+    probeSyncQueue.sync {
+      isProbeRecording = false
+    }
+    probePlayerNode?.stop()
+    probeEngine?.inputNode.removeTap(onBus: 0)
+    probeEngine?.stop()
+    probePlayerNode = nil
+    probeEngine = nil
+  }
+
+  private func playPcmClip(pcmData: Data, speakerphone: Bool, result: @escaping FlutterResult) {
+    stopPcmClip()
+    let sampleCount = pcmData.count / 2
+    guard sampleCount > 0 else {
+      result(true)
+      return
+    }
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(
+        .playAndRecord,
+        mode: .default,
+        options: [.defaultToSpeaker, .allowBluetooth]
+      )
+      try session.overrideOutputAudioPort(speakerphone ? .speaker : .none)
+      try session.setActive(true)
+
+      let engine = AVAudioEngine()
+      let playerNode = AVAudioPlayerNode()
+      engine.attach(playerNode)
+
+      guard let playFormat = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32,
+        sampleRate: 16000,
+        channels: 1,
+        interleaved: false
+      ), let buffer = AVAudioPCMBuffer(
+        pcmFormat: playFormat,
+        frameCapacity: AVAudioFrameCount(sampleCount)
+      ) else {
+        throw NSError(domain: "AEC", code: -12, userInfo: [NSLocalizedDescriptionKey: "Cannot allocate playback buffer"])
+      }
+
+      buffer.frameLength = AVAudioFrameCount(sampleCount)
+      if let dst = buffer.floatChannelData?[0] {
+        pcmData.withUnsafeBytes { raw in
+          if let src = raw.baseAddress?.assumingMemoryBound(to: Int16.self) {
+            for i in 0..<sampleCount {
+              dst[i] = Float(Int16(littleEndian: src[i])) / 32768.0
+            }
+          }
+        }
+      }
+
+      engine.connect(playerNode, to: engine.mainMixerNode, format: playFormat)
+      try engine.start()
+      playerNode.scheduleBuffer(buffer, at: nil, options: []) { [weak self] in
+        DispatchQueue.main.async {
+          self?.stopPcmClip()
+        }
+      }
+      playerNode.play()
+
+      clipEngine = engine
+      clipPlayerNode = playerNode
+      result(true)
+    } catch {
+      stopPcmClip()
+      result(FlutterError(code: "CLIP_PLAY_ERROR", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  private func stopPcmClip() {
+    clipPlayerNode?.stop()
+    clipEngine?.stop()
+    clipPlayerNode = nil
+    clipEngine = nil
+  }
+
+  // MARK: - 1. Live Loopback (Tab 2) + Stream PCM để vẽ sóng giọng nói thật
 
   private func startVoiceProcessingLoopback(
     enableAec: Bool,
@@ -177,7 +450,7 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       let session = AVAudioSession.sharedInstance()
       try session.setCategory(
         .playAndRecord,
-        mode: .voiceChat,
+        mode: enableAec ? .voiceChat : .default,
         options: [.defaultToSpeaker, .allowBluetooth]
       )
       try session.setPreferredSampleRate(16000)
@@ -190,12 +463,50 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       let mainMixer = engine.mainMixerNode
 
       if #available(iOS 13.0, *) {
-        try inputNode.setVoiceProcessingEnabled(true)
-        inputNode.isVoiceProcessingBypassed = !enableAec
+        try inputNode.setVoiceProcessingEnabled(enableAec)
+        if enableAec {
+          inputNode.isVoiceProcessingBypassed = false
+        }
       }
 
-      let format = inputNode.inputFormat(forBus: 0)
-      engine.connect(inputNode, to: mainMixer, format: format)
+      let inputFormat = inputNode.outputFormat(forBus: 0)
+      engine.connect(inputNode, to: mainMixer, format: inputFormat)
+
+      if let targetInt16Format = AVAudioFormat(
+        commonFormat: .pcmFormatInt16,
+        sampleRate: 16000,
+        channels: 1,
+        interleaved: true
+      ), let converter = AVAudioConverter(from: inputFormat, to: targetInt16Format) {
+        inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { [weak self] buffer, _ in
+          guard let self = self, self.isLoopbackRunning else { return }
+          let ratio = 16000.0 / max(1.0, inputFormat.sampleRate)
+          let outFrames = AVAudioFrameCount(max(64, Int(Double(buffer.frameLength) * ratio) + 16))
+          guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetInt16Format, frameCapacity: outFrames) else {
+            return
+          }
+          var consumed = false
+          var convError: NSError?
+          converter.convert(to: outBuf, error: &convError) { _, outStatus in
+            if consumed {
+              outStatus.pointee = .noDataNow
+              return nil
+            }
+            consumed = true
+            outStatus.pointee = .haveData
+            return buffer
+          }
+          guard convError == nil, outBuf.frameLength > 0, let int16Ptr = outBuf.int16ChannelData else {
+            return
+          }
+          let byteCount = Int(outBuf.frameLength) * MemoryLayout<Int16>.size
+          let data = Data(bytes: int16Ptr[0], count: byteCount)
+          DispatchQueue.main.async {
+            self.audioStreamHandler.sink?(FlutterStandardTypedData(bytes: data))
+          }
+        }
+      }
+
       try engine.start()
 
       loopbackEngine = engine
@@ -208,9 +519,10 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
   }
 
   private func stopVoiceProcessingLoopback() {
+    isLoopbackRunning = false
+    loopbackEngine?.inputNode.removeTap(onBus: 0)
     loopbackEngine?.stop()
     loopbackEngine = nil
-    isLoopbackRunning = false
   }
 
   // MARK: - 2. Full-Duplex LAN Audio (Tab 3)

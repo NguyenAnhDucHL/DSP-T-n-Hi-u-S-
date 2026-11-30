@@ -75,9 +75,18 @@ pytest
 
 ---
 
-## 📱 4. Mở rộng & Triển khai Mobile (Android / iOS)
+## 📱 4. Kết nối & Triển khai Mobile Flutter (Android / iOS)
 
-Nhờ tầng `models/` và `services/` được tách biệt hoàn toàn khỏi PyQt5:
-* Muốn đổi giao diện sang Web (FastAPI/React) hoặc PyQt6/Tkinter: chỉ viết lại tầng `views/`, giữ nguyên 100% `models/` và `services/`.
-* Muốn thêm thuật toán mới (VD: RLS, Kalman, hoặc AI DTLN `.tflite`): tạo thêm class kế thừa `BaseAdaptiveFilter` trong `services/adaptive_filters.py` và đăng ký trong `AECService.create_filter()`.
-* Với Mobile: Android sử dụng `AcousticEchoCanceler` / WebRTC AEC3 (NDK), iOS sử dụng `AVAudioEngine` (`setVoiceProcessingEnabled`).
+Hệ thống sở hữu ứng dụng di động hoàn chỉnh viết bằng **Flutter (`sourcecodeMobileApp/`)** hỗ trợ đa nền tảng (**iOS & Android**), kết nối và đồng bộ trực tiếp với Desktop App qua mạng LAN:
+
+1. **Lõi thuật toán DSP trên Mobile (Dart DSP Engine)**:
+   * Toàn bộ thuật toán lọc thích nghi (**NLMS, PBFDAF Overlap-Save FFT**), tiền lọc **Butterworth High-pass**, bộ phát hiện nói đè **Geigel DTD** và hậu lọc phi tuyến **Wiener STFT** được hiện thực thuần túy bằng **Dart** (`lib/core/dsp/`).
+   * Đảm bảo tính toán độc lập, nhất quán 100% về mặt toán học và tham số kỹ thuật so với bản Python Desktop.
+
+2. **Tầng phần cứng âm thanh Native (Flutter Platform Channel)**:
+   * **iOS (Swift)**: Tích hợp `AVAudioEngine` và `VoiceProcessingIO` (`setVoiceProcessingEnabled(true)`) kích hoạt bộ khử vang phần cứng Apple ở 16 kHz, cùng camera `AVCaptureSession` gửi ảnh JPEG.
+   * **Android (Kotlin)**: Tích hợp `AudioRecord` / `AudioTrack` kích hoạt `AcousticEchoCanceler` phần cứng của hệ điều hành Android hoặc chuyển sang chạy luồng Dart DSP.
+
+3. **Giao thức gọi Video & Thoại LAN 2 chiều (Desktop Python ↔ Mobile Flutter)**:
+   * Kết nối trực tiếp ngang hàng qua mạng Wi-Fi cục bộ (P2P LAN) bằng giao thức nhị phân tối giản qua **TCP Socket** (cổng 8765) và tự động tìm thấy nhau qua **UDP Broadcast Discovery** (cổng 8766).
+   * Truyền song công (Full-Duplex) âm thanh 16 kHz Mono PCM 16-bit, luồng video camera JPEG, và gói tin điều khiển JSON đồng bộ trạng thái Bật/Tắt AEC nóng và chỉ số ERLE trực tiếp giữa hai đầu.

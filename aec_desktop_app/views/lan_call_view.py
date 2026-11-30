@@ -1,4 +1,4 @@
-"""Tầng View — Giao diện Tab Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile).
+"""Tầng View — Giao diện Tab Gọi Video & Thoại LAN 2 chiều (Desktop Python <-> Mobile Flutter).
 
 Thuần hiển thị PyQt5: phát Signal sang `LanCallController`, không chứa logic mạng hay DSP.
 """
@@ -68,7 +68,7 @@ class LanCallView(QWidget):
         side_layout.setContentsMargins(0, 0, 6, 0)
         side_layout.setSpacing(10)
 
-        header = QLabel("Gọi Video & Thoại LAN\nDemo AEC Trực Tiếp (Desktop ↔ Mobile)")
+        header = QLabel("Gọi Video & Thoại LAN\nDemo AEC Trực Tiếp (Desktop ↔ Mobile Flutter)")
         header.setStyleSheet(
             "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #0F766E;"
             "padding: 12px; border-radius: 8px;"
@@ -186,14 +186,14 @@ class LanCallView(QWidget):
         self.bar_far = self._make_level_bar("#2563EB")
         self.bar_mic = self._make_level_bar("#DC2626")
         self.bar_out = self._make_level_bar("#059669")
-        tel_form.addRow("Loa từ Mobile:", self.bar_far)
+        tel_form.addRow("Loa từ Mobile (Flutter):", self.bar_far)
         tel_form.addRow("Micro trước AEC:", self.bar_mic)
         tel_form.addRow("Sau AEC gửi đi:", self.bar_out)
 
-        self.lbl_peer_info = QLabel("Chưa có thiết bị Mobile kết nối")
+        self.lbl_peer_info = QLabel("Chưa có thiết bị Mobile Flutter kết nối")
         self.lbl_peer_info.setWordWrap(True)
         self.lbl_peer_info.setStyleSheet("color: #475569; font-size: 11px;")
-        tel_form.addRow("Đầu Mobile:", self.lbl_peer_info)
+        tel_form.addRow("Đầu Mobile (Flutter):", self.lbl_peer_info)
 
         self.lbl_packets = QLabel("Audio TX/RX: 0/0 · Video TX/RX: 0/0")
         self.lbl_packets.setStyleSheet("color: #64748B; font-size: 10px;")
@@ -212,11 +212,11 @@ class LanCallView(QWidget):
         right_layout.setSpacing(10)
 
         # Khung Video lớn (Camera từ Mobile)
-        remote_box = QGroupBox("Video từ Mobile (Đầu xa)")
+        remote_box = QGroupBox("Video từ Mobile (Flutter App)")
         remote_v = QVBoxLayout(remote_box)
         self.remote_video_lbl = QLabel(
             "Chờ hình ảnh từ điện thoại...\n\n"
-            "Mở tab 'Gọi LAN' trên ứng dụng Mobile Flutter\n"
+            "Mở tab 'Gọi LAN' trên ứng dụng Mobile Flutter (iOS/Android)\n"
             "cùng mạng Wi-Fi để kết nối Video & Thoại."
         )
         self.remote_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -246,14 +246,14 @@ class LanCallView(QWidget):
         guide_v = QVBoxLayout(guide_box)
         guide_lbl = QLabel(
             "1. Đảm bảo máy tính và điện thoại dùng chung mạng Wi-Fi LAN.\n"
-            "2. Bấm 'Mở Phòng Gọi LAN' trên máy tính → trên điện thoại mở tab 'Gọi LAN' "
+            "2. Bấm 'Mở Phòng Gọi LAN' trên máy tính → trên điện thoại mở ứng dụng Flutter, chọn tab 'Gọi LAN' "
             "bấm 'Tìm máy tính' (hoặc nhập IP hiển thị bên trái) rồi bấm 'Kết nối'.\n"
             "3. Bật LOA NGOÀI và đặt hai máy cách nhau 1–2 mét:\n"
             "   • Gạt nút AEC sang ĐỎ (TẮT AEC): Người cầm điện thoại nói sẽ nghe "
             "dội ngược chính giọng mình phát ra từ loa máy tính.\n"
             "   • Gạt nút AEC sang XANH (BẬT AEC): Bộ lọc PBFDAF + Wiener hội tụ "
             "trong 1–2 giây, tiếng dội biến mất rõ rệt và chỉ số ERLE (dB) tăng cao.\n"
-            "4. Tương tự có thể thử tắt/bật AEC ngay trên điện thoại (Hardware AEC hoặc Dart DSP)."
+            "4. Tương tự có thể thử tắt/bật AEC ngay trên điện thoại (Flutter Hardware AEC hoặc Dart DSP)."
         )
         guide_lbl.setWordWrap(True)
         guide_lbl.setStyleSheet("color: #1E293B; font-size: 12px; line-height: 1.4;")
@@ -368,7 +368,7 @@ class LanCallView(QWidget):
             )
             self.remote_video_lbl.setPixmap(QPixmap())
             self.remote_video_lbl.setText(
-                "Phòng gọi đã đóng.\nBấm 'Mở Phòng Gọi LAN' để sẵn sàng nhận kết nối từ Mobile."
+                "Phòng gọi đã đóng.\nBấm 'Mở Phòng Gọi LAN' để sẵn sàng nhận kết nối từ Mobile Flutter."
             )
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText("Camera đang tắt")
@@ -405,10 +405,10 @@ class LanCallView(QWidget):
             )
             self.lbl_peer_info.setText(
                 f"{platform} ({metrics.peer_address})\n"
-                f"AEC đầu Mobile: {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
+                f"AEC đầu Mobile (Flutter): {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
             )
         else:
-            self.lbl_peer_info.setText("Chưa có thiết bị Mobile kết nối")
+            self.lbl_peer_info.setText("Chưa có thiết bị Mobile Flutter kết nối")
 
         self.lbl_packets.setText(
             f"Audio TX/RX: {metrics.tx_audio_frames}/{metrics.rx_audio_frames} · "

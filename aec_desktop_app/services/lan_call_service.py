@@ -239,7 +239,7 @@ class LanCallService:
 
         ips = get_local_lan_ips()
         self._emit_status(
-            f"Đang mở phòng gọi LAN tại {ips[0]}:{self._bound_port} — chờ Mobile kết nối..."
+            f"Đang mở phòng gọi LAN tại {ips[0]}:{self._bound_port} — chờ Mobile Flutter kết nối..."
         )
         self._emit_metrics()
         return ips, self._bound_port
@@ -449,7 +449,7 @@ class LanCallService:
                 self._metrics.tx_video_frames = 0
 
             self._aec.reset()
-            self._emit_status(f"Đã kết nối với thiết bị Mobile ({addr[0]}) — cuộc gọi đang hoạt động!")
+            self._emit_status(f"Đã kết nối với thiết bị Mobile Flutter ({addr[0]}) — cuộc gọi đang hoạt động!")
             self._send_telemetry_now()
             self._emit_metrics()
 
@@ -482,7 +482,7 @@ class LanCallService:
         if is_current:
             self._close_client()
             if not self._stop_event.is_set():
-                self._emit_status(f"Mobile ({peer_ip}) đã ngắt kết nối — đang chờ kết nối mới...")
+                self._emit_status(f"Mobile Flutter ({peer_ip}) đã ngắt kết nối — đang chờ kết nối mới...")
                 self._emit_metrics()
 
     def _handle_control_json(self, payload: bytes) -> None:

@@ -109,11 +109,11 @@ def test_lan_call_service_tcp_roundtrip() -> None:
         client = socket.create_connection(("127.0.0.1", bound_port), timeout=3.0)
         client.settimeout(3.0)
         try:
-            # Mobile -> Desktop: gửi Control JSON, Audio PCM (320 mẫu), và Video JPEG giả lập
+            # Mobile Flutter -> Desktop: gửi Control JSON, Audio PCM (320 mẫu), và Video JPEG giả lập
             ctrl = json.dumps(
                 {
                     "type": "telemetry",
-                    "platform": "Android Test",
+                    "platform": "Flutter (Android)",
                     "aec_enabled": True,
                     "aec_mode": "hardware",
                     "erle_db": 0.0,
@@ -133,18 +133,18 @@ def test_lan_call_service_tcp_roundtrip() -> None:
             deadline = time.time() + 2.0
             while time.time() < deadline:
                 m = service.get_metrics()
-                if m.connected and m.peer_platform == "Android Test" and m.rx_audio_frames >= 1:
+                if m.connected and m.peer_platform == "Flutter (Android)" and m.rx_audio_frames >= 1:
                     break
                 time.sleep(0.05)
 
             metrics = service.get_metrics()
             assert metrics.connected is True
-            assert metrics.peer_platform == "Android Test"
+            assert metrics.peer_platform == "Flutter (Android)"
             assert metrics.peer_aec_enabled is True
             assert metrics.rx_audio_frames >= 1
             assert metrics.rx_video_frames >= 1
 
-            # Desktop -> Mobile: gửi ngược 1 khung âm thanh và 1 khung video JPEG
+            # Desktop -> Mobile Flutter: gửi ngược 1 khung âm thanh và 1 khung video JPEG
             service.send_audio_pcm_frame(np.full(256, 0.25, dtype=np.float32))
             desktop_jpeg = b"\xff\xd8\xff\xe0DESKTOP_CAM\xff\xd9"
             service.send_video_jpeg_frame(desktop_jpeg)

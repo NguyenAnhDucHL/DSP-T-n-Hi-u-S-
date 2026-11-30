@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 @dataclass
 class LanCallConfig:
-    """Cấu hình cho phiên gọi thoại & video qua mạng LAN giữa Desktop và Mobile."""
+    """Cấu hình cho phiên gọi thoại & video qua mạng LAN giữa Desktop (Python) và Mobile (Flutter iOS/Android)."""
 
     port: int = 8765
     discovery_port: int = 8766

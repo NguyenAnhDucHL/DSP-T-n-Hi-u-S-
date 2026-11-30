@@ -1,6 +1,6 @@
 """Bộ xử lý khử tiếng vang thời gian thực theo từng khối (Streaming Real-Time AEC).
 
-Dùng cho luồng gọi thoại song công (Full-Duplex) qua mạng LAN giữa Desktop và Mobile:
+Dùng cho luồng gọi thoại song công (Full-Duplex) qua mạng LAN giữa Desktop (Python) và Mobile (Flutter iOS/Android):
 1. Tiền lọc thông cao Butterworth bậc 2 lưu trạng thái (Stateful SOS) — không tạo tiếng click biên khối.
 2. Lọc thích nghi miền tần số phân đoạn PBFDAF (Overlap-Save FFT) với L = 1024..2048 mẫu (64–128 ms),
    tự động học cả độ trễ DAC/ADC lẫn đáp ứng xung phòng h(n).
@@ -190,10 +190,12 @@ class StreamingPBFDAFAEC:
             if not dtd_active and far_peak > 1e-4:
                 inst_pow = np.sum(np.abs(self._X_fdl) ** 2, axis=0)
                 self._p_est = 0.80 * self._p_est + 0.20 * inst_pow + self.eps
+                reg_floor = max(self.eps, 1e-4 * float(np.mean(inst_pow)))
                 E_fft = np.fft.rfft(
                     np.concatenate([np.zeros(self.block_size, dtype=np.float64), e_blk])
                 )
-                norm_step = (1.25 * self.step_size) / self._p_est
+                eff_step = min(0.75, 1.4 * float(np.clip(self.step_size, 0.02, 0.80)))
+                norm_step = eff_step / (np.maximum(self._p_est, inst_pow) + reg_floor)
                 leakage = 0.9998
 
                 for p in range(self.n_parts):

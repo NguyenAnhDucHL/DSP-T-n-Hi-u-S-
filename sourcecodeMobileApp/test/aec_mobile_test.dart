@@ -67,6 +67,43 @@ void main() {
         );
       }
     });
+
+    test('PBFDAF hội tụ ổn định (ERLE > 10 dB) ngay cả ở bước học cao μ = 0.50 và 0.75', () {
+      const sr = 16000;
+      final config = AppConfig.defaults();
+      final repo = AecRepositoryImpl(
+        dspService: AecDspService(),
+        demoService: DemoSignalService(),
+        nativeAudioService: NativeAudioChannelService(appConfig: config),
+      );
+      final signals = repo.generateDemoSignals(
+        sampleRate: sr,
+        durationS: 3.5,
+        delayMs: 25.0,
+      );
+
+      for (final mu in [0.15, 0.30, 0.50, 0.75]) {
+        final res = repo.runDspPipeline(
+          signals: signals,
+          config: AecConfig(
+            sampleRate: sr,
+            engine: AecEngineType.pbfdaf,
+            filterLength: 1024,
+            stepSize: mu,
+            enableAec: true,
+            enableHighPass: true,
+            enableDelayAlign: true,
+            enableDtd: true,
+            enablePostFilter: true,
+          ),
+        );
+        expect(
+          res.erleDb,
+          greaterThan(10.0),
+          reason: 'PBFDAF mất ổn định ở μ = $mu: ERLE = ${res.erleDb.toStringAsFixed(2)} dB',
+        );
+      }
+    });
   });
 
   group('Presentation & AppShell — Feature-First Flutter UI', () {

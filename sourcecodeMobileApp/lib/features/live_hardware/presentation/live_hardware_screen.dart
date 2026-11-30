@@ -4,10 +4,12 @@ import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/features/live_hardware/application/live_hardware_controller.dart';
+import 'package:aec_mobile_app/features/live_hardware/application/live_hardware_state.dart';
 import 'package:aec_mobile_app/shared/widgets/app_error_banner.dart';
 import 'package:aec_mobile_app/shared/widgets/status_badge.dart';
 
-/// Màn hình Feature 2: Thu-phát Live Hardware AEC (Android AcousticEchoCanceler / iOS VoiceProcessingIO).
+/// Màn hình Feature 2: Thu-phát Live Hardware AEC (Android AcousticEchoCanceler / iOS VoiceProcessingIO)
+/// kèm đồ thị sóng âm Micro nhảy trực tiếp theo giọng nói thời gian thực.
 class LiveHardwareScreen extends StatelessWidget {
   const LiveHardwareScreen({super.key, required this.controller});
 
@@ -28,6 +30,8 @@ class LiveHardwareScreen extends StatelessWidget {
               AppErrorBanner(message: st.errorMessage!),
               const SizedBox(height: AppSpacing.md),
             ],
+            _buildLiveWaveformCard(st),
+            const SizedBox(height: AppSpacing.md),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
@@ -145,5 +149,107 @@ class LiveHardwareScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  Widget _buildLiveWaveformCard(LiveHardwareState st) {
+    final levelProgress = ((st.liveRmsDb + 60.0) / 60.0).clamp(0.0, 1.0);
+    final waveColor = st.enableHardwareAec ? AppColors.waveClean : AppColors.stateDanger;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Sóng âm Micro trực tiếp (Real-Time)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                  ),
+                ),
+                Text(
+                  st.isLiveRunning ? '${st.liveRmsDb.toStringAsFixed(1)} dBFS' : 'Đang tắt',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    color: st.isLiveRunning ? waveColor : AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              height: 92,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: CustomPaint(
+                painter: _LiveMicWaveformPainter(
+                  samples: st.liveWaveform,
+                  color: st.isLiveRunning ? waveColor : const Color(0xFF475569),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: st.isLiveRunning ? levelProgress : 0.0,
+                minHeight: 8,
+                backgroundColor: AppColors.canvas,
+                valueColor: AlwaysStoppedAnimation<Color>(waveColor),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              st.isLiveRunning
+                  ? 'Hãy nói trực tiếp vào điện thoại để quan sát sóng âm nhảy theo giọng nói.'
+                  : 'Bấm "Bắt Đầu Thu-Phát Live" bên dưới để mở Micro và xem sóng âm thực tế.',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveMicWaveformPainter extends CustomPainter {
+  const _LiveMicWaveformPainter({required this.samples, required this.color});
+
+  final List<double> samples;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final midY = size.height / 2;
+    final axisPaint = Paint()
+      ..color = const Color(0xFF334155)
+      ..strokeWidth = 1.0;
+    canvas.drawLine(Offset(0, midY), Offset(size.width, midY), axisPaint);
+
+    if (samples.isEmpty) return;
+
+    final barPaint = Paint()
+      ..color = color
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+
+    final stepX = size.width / samples.length;
+    for (var i = 0; i < samples.length; i++) {
+      final x = i * stepX + stepX / 2;
+      final amp = (samples[i].abs() * 1.6).clamp(0.0, 1.0) * (size.height * 0.44);
+      final h = amp < 1.5 ? 1.5 : amp;
+      canvas.drawLine(Offset(x, midY - h), Offset(x, midY + h), barPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiveMicWaveformPainter oldDelegate) {
+    return oldDelegate.samples != samples || oldDelegate.color != color;
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
@@ -14,6 +16,22 @@ abstract class AecRepository {
     required DemoAudioSignals signals,
     required AecConfig config,
   });
+
+  Stream<Uint8List> get liveMicPcmStream;
+
+  Future<AppResult<bool>> startLiveProbeRecording({
+    required Float64List probeSignal,
+    bool speakerphone = true,
+  });
+
+  Future<AppResult<Float64List>> stopLiveProbeRecording();
+
+  Future<AppResult<bool>> playAudioSignal(
+    Float64List signal, {
+    bool speakerphone = true,
+  });
+
+  Future<void> stopAudioPlayback();
 
   Future<NativeAecCapabilities> getHardwareCapabilities();
 

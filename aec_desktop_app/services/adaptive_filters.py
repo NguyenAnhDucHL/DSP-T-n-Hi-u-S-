@@ -183,11 +183,13 @@ class PBFDAFFilter(BaseAdaptiveFilter):
 
             inst_pow = np.sum(np.abs(self.X_fdl) ** 2, axis=0)
             self.p_est = 0.80 * self.p_est + 0.20 * inst_pow + self.eps
+            reg_floor = max(self.eps, 1e-4 * float(np.mean(inst_pow)))
 
             E_fft = np.fft.rfft(
                 np.concatenate([np.zeros(self.block_size, dtype=np.float64), e_blk])
             )
-            norm_step = (1.5 * self.step_size) / self.p_est
+            eff_step = min(0.75, 1.4 * float(np.clip(self.step_size, 0.02, 0.80)))
+            norm_step = eff_step / (np.maximum(self.p_est, inst_pow) + reg_floor)
 
             for p in range(self.n_parts):
                 grad_freq = norm_step * np.conj(self.X_fdl[p]) * E_fft

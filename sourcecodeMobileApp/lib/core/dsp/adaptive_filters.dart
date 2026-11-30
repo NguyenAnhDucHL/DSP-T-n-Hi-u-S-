@@ -168,6 +168,8 @@ class PbfdafFilter extends BaseAdaptiveFilter {
     final eFftIm = Float64List(fftSize);
     final gradRe = Float64List(fftSize);
     final gradIm = Float64List(fftSize);
+    final instPowArr = Float64List(fftSize);
+    final effStep = math.min(0.75, 1.4 * stepSize.clamp(0.02, 0.80));
 
     for (var b = 0; b < nBlocks; b++) {
       final sIdx = b * blockSize;
@@ -225,6 +227,7 @@ class PbfdafFilter extends BaseAdaptiveFilter {
         continue;
       }
 
+      var meanPow = 0.0;
       for (var k = 0; k < fftSize; k++) {
         var instPow = 0.0;
         for (var p = 0; p < nParts; p++) {
@@ -232,8 +235,12 @@ class PbfdafFilter extends BaseAdaptiveFilter {
           final xi = _xFdlIm[p][k];
           instPow += xr * xr + xi * xi;
         }
+        instPowArr[k] = instPow;
+        meanPow += instPow;
         _pEst[k] = 0.80 * _pEst[k] + 0.20 * instPow + eps;
       }
+      meanPow /= fftSize;
+      final regFloor = math.max(eps, 1e-4 * meanPow);
 
       eFftRe.fillRange(0, blockSize, 0.0);
       for (var i = 0; i < blockSize; i++) {
@@ -246,7 +253,8 @@ class PbfdafFilter extends BaseAdaptiveFilter {
         final xRe = _xFdlRe[p];
         final xIm = _xFdlIm[p];
         for (var k = 0; k < fftSize; k++) {
-          final muNorm = (1.5 * stepSize) / _pEst[k];
+          final denom = math.max(_pEst[k], instPowArr[k]) + regFloor;
+          final muNorm = effStep / denom;
           gradRe[k] = muNorm * (xRe[k] * eFftRe[k] + xIm[k] * eFftIm[k]);
           gradIm[k] = muNorm * (xRe[k] * eFftIm[k] - xIm[k] * eFftRe[k]);
         }
