@@ -7,7 +7,7 @@
 ## 📂 1. Cấu trúc mã nguồn chuẩn `SourceCodeLeos`
 
 ```text
-sourcecodeMobileApp/
+aec_mobile_app/
 ├── pubspec.yaml                                  # Cấu hình dự án Flutter (Android & iOS)
 ├── analysis_options.yaml                         # Quy chuẩn linter `flutter_lints`
 ├── android/.../MainActivity.kt                   # MethodChannel Android: AudioRecord + Hardware AcousticEchoCanceler
@@ -66,7 +66,7 @@ sourcecodeMobileApp/
 ## 🚀 3. Lệnh kiểm chứng & chạy ứng dụng
 
 ```bash
-cd sourcecodeMobileApp
+cd aec_mobile_app
 flutter pub get
 flutter analyze   # Kiểm tra 0 lỗi, 0 cảnh báo
 flutter test      # Chạy Unit Test DSP + Widget Test UI

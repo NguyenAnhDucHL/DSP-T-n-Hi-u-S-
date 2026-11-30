@@ -16,7 +16,7 @@ DSP-T-n-Hi-u-S-/
 │   ├── models/                               # [Tầng 4: Model] AECConfig, AECResult, AudioSessionState
 │   ├── tests/                                # Bộ kiểm thử tự động theo từng tầng (pytest)
 │   └── README.md                             # Hướng dẫn chi tiết chạy app và kiến trúc 4 tầng
-├── sourcecodeMobileApp/                      # Ứng dụng Mobile Flutter (Android & iOS — chuẩn Clean Feature-First)
+├── aec_mobile_app/                           # Ứng dụng Mobile Flutter (Android & iOS — chuẩn Clean Feature-First)
 │   ├── lib/app/                              # App, AppShell (2 tab), Bootstrap, Router & Design Tokens Theme
 │   ├── lib/core/                             # AppConfig, AppFailure/AppResult & Lõi DSP thuần Dart (FFT, NLMS, PBFDAF, Wiener)
 │   ├── lib/data/                             # Data Services (DSP, Demo, MethodChannel) & Repository Pattern

@@ -77,7 +77,7 @@ pytest
 
 ## 📱 4. Kết nối & Triển khai Mobile Flutter (Android / iOS)
 
-Hệ thống sở hữu ứng dụng di động hoàn chỉnh viết bằng **Flutter (`sourcecodeMobileApp/`)** hỗ trợ đa nền tảng (**iOS & Android**), kết nối và đồng bộ trực tiếp với Desktop App qua mạng LAN:
+Hệ thống sở hữu ứng dụng di động hoàn chỉnh viết bằng **Flutter (`aec_mobile_app/`)** hỗ trợ đa nền tảng (**iOS & Android**), kết nối và đồng bộ trực tiếp với Desktop App qua mạng LAN:
 
 1. **Lõi thuật toán DSP trên Mobile (Dart DSP Engine)**:
    * Toàn bộ thuật toán lọc thích nghi (**NLMS, PBFDAF Overlap-Save FFT**), tiền lọc **Butterworth High-pass**, bộ phát hiện nói đè **Geigel DTD** và hậu lọc phi tuyến **Wiener STFT** được hiện thực thuần túy bằng **Dart** (`lib/core/dsp/`).
