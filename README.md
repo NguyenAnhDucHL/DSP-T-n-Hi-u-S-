@@ -26,9 +26,7 @@ DSP-T-n-Hi-u-S-/
 │   └── test/aec_mobile_test.dart             # Unit Test DSP & Widget Test Flutter (100% pass)
 ├── DGT501/                                   # Bài giảng, slide gốc và tài liệu học tập DGT501
 ├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chi tiết bài toán UAV (STFT/Spectrogram)
-├── Nhan_dang_luc_day_UAV_Spectrogram_15_slides_final.pptx # Slide thuyết trình bài 27 (15 slides hoàn thiện)
-├── AEC_DSP_Zalo_Infographic.png              # Infographic tóm tắt kiến trúc DSP cho AEC
-├── tailieu/                                  # Toàn bộ tài liệu .md & .docx (lý thuyết DGT501, thuật toán AEC, phản biện bài 27)
+├── tailieu/                                  # Toàn bộ tài liệu (.md, .docx), slide (.pptx), hình ảnh (.png), kế hoạch (.csv) & công thức (.html)
 ├── thư viện/                                 # Các tài nguyên bổ trợ
 └── .gitignore                                # Cấu hình loại trừ file rác, file tạm và dữ liệu >100MB
 ```
@@ -61,7 +59,7 @@ Nghiên cứu mô hình toán học và kỹ thuật xử lý tín hiệu âm th
 * Áp dụng biến đổi Fourier thời gian ngắn (**STFT - Short-Time Fourier Transform**).
 * Trích xuất các dải tần số cơ bản (**Blade Pass Frequency - BPF**) và sóng hài bậc cao trên đồ thị **Spectrogram**.
 * So sánh sai số giữa nhận dạng qua mô hình vật lý mức thấp (vận tốc góc cánh quạt) và mô hình hồi quy mức cao (tín hiệu điều khiển PWM).
-* File slide thuyết trình chính: `Nhan_dang_luc_day_UAV_Spectrogram_15_slides_final.pptx`.
+* File slide thuyết trình chính: `tailieu/Nhan_dang_luc_day_UAV_Spectrogram_15_slides_final.pptx`.
 
 ---
 
