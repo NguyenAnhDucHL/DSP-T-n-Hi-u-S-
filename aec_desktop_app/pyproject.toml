@@ -1,7 +1,7 @@
 [project]
 name = "aec-desktop-app"
 version = "2.0.0"
-description = "Ứng dụng Desktop Khử Tiếng Vang Âm Học (AEC) — Kiến trúc 4 tầng MVC (Models - Services - Views - Controllers)"
+description = "Ứng dụng Desktop Khử Tiếng Vang Âm Học (AEC) — Kiến trúc 4 tầng (Views - Controllers - Services - Models)"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

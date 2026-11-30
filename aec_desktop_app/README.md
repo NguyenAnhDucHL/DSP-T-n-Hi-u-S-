@@ -1,21 +1,26 @@
-# Acoustic Echo Cancellation (AEC) — Desktop Studio (Kiến trúc 4 tầng MVC)
+# Acoustic Echo Cancellation (AEC) — Desktop Studio (Kiến trúc 4 tầng)
 
-Ứng dụng Desktop viết bằng **Python (`PyQt5 + NumPy + SciPy + Matplotlib + sounddevice`)**, được tổ chức theo kiến trúc phân tầng **Models – Services – Views – Controllers (MVC / MVP)** chuẩn kỹ thuật phần mềm (tương đồng với phong cách **C# WinForms / WPF** và các hệ thống backend phân tầng).
+Ứng dụng Desktop viết bằng **Python (`PyQt5 + NumPy + SciPy + Matplotlib + sounddevice`)**, được tổ chức theo kiến trúc phân tầng từ trên xuống (**Views – Controllers – Services – Models**) chuẩn kỹ thuật phần mềm (tương đồng với phong cách **C# WinForms / WPF** và các hệ thống phân tầng).
 
 ---
 
-## 📂 1. Kiến trúc 4 tầng (Models – Services – Views – Controllers)
+## 📂 1. Kiến trúc 4 tầng (Views – Controllers – Services – Models)
 
 ```text
 aec_desktop_app/
 ├── pyproject.toml                   # Cấu hình dự án (dependencies, ruff, pytest, pyrefly)
 ├── app.py                           # [ENTRY POINT] Khởi tạo ứng dụng & lắp ráp 4 tầng (~45 dòng)
 │
-├── models/                          # [TẦNG 1: MODEL] Dữ liệu thuần (DTO / State)
+├── views/                           # [TẦNG 1: VIEW] Giao diện PyQt5 thuần túy (0% thuật toán DSP)
 │   ├── __init__.py
-│   └── aec_models.py                # AECConfig, AECResult, AudioDeviceInfo, AudioSessionState
+│   ├── main_window.py               # MainWindowView: Sidebar, nút bấm, slider, phát Signal ra ngoài
+│   └── plot_canvas.py               # AECCanvas: 4 đồ thị sóng âm & phổ STFT Spectrogram
 │
-├── services/                        # [TẦNG 2: SERVICE] Nghiệp vụ & Lõi thuật toán DSP (0% PyQt5)
+├── controllers/                     # [TẦNG 2: CONTROLLER] Nhạc trưởng kết nối View & Service
+│   ├── __init__.py
+│   └── aec_controller.py            # AECController & LiveCaptureWorker (QThread)
+│
+├── services/                        # [TẦNG 3: SERVICE] Nghiệp vụ & Lõi thuật toán DSP (0% PyQt5)
 │   ├── __init__.py
 │   ├── adaptive_filters.py          # BaseAdaptiveFilter (OOP), NLMSFilter, PBFDAFFilter
 │   ├── dsp_modules.py               # ButterworthHighPass, DelayEstimator, GeigelDTD, Wiener, ERLE
@@ -23,14 +28,9 @@ aec_desktop_app/
 │   ├── audio_io_service.py          # AudioIOService: Đọc/Ghi WAV, quản lý Loa/Micro sounddevice
 │   └── demo_service.py              # DemoGeneratorService: Tạo tín hiệu phòng vang RIR + nói đè
 │
-├── views/                           # [TẦNG 3: VIEW] Giao diện PyQt5 thuần túy (0% thuật toán DSP)
+├── models/                          # [TẦNG 4: MODEL] Dữ liệu thuần (DTO / State)
 │   ├── __init__.py
-│   ├── main_window.py               # MainWindowView: Sidebar, nút bấm, slider, phát Signal ra ngoài
-│   └── plot_canvas.py               # AECCanvas: 4 đồ thị sóng âm & phổ STFT Spectrogram
-│
-├── controllers/                     # [TẦNG 4: CONTROLLER] Nhạc trưởng kết nối View & Service
-│   ├── __init__.py
-│   └── aec_controller.py            # AECController & LiveCaptureWorker (QThread)
+│   └── aec_models.py                # AECConfig, AECResult, AudioDeviceInfo, AudioSessionState
 │
 ├── tests/                           # [KIỂM THỬ] Kiểm thử độc lập theo từng tầng
 │   ├── __init__.py

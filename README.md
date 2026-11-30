@@ -8,14 +8,14 @@ Repository tổng hợp toàn bộ bài tập, báo cáo nghiên cứu chuyên �
 
 ```text
 DSP-T-n-Hi-u-S-/
-├── aec_desktop_app/                          # Ứng dụng Desktop App Python khử tiếng vang (Kiến trúc 4 tầng MVC)
+├── aec_desktop_app/                          # Ứng dụng Desktop App Python khử tiếng vang (Kiến trúc 4 tầng)
 │   ├── app.py                                # Điểm khởi chạy ứng dụng (Entry Point)
-│   ├── models/                               # Tầng Model: AECConfig, AECResult, AudioSessionState
-│   ├── services/                             # Tầng Service: NLMS, PBFDAF, Wiener, Audio I/O, Demo Generator
-│   ├── views/                                # Tầng View: Giao diện PyQt5 & 4 đồ thị Matplotlib Spectrogram
-│   ├── controllers/                          # Tầng Controller: Kết nối sự kiện View <-> Service <-> Model
+│   ├── views/                                # [Tầng 1: View] Giao diện PyQt5 & 4 đồ thị Matplotlib Spectrogram
+│   ├── controllers/                          # [Tầng 2: Controller] Kết nối sự kiện View <-> Service <-> Model
+│   ├── services/                             # [Tầng 3: Service] NLMS, PBFDAF, Wiener, Audio I/O, Demo Generator
+│   ├── models/                               # [Tầng 4: Model] AECConfig, AECResult, AudioSessionState
 │   ├── tests/                                # Bộ kiểm thử tự động theo từng tầng (pytest)
-│   └── README.md                             # Hướng dẫn chi tiết chạy app và kiến trúc 4 tầng MVC
+│   └── README.md                             # Hướng dẫn chi tiết chạy app và kiến trúc 4 tầng
 ├── DGT501/                                   # Bài giảng, slide gốc và tài liệu học tập DGT501
 ├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chi tiết bài toán UAV (STFT/Spectrogram)
 ├── Nhan_dang_luc_day_UAV_Spectrogram_15_slides_final.pptx # Slide thuyết trình bài 27 (15 slides hoàn thiện)

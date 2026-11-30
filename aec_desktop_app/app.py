@@ -1,10 +1,10 @@
-"""Điểm khởi chạy (Entry Point) của ứng dụng Desktop AEC theo kiến trúc 4 tầng MVC.
+"""Điểm khởi chạy (Entry Point) của ứng dụng Desktop AEC theo kiến trúc 4 tầng.
 
-Kiến trúc:
-    - models/      : Cấu trúc dữ liệu thuần túy (AECConfig, AECResult, AudioSessionState).
-    - services/    : Thuật toán DSP (NLMS, PBFDAF, Wiener) & Audio I/O (không dính PyQt5).
-    - views/       : Giao diện người dùng PyQt5 & đồ thị Matplotlib (không chứa logic DSP).
-    - controllers/ : Cầu nối bắt sự kiện từ View -> gọi Service -> cập nhật Model & View.
+Kiến trúc phân tầng (từ ngoài vào trong: Views -> Controllers -> Services -> Models):
+    - views/       : [Tầng 1] Giao diện người dùng PyQt5 & đồ thị Matplotlib (không chứa logic DSP).
+    - controllers/ : [Tầng 2] Cầu nối bắt sự kiện từ View -> gọi Service -> cập nhật Model & View.
+    - services/    : [Tầng 3] Thuật toán DSP (NLMS, PBFDAF, Wiener) & Audio I/O (không dính PyQt5).
+    - models/      : [Tầng 4] Cấu trúc dữ liệu thuần túy (AECConfig, AECResult, AudioSessionState).
 """
 
 from __future__ import annotations
