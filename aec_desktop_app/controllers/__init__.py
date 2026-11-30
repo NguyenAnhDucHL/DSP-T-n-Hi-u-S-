@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from controllers.aec_controller import AECController, LiveCaptureWorker
+from controllers.lan_call_controller import LanCallController
 
 __all__ = [
     "AECController",
     "LiveCaptureWorker",
+    "LanCallController",
 ]

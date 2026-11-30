@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QCloseEvent
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,11 +21,13 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSlider,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from models.aec_models import AECConfig, AECResult, AudioDeviceInfo
+from views.lan_call_view import LanCallView
 from views.plot_canvas import AECCanvas
 
 
@@ -39,17 +42,21 @@ class MainWindowView(QMainWindow):
     play_requested = pyqtSignal(str)
     stop_requested = pyqtSignal()
     export_requested = pyqtSignal()
+    window_closing = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("DGT501 · Acoustic Echo Cancellation Desktop App (MVC Architecture)")
-        self.resize(1360, 820)
+        self.resize(1380, 840)
         self._build_ui()
 
     def _build_ui(self) -> None:
-        root = QWidget()
-        self.setCentralWidget(root)
-        main_layout = QHBoxLayout(root)
+        self.tabs = QTabWidget()
+        self.setCentralWidget(self.tabs)
+
+        # Tab 1: Phòng thí nghiệm DSP & 4 đồ thị sóng âm / Spectrogram
+        dsp_tab = QWidget()
+        main_layout = QHBoxLayout(dsp_tab)
         main_layout.setContentsMargins(12, 12, 12, 12)
         main_layout.setSpacing(12)
 
@@ -217,6 +224,17 @@ class MainWindowView(QMainWindow):
 
         main_layout.addWidget(sidebar)
         main_layout.addWidget(plot_frame, stretch=1)
+
+        # Tab 2: Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile)
+        self.lan_call_view = LanCallView()
+
+        self.tabs.addTab(dsp_tab, "1. Phòng thí nghiệm DSP & Biểu đồ")
+        self.tabs.addTab(self.lan_call_view, "2. Gọi Video / Thoại LAN (Demo AEC 2 chiều)")
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        """Phát tín hiệu trước khi đóng cửa sổ để Controller dừng sạch socket/camera/audio."""
+        self.window_closing.emit()
+        super().closeEvent(event)
 
     # -----------------------------------------------------------------
     # Các hàm công khai để tầng Controller đọc cấu hình & cập nhật UI

@@ -5,6 +5,10 @@ class AppConfig {
     this.appName = 'AEC Mobile Studio',
     this.courseCode = 'DGT501',
     this.audioMethodChannel = 'dgt501.aec/audio',
+    this.audioStreamChannel = 'dgt501.aec/audio_stream',
+    this.videoStreamChannel = 'dgt501.aec/video_stream',
+    this.defaultLanPort = 8765,
+    this.lanDiscoveryPort = 8766,
     this.defaultSampleRate = 16000,
     this.defaultDemoDurationS = 3.5,
     this.defaultDemoDelayMs = 25.0,
@@ -17,6 +21,10 @@ class AppConfig {
   final String appName;
   final String courseCode;
   final String audioMethodChannel;
+  final String audioStreamChannel;
+  final String videoStreamChannel;
+  final int defaultLanPort;
+  final int lanDiscoveryPort;
   final int defaultSampleRate;
   final double defaultDemoDurationS;
   final double defaultDemoDelayMs;

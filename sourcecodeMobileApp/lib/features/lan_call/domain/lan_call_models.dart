@@ -1,0 +1,82 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+/// Thiết bị Desktop AEC tìm thấy trong cùng mạng Wi-Fi LAN qua UDP Discovery.
+class DiscoveredDesktop {
+  const DiscoveredDesktop({
+    required this.host,
+    required this.port,
+    required this.name,
+  });
+
+  final String host;
+  final int port;
+  final String name;
+
+  String get displayLabel => '$name ($host:$port)';
+}
+
+/// Chế độ khử tiếng vang ở đầu Mobile trong cuộc gọi LAN.
+enum MobileAecCallMode {
+  hardware('hardware', 'Hardware AEC (Android/iOS)'),
+  off('off', 'TẮT AEC (Nghe tiếng vọng)');
+
+  const MobileAecCallMode(this.code, this.label);
+
+  final String code;
+  final String label;
+
+  bool get isEnabled => this != MobileAecCallMode.off;
+}
+
+/// Chỉ số Telemetry nhận về từ Desktop Python qua gói tin điều khiển JSON.
+class PeerTelemetry {
+  const PeerTelemetry({
+    this.platform = '',
+    this.aecEnabled = true,
+    this.aecMode = 'pbfdaf',
+    this.erleDb = 0.0,
+    this.micRmsDb = -60.0,
+    this.outRmsDb = -60.0,
+    this.dtdActive = false,
+  });
+
+  final String platform;
+  final bool aecEnabled;
+  final String aecMode;
+  final double erleDb;
+  final double micRmsDb;
+  final double outRmsDb;
+  final bool dtdActive;
+
+  factory PeerTelemetry.fromJson(Map<String, dynamic> json) {
+    return PeerTelemetry(
+      platform: json['platform']?.toString() ?? 'Desktop Python',
+      aecEnabled: json['aec_enabled'] == true,
+      aecMode: json['aec_mode']?.toString() ?? 'pbfdaf',
+      erleDb: (json['erle_db'] as num?)?.toDouble() ?? 0.0,
+      micRmsDb: (json['mic_rms_db'] as num?)?.toDouble() ?? -60.0,
+      outRmsDb: (json['out_rms_db'] as num?)?.toDouble() ?? -60.0,
+      dtdActive: json['dtd_active'] == true,
+    );
+  }
+}
+
+/// Tính mức RMS (dBFS) từ mảng âm thanh Int16 Little-Endian PCM.
+double computePcm16RmsDb(Uint8List pcmBytes, {double floorDb = -60.0}) {
+  final sampleCount = pcmBytes.length ~/ 2;
+  if (sampleCount == 0) return floorDb;
+
+  final data = ByteData.sublistView(pcmBytes);
+  var sumSq = 0.0;
+  for (var i = 0; i < sampleCount; i++) {
+    final s = data.getInt16(i * 2, Endian.little) / 32768.0;
+    sumSq += s * s;
+  }
+  final rms = (sumSq / sampleCount);
+  if (rms <= 1e-12) return floorDb;
+
+  // 10 * log10(mean_sq) == 20 * log10(rms)
+  final db = 10.0 * (math.log(rms) / math.ln10);
+  return db < floorDb ? floorDb : db;
+}

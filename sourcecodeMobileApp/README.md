@@ -16,7 +16,7 @@ sourcecodeMobileApp/
 │   ├── main.dart                                 # Entry Point gọn (~9 dòng)
 │   ├── app/                                      # [TẦNG APP] Khởi tạo, Shell điều hướng, Router & Design Tokens
 │   │   ├── app.dart                              # Root MaterialApp
-│   │   ├── app_shell.dart                        # NavigationBar 2 tab (DSP Studio & Live Hardware)
+│   │   ├── app_shell.dart                        # NavigationBar 3 tab (DSP Studio, Live Hardware & Gọi LAN)
 │   │   ├── bootstrap.dart                        # AppBootstrap lắp ráp Repository & Controllers
 │   │   ├── router/app_routes.dart                # Định nghĩa Route tập trung
 │   │   └── theme/                                # Design Tokens: app_colors.dart, app_tokens.dart, app_theme.dart
@@ -30,7 +30,8 @@ sourcecodeMobileApp/
 │   │   ├── services/
 │   │   │   ├── aec_dsp_service.dart              # Service chạy pipeline DSP
 │   │   │   ├── demo_signal_service.dart          # Service sinh dữ liệu phòng vang RIR + nói đè
-│   │   │   └── native_audio_channel_service.dart # MethodChannel ('dgt501.aec/audio') xuống Android/iOS
+│   │   │   ├── lan_call_socket_service.dart      # TCP Framing + UDP Discovery gọi Video & Thoại LAN với Desktop
+│   │   │   └── native_audio_channel_service.dart # MethodChannel & EventChannel ('dgt501.aec/*') xuống Android/iOS
 │   │   └── repositories/
 │   │       ├── aec_repository.dart               # Abstract Repository Contract
 │   │       └── aec_repository_impl.dart          # Cài đặt cụ thể kết hợp DSP + Demo + Native Audio
@@ -39,14 +40,19 @@ sourcecodeMobileApp/
 │   │   │   ├── domain/aec_models.dart            # Domain Models (AecConfig, AecResult, NativeAecCapabilities...)
 │   │   │   ├── application/                      # Immutable State (aec_studio_state.dart) & Controller (aec_studio_controller.dart)
 │   │   │   └── presentation/                     # Screen (aec_studio_screen.dart) & Widgets (waveform_panel.dart, dsp_controls_card.dart)
-│   │   └── live_hardware/                        # Feature 2: Thu-phát Live Hardware AEC & Audio Routing
-│   │       ├── application/                      # live_hardware_state.dart & live_hardware_controller.dart
-│   │       └── presentation/                     # live_hardware_screen.dart
+│   │   ├── live_hardware/                        # Feature 2: Thu-phát Live Hardware AEC & Audio Routing
+│   │   │   ├── application/                      # live_hardware_state.dart & live_hardware_controller.dart
+│   │   │   └── presentation/                     # live_hardware_screen.dart
+│   │   └── lan_call/                             # Feature 3: Gọi Video & Thoại LAN 2 chiều (Desktop ↔ Mobile)
+│   │       ├── domain/lan_call_models.dart       # DiscoveredDesktop, MobileAecCallMode, PeerTelemetry
+│   │       ├── application/                      # lan_call_state.dart & lan_call_controller.dart
+│   │       └── presentation/                     # lan_call_screen.dart (Video 2 chiều + Công tắc AEC nóng)
 │   └── shared/                                   # [TẦNG SHARED] Model & UI Widget tái sử dụng toàn app
 │       ├── models/screen_status.dart             # Enum ScreenStatus { loading, empty, ready, error, submitting }
 │       └── widgets/                              # metric_card.dart, status_badge.dart, app_error_banner.dart
 └── test/
-    └── aec_mobile_test.dart                      # Unit Test DSP (ERLE > 10 dB, bảo toàn Double-Talk) & Widget Test AppShell
+    ├── aec_mobile_test.dart                      # Unit Test DSP (ERLE > 10 dB, bảo toàn Double-Talk) & Widget Test AppShell
+    └── lan_call_test.dart                        # Test giao thức TCP Framing, Socket 2 chiều & UI Tab Gọi LAN
 ```
 
 ---

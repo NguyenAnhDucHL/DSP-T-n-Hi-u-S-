@@ -1,0 +1,436 @@
+"""Tầng View — Giao diện Tab Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile).
+
+Thuần hiển thị PyQt5: phát Signal sang `LanCallController`, không chứa logic mạng hay DSP.
+"""
+
+from __future__ import annotations
+
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QPixmap
+from PyQt5.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from models.aec_models import AudioDeviceInfo
+from models.lan_call_models import LanCallConfig, LanCallMetrics
+
+
+def _db_to_meter(db_val: float, floor_db: float = -60.0) -> int:
+    """Quy đổi mức dBFS [-60, 0] sang phần trăm [0, 100] cho thanh đo âm lượng."""
+    ratio = (db_val - floor_db) / max(1.0, -floor_db)
+    return int(max(0.0, min(100.0, ratio * 100.0)))
+
+
+class LanCallView(QWidget):
+    """Tab giao diện gọi Video/Thoại LAN 2 chiều có công tắc Bật/Tắt AEC nóng."""
+
+    toggle_server_requested = pyqtSignal()
+    aec_toggled = pyqtSignal(bool)
+    dsp_params_changed = pyqtSignal()
+    reset_filter_requested = pyqtSignal()
+    video_toggled = pyqtSignal(bool)
+    mute_toggled = pyqtSignal(bool)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._server_running = False
+        self._aec_enabled = True
+        self._video_enabled = True
+        self._mic_muted = False
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        root = QHBoxLayout(self)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(12)
+
+        # Cột trái cuộn được để luôn gọn gàng trên mọi kích thước màn hình laptop
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setFixedWidth(385)
+
+        sidebar = QWidget()
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(0, 0, 6, 0)
+        side_layout.setSpacing(10)
+
+        header = QLabel("Gọi Video & Thoại LAN\nDemo AEC Trực Tiếp (Desktop ↔ Mobile)")
+        header.setStyleSheet(
+            "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #0F766E;"
+            "padding: 12px; border-radius: 8px;"
+        )
+        side_layout.addWidget(header)
+
+        # 1. Kết nối LAN
+        net_group = QGroupBox("1. Phòng gọi mạng LAN (Wi-Fi nội bộ)")
+        net_form = QFormLayout(net_group)
+
+        self.lbl_lan_addr = QLabel("Đang dò IP LAN...")
+        self.lbl_lan_addr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_lan_addr.setStyleSheet(
+            "font-size: 14px; font-weight: 700; color: #1E3A8A; background: #EFF6FF;"
+            "padding: 6px 8px; border-radius: 6px;"
+        )
+        net_form.addRow("Địa chỉ LAN:", self.lbl_lan_addr)
+
+        self.port_spin = QSpinBox()
+        self.port_spin.setRange(1024, 65535)
+        self.port_spin.setValue(8765)
+        net_form.addRow("Cổng TCP:", self.port_spin)
+
+        self.in_dev_combo = QComboBox()
+        self.out_dev_combo = QComboBox()
+        net_form.addRow("Micro vào:", self.in_dev_combo)
+        net_form.addRow("Loa phát:", self.out_dev_combo)
+
+        self.btn_server = QPushButton("Mở Phòng Gọi LAN")
+        self.btn_server.setStyleSheet(
+            "background: #2563EB; color: white; font-size: 13px; font-weight: 700;"
+            "padding: 9px; border-radius: 6px;"
+        )
+        self.btn_server.clicked.connect(self.toggle_server_requested.emit)
+        net_form.addRow(self.btn_server)
+
+        self.lbl_conn_status = QLabel("Chưa mở phòng gọi. Bấm 'Mở Phòng Gọi LAN' để bắt đầu.")
+        self.lbl_conn_status.setWordWrap(True)
+        self.lbl_conn_status.setStyleSheet("color: #334155; font-size: 11px;")
+        net_form.addRow(self.lbl_conn_status)
+        side_layout.addWidget(net_group)
+
+        # 2. Điều khiển AEC nóng (Điểm nhấn khi trình diễn trước giảng viên)
+        aec_group = QGroupBox("2. Công tắc AEC nóng (Nghe trực tiếp khác biệt)")
+        aec_layout = QVBoxLayout(aec_group)
+
+        self.btn_aec_toggle = QPushButton()
+        self.btn_aec_toggle.setCheckable(True)
+        self.btn_aec_toggle.setChecked(True)
+        self.btn_aec_toggle.clicked.connect(self._on_aec_clicked)
+        self._apply_aec_button_style(True)
+        aec_layout.addWidget(self.btn_aec_toggle)
+
+        media_row = QHBoxLayout()
+        self.btn_video_toggle = QPushButton("Camera: BẬT")
+        self.btn_video_toggle.setCheckable(True)
+        self.btn_video_toggle.setChecked(True)
+        self.btn_video_toggle.clicked.connect(self._on_video_clicked)
+
+        self.btn_mute_toggle = QPushButton("Micro: MỞ")
+        self.btn_mute_toggle.setCheckable(True)
+        self.btn_mute_toggle.setChecked(False)
+        self.btn_mute_toggle.clicked.connect(self._on_mute_clicked)
+
+        media_row.addWidget(self.btn_video_toggle)
+        media_row.addWidget(self.btn_mute_toggle)
+        aec_layout.addLayout(media_row)
+
+        dsp_form = QFormLayout()
+        self.len_combo = QComboBox()
+        self.len_combo.addItems(["1024", "2048", "3072"])
+        self.len_combo.setCurrentText("2048")
+        self.len_combo.currentIndexChanged.connect(lambda _: self.dsp_params_changed.emit())
+        dsp_form.addRow("Chiều dài bộ lọc L:", self.len_combo)
+
+        mu_wrap = QWidget()
+        mu_row = QHBoxLayout(mu_wrap)
+        mu_row.setContentsMargins(0, 0, 0, 0)
+        self.mu_slider = QSlider(Qt.Orientation.Horizontal)
+        self.mu_slider.setRange(5, 70)
+        self.mu_slider.setValue(30)
+        self.mu_val_lbl = QLabel("0.30")
+        self.mu_slider.valueChanged.connect(self._on_mu_changed)
+        mu_row.addWidget(self.mu_slider)
+        mu_row.addWidget(self.mu_val_lbl)
+        dsp_form.addRow("Bước học (μ):", mu_wrap)
+        aec_layout.addLayout(dsp_form)
+
+        self.chk_hp = QCheckBox("Tiền lọc High-pass (< 85 Hz)")
+        self.chk_hp.setChecked(True)
+        self.chk_dtd = QCheckBox("Chống nói đè (Geigel DTD)")
+        self.chk_dtd.setChecked(True)
+        self.chk_wiener = QCheckBox("Hậu lọc vang dư (Wiener Overlap-Add)")
+        self.chk_wiener.setChecked(True)
+        for chk in (self.chk_hp, self.chk_dtd, self.chk_wiener):
+            chk.stateChanged.connect(lambda _: self.dsp_params_changed.emit())
+            aec_layout.addWidget(chk)
+
+        self.btn_reset_filter = QPushButton("Reset trọng số bộ lọc PBFDAF")
+        self.btn_reset_filter.clicked.connect(self.reset_filter_requested.emit)
+        aec_layout.addWidget(self.btn_reset_filter)
+        side_layout.addWidget(aec_group)
+
+        # 3. Đo lường trực tiếp (Telemetry)
+        tel_group = QGroupBox("3. Chỉ số đo trực tiếp 2 đầu")
+        tel_form = QFormLayout(tel_group)
+
+        self.lbl_live_erle = QLabel("0.00 dB")
+        self.lbl_live_erle.setStyleSheet("font-size: 16px; font-weight: 800; color: #059669;")
+        tel_form.addRow("ERLE Desktop:", self.lbl_live_erle)
+
+        self.lbl_dtd_state = QLabel("Đang cập nhật trọng số")
+        tel_form.addRow("Trạng thái DTD:", self.lbl_dtd_state)
+
+        self.bar_far = self._make_level_bar("#2563EB")
+        self.bar_mic = self._make_level_bar("#DC2626")
+        self.bar_out = self._make_level_bar("#059669")
+        tel_form.addRow("Loa từ Mobile:", self.bar_far)
+        tel_form.addRow("Micro trước AEC:", self.bar_mic)
+        tel_form.addRow("Sau AEC gửi đi:", self.bar_out)
+
+        self.lbl_peer_info = QLabel("Chưa có thiết bị Mobile kết nối")
+        self.lbl_peer_info.setWordWrap(True)
+        self.lbl_peer_info.setStyleSheet("color: #475569; font-size: 11px;")
+        tel_form.addRow("Đầu Mobile:", self.lbl_peer_info)
+
+        self.lbl_packets = QLabel("Audio TX/RX: 0/0 · Video TX/RX: 0/0")
+        self.lbl_packets.setStyleSheet("color: #64748B; font-size: 10px;")
+        tel_form.addRow("Lưu lượng:", self.lbl_packets)
+
+        side_layout.addWidget(tel_group)
+        side_layout.addStretch()
+
+        scroll.setWidget(sidebar)
+        root.addWidget(scroll)
+
+        # Cột phải: Khu vực Video 2 chiều + Hướng dẫn trình diễn
+        right_panel = QWidget()
+        right_layout = QVBoxLayout(right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(10)
+
+        # Khung Video lớn (Camera từ Mobile)
+        remote_box = QGroupBox("Video từ Mobile (Đầu xa)")
+        remote_v = QVBoxLayout(remote_box)
+        self.remote_video_lbl = QLabel(
+            "Chờ hình ảnh từ điện thoại...\n\n"
+            "Mở tab 'Gọi LAN' trên ứng dụng Mobile Flutter\n"
+            "cùng mạng Wi-Fi để kết nối Video & Thoại."
+        )
+        self.remote_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.remote_video_lbl.setMinimumHeight(420)
+        self.remote_video_lbl.setStyleSheet(
+            "background: #0F172A; color: #CBD5E1; font-size: 14px; border-radius: 8px;"
+        )
+        remote_v.addWidget(self.remote_video_lbl)
+        right_layout.addWidget(remote_box, stretch=3)
+
+        # Hàng dưới: Camera Desktop (PiP) + Hướng dẫn demo 3 bước
+        bottom_row = QHBoxLayout()
+        bottom_row.setSpacing(10)
+
+        local_box = QGroupBox("Camera Desktop (Máy tính của bạn)")
+        local_v = QVBoxLayout(local_box)
+        self.local_video_lbl = QLabel("Camera đang chờ mở phòng gọi")
+        self.local_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.local_video_lbl.setFixedSize(320, 210)
+        self.local_video_lbl.setStyleSheet(
+            "background: #1E293B; color: #94A3B8; font-size: 12px; border-radius: 6px;"
+        )
+        local_v.addWidget(self.local_video_lbl)
+        bottom_row.addWidget(local_box)
+
+        guide_box = QGroupBox("Kịch bản Demo AEC trực tiếp trước Hội đồng")
+        guide_v = QVBoxLayout(guide_box)
+        guide_lbl = QLabel(
+            "1. Đảm bảo máy tính và điện thoại dùng chung mạng Wi-Fi LAN.\n"
+            "2. Bấm 'Mở Phòng Gọi LAN' trên máy tính → trên điện thoại mở tab 'Gọi LAN' "
+            "bấm 'Tìm máy tính' (hoặc nhập IP hiển thị bên trái) rồi bấm 'Kết nối'.\n"
+            "3. Bật LOA NGOÀI và đặt hai máy cách nhau 1–2 mét:\n"
+            "   • Gạt nút AEC sang ĐỎ (TẮT AEC): Người cầm điện thoại nói sẽ nghe "
+            "dội ngược chính giọng mình phát ra từ loa máy tính.\n"
+            "   • Gạt nút AEC sang XANH (BẬT AEC): Bộ lọc PBFDAF + Wiener hội tụ "
+            "trong 1–2 giây, tiếng dội biến mất rõ rệt và chỉ số ERLE (dB) tăng cao.\n"
+            "4. Tương tự có thể thử tắt/bật AEC ngay trên điện thoại (Hardware AEC hoặc Dart DSP)."
+        )
+        guide_lbl.setWordWrap(True)
+        guide_lbl.setStyleSheet("color: #1E293B; font-size: 12px; line-height: 1.4;")
+        guide_v.addWidget(guide_lbl)
+        guide_v.addStretch()
+        bottom_row.addWidget(guide_box, stretch=1)
+
+        right_layout.addLayout(bottom_row, stretch=1)
+        root.addWidget(right_panel, stretch=1)
+
+    @staticmethod
+    def _make_level_bar(color_hex: str) -> QProgressBar:
+        bar = QProgressBar()
+        bar.setRange(0, 100)
+        bar.setValue(0)
+        bar.setTextVisible(True)
+        bar.setFormat("%v%")
+        bar.setFixedHeight(16)
+        bar.setStyleSheet(
+            f"QProgressBar {{ border: 1px solid #CBD5E1; border-radius: 4px; background: #F1F5F9; "
+            f"font-size: 10px; text-align: center; }}"
+            f"QProgressBar::chunk {{ background: {color_hex}; border-radius: 3px; }}"
+        )
+        return bar
+
+    def _on_aec_clicked(self, checked: bool) -> None:
+        self._aec_enabled = checked
+        self._apply_aec_button_style(checked)
+        self.aec_toggled.emit(checked)
+
+    def _on_video_clicked(self, checked: bool) -> None:
+        self._video_enabled = checked
+        self.btn_video_toggle.setText("Camera: BẬT" if checked else "Camera: TẮT")
+        if not checked:
+            self.local_video_lbl.setPixmap(QPixmap())
+            self.local_video_lbl.setText("Camera Desktop đang TẮT")
+        self.video_toggled.emit(checked)
+
+    def _on_mute_clicked(self, checked: bool) -> None:
+        self._mic_muted = checked
+        self.btn_mute_toggle.setText("Micro: ĐANG TẮT" if checked else "Micro: MỞ")
+        self.mute_toggled.emit(checked)
+
+    def _on_mu_changed(self, value: int) -> None:
+        self.mu_val_lbl.setText(f"{value / 100.0:.2f}")
+        self.dsp_params_changed.emit()
+
+    def _apply_aec_button_style(self, enabled: bool) -> None:
+        if enabled:
+            self.btn_aec_toggle.setText("AEC ĐANG BẬT · KHỬ TIẾNG VỌNG")
+            self.btn_aec_toggle.setStyleSheet(
+                "background: #059669; color: white; font-size: 13px; font-weight: 800;"
+                "padding: 11px; border-radius: 7px;"
+            )
+        else:
+            self.btn_aec_toggle.setText("AEC ĐANG TẮT · NGHE TIẾNG VỌNG GỐC")
+            self.btn_aec_toggle.setStyleSheet(
+                "background: #DC2626; color: white; font-size: 13px; font-weight: 800;"
+                "padding: 11px; border-radius: 7px;"
+            )
+
+    # -----------------------------------------------------------------
+    # API cho LanCallController đọc cấu hình và cập nhật UI
+    # -----------------------------------------------------------------
+
+    def set_audio_devices(
+        self, inputs: list[AudioDeviceInfo], outputs: list[AudioDeviceInfo]
+    ) -> None:
+        self.in_dev_combo.clear()
+        self.out_dev_combo.clear()
+        for dev in inputs:
+            self.in_dev_combo.addItem(dev.label, dev.index)
+        for dev in outputs:
+            self.out_dev_combo.addItem(dev.label, dev.index)
+
+    def set_lan_addresses(self, ips: list[str], port: int) -> None:
+        primary = ips[0] if ips else "127.0.0.1"
+        extra = f" (khác: {', '.join(ips[1:])})" if len(ips) > 1 else ""
+        self.lbl_lan_addr.setText(f"{primary}:{port}{extra}")
+
+    def get_lan_call_config(self) -> LanCallConfig:
+        return LanCallConfig(
+            port=int(self.port_spin.value()),
+            filter_length=int(self.len_combo.currentText()),
+            step_size=self.mu_slider.value() / 100.0,
+            enable_aec=self.btn_aec_toggle.isChecked(),
+            enable_highpass=self.chk_hp.isChecked(),
+            enable_dtd=self.chk_dtd.isChecked(),
+            enable_postfilter=self.chk_wiener.isChecked(),
+            enable_video=self.btn_video_toggle.isChecked(),
+            mute_mic=self.btn_mute_toggle.isChecked(),
+            in_device=self.in_dev_combo.currentData(),
+            out_device=self.out_dev_combo.currentData(),
+        )
+
+    def set_server_running(self, running: bool) -> None:
+        self._server_running = running
+        self.port_spin.setEnabled(not running)
+        self.in_dev_combo.setEnabled(not running)
+        self.out_dev_combo.setEnabled(not running)
+        if running:
+            self.btn_server.setText("Ngắt Phòng Gọi LAN")
+            self.btn_server.setStyleSheet(
+                "background: #B91C1C; color: white; font-size: 13px; font-weight: 700;"
+                "padding: 9px; border-radius: 6px;"
+            )
+        else:
+            self.btn_server.setText("Mở Phòng Gọi LAN")
+            self.btn_server.setStyleSheet(
+                "background: #2563EB; color: white; font-size: 13px; font-weight: 700;"
+                "padding: 9px; border-radius: 6px;"
+            )
+            self.remote_video_lbl.setPixmap(QPixmap())
+            self.remote_video_lbl.setText(
+                "Phòng gọi đã đóng.\nBấm 'Mở Phòng Gọi LAN' để sẵn sàng nhận kết nối từ Mobile."
+            )
+            self.local_video_lbl.setPixmap(QPixmap())
+            self.local_video_lbl.setText("Camera đang tắt")
+
+    def set_status(self, message: str) -> None:
+        self.lbl_conn_status.setText(message)
+
+    def update_metrics(self, metrics: LanCallMetrics) -> None:
+        if metrics.local_aec_enabled:
+            self.lbl_live_erle.setText(f"{metrics.local_erle_db:+.2f} dB")
+            self.lbl_live_erle.setStyleSheet("font-size: 16px; font-weight: 800; color: #059669;")
+        else:
+            self.lbl_live_erle.setText("0.00 dB (AEC TẮT)")
+            self.lbl_live_erle.setStyleSheet("font-size: 15px; font-weight: 800; color: #DC2626;")
+
+        self.lbl_dtd_state.setText(
+            "ĐANG NÓI ĐÈ (Khóa trọng số)" if metrics.dtd_active else "Đang học đáp ứng phòng"
+        )
+
+        self.bar_far.setValue(_db_to_meter(metrics.far_rms_db))
+        self.bar_far.setFormat(f"{metrics.far_rms_db:.0f} dB")
+        self.bar_mic.setValue(_db_to_meter(metrics.mic_rms_db))
+        self.bar_mic.setFormat(f"{metrics.mic_rms_db:.0f} dB")
+        self.bar_out.setValue(_db_to_meter(metrics.out_rms_db))
+        self.bar_out.setFormat(f"{metrics.out_rms_db:.0f} dB")
+
+        if metrics.connected:
+            peer_aec = "BẬT" if metrics.peer_aec_enabled else "TẮT"
+            platform = metrics.peer_platform or "Mobile"
+            erle_note = (
+                f" · ERLE: {metrics.peer_erle_db:+.1f} dB"
+                if metrics.peer_erle_db != 0.0
+                else ""
+            )
+            self.lbl_peer_info.setText(
+                f"{platform} ({metrics.peer_address})\n"
+                f"AEC đầu Mobile: {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
+            )
+        else:
+            self.lbl_peer_info.setText("Chưa có thiết bị Mobile kết nối")
+
+        self.lbl_packets.setText(
+            f"Audio TX/RX: {metrics.tx_audio_frames}/{metrics.rx_audio_frames} · "
+            f"Video TX/RX: {metrics.tx_video_frames}/{metrics.rx_video_frames}"
+        )
+
+    def update_local_video(self, jpeg_bytes: bytes) -> None:
+        pix = QPixmap()
+        if pix.loadFromData(jpeg_bytes, "JPG"):
+            scaled = pix.scaled(
+                self.local_video_lbl.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            )
+            self.local_video_lbl.setPixmap(scaled)
+
+    def update_remote_video(self, jpeg_bytes: bytes) -> None:
+        pix = QPixmap()
+        if pix.loadFromData(jpeg_bytes, "JPG"):
+            scaled = pix.scaled(
+                self.remote_video_lbl.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            )
+            self.remote_video_lbl.setPixmap(scaled)

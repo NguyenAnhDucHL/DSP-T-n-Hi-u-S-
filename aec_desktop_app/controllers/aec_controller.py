@@ -72,6 +72,7 @@ class AECController(QObject):
         self.demo_service = demo_service or DemoGeneratorService()
         self.state = AudioSessionState(sample_rate=sample_rate)
         self._live_worker: LiveCaptureWorker | None = None
+        self.lan_call_controller: object | None = None
 
         self._connect_signals()
 

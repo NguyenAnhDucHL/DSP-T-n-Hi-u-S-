@@ -13,28 +13,34 @@ aec_desktop_app/
 │
 ├── views/                           # [TẦNG 1: VIEW] Giao diện PyQt5 thuần túy (0% thuật toán DSP)
 │   ├── __init__.py
-│   ├── main_window.py               # MainWindowView: Sidebar, nút bấm, slider, phát Signal ra ngoài
+│   ├── main_window.py               # MainWindowView: 2 Tab (DSP Studio & Gọi Video/Thoại LAN)
+│   ├── lan_call_view.py             # LanCallView: Giao diện Video 2 chiều, công tắc AEC nóng & Telemetry
 │   └── plot_canvas.py               # AECCanvas: 4 đồ thị sóng âm & phổ STFT Spectrogram
 │
 ├── controllers/                     # [TẦNG 2: CONTROLLER] Nhạc trưởng kết nối View & Service
 │   ├── __init__.py
-│   └── aec_controller.py            # AECController & LiveCaptureWorker (QThread)
+│   ├── aec_controller.py            # AECController & LiveCaptureWorker (QThread)
+│   └── lan_call_controller.py       # LanCallController: Kết nối an toàn luồng giữa LanCallView & LanCallService
 │
 ├── services/                        # [TẦNG 3: SERVICE] Nghiệp vụ & Lõi thuật toán DSP (0% PyQt5)
 │   ├── __init__.py
 │   ├── adaptive_filters.py          # BaseAdaptiveFilter (OOP), NLMSFilter, PBFDAFFilter
 │   ├── dsp_modules.py               # ButterworthHighPass, DelayEstimator, GeigelDTD, Wiener, ERLE
 │   ├── aec_service.py               # AECService: Điều phối trọn bộ chuỗi DSP khử tiếng vang
+│   ├── realtime_aec_service.py      # StreamingPBFDAFAEC: Khử tiếng vang thời gian thực theo từng khối 16 ms
+│   ├── lan_call_service.py          # LanCallService: Server TCP/UDP LAN gọi Video & Thoại 2 chiều
 │   ├── audio_io_service.py          # AudioIOService: Đọc/Ghi WAV, quản lý Loa/Micro sounddevice
 │   └── demo_service.py              # DemoGeneratorService: Tạo tín hiệu phòng vang RIR + nói đè
 │
 ├── models/                          # [TẦNG 4: MODEL] Dữ liệu thuần (DTO / State)
 │   ├── __init__.py
-│   └── aec_models.py                # AECConfig, AECResult, AudioDeviceInfo, AudioSessionState
+│   ├── aec_models.py                # AECConfig, AECResult, AudioDeviceInfo, AudioSessionState
+│   └── lan_call_models.py           # LanCallConfig, LanCallMetrics
 │
 ├── tests/                           # [KIỂM THỬ] Kiểm thử độc lập theo từng tầng
 │   ├── __init__.py
-│   └── test_aec_architecture.py     # Unit Test Model, Service, AudioIO & Integration Test View-Controller
+│   ├── test_aec_architecture.py     # Unit Test Model, Service, AudioIO & Integration Test View-Controller
+│   └── test_lan_call.py             # Test StreamingPBFDAFAEC, giao thức TCP Video/Audio & LanCallView
 │
 ├── dsp_aec.py                       # Facade tương thích ngược cho các script cũ
 └── test_dsp_aec.py                  # Trình chạy nhanh bộ kiểm thử trong `tests/`

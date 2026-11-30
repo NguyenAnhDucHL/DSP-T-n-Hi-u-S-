@@ -14,11 +14,16 @@ from services.dsp_modules import (
     align_reference,
     compute_erle_db,
 )
+from services.lan_call_service import LanCallService, get_local_lan_ips
+from services.realtime_aec_service import StreamingPBFDAFAEC
 
 __all__ = [
     "AECService",
     "AudioIOService",
     "DemoGeneratorService",
+    "LanCallService",
+    "StreamingPBFDAFAEC",
+    "get_local_lan_ips",
     "BaseAdaptiveFilter",
     "NLMSFilter",
     "PBFDAFFilter",

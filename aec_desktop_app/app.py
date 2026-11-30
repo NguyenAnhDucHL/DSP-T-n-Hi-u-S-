@@ -20,6 +20,7 @@ if _APP_DIR not in sys.path:
 from PyQt5.QtWidgets import QApplication  # noqa: E402
 
 from controllers.aec_controller import AECController  # noqa: E402
+from controllers.lan_call_controller import LanCallController  # noqa: E402
 from services.aec_service import AECService  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.demo_service import DemoGeneratorService  # noqa: E402
@@ -29,13 +30,22 @@ from views.main_window import MainWindowView  # noqa: E402
 def create_application() -> tuple[MainWindowView, AECController]:
     """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service và Model."""
     view = MainWindowView()
+    audio_service = AudioIOService()
     controller = AECController(
         view=view,
         aec_service=AECService(),
-        audio_service=AudioIOService(),
+        audio_service=audio_service,
         demo_service=DemoGeneratorService(),
     )
+    lan_controller = LanCallController(
+        view=view.lan_call_view,
+        audio_service=audio_service,
+    )
+    controller.lan_call_controller = lan_controller
+    view.window_closing.connect(lan_controller.shutdown)
+
     controller.initialize()
+    lan_controller.initialize()
     return view, controller
 
 

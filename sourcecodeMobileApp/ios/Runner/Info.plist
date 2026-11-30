@@ -10,6 +10,10 @@
 	<string>AEC Mobile Studio</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ứng dụng cần quyền Micro để thu âm và thực hiện khử tiếng vang âm học (AEC) thời gian thực.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ứng dụng cần quyền Camera để truyền hình ảnh trong phiên gọi Video LAN với máy tính.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Ứng dụng cần quyền mạng nội bộ (LAN) để kết nối gọi Video và Thoại trực tiếp với ứng dụng Desktop AEC.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

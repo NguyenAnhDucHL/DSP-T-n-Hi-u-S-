@@ -1,0 +1,374 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+
+import 'package:aec_mobile_app/core/config/app_config.dart';
+import 'package:aec_mobile_app/core/errors/app_error.dart';
+import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
+import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
+import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
+import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
+import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
+
+/// Controller quản lý phiên Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile).
+class LanCallController extends ChangeNotifier {
+  LanCallController({
+    required NativeAudioChannelService nativeAudioService,
+    required LanCallSocketService socketService,
+    required AppConfig appConfig,
+    bool enableNativeMedia = true,
+  })  : _nativeAudio = nativeAudioService,
+        _socket = socketService,
+        _config = appConfig,
+        _enableNativeMedia = enableNativeMedia,
+        _state = LanCallState(port: appConfig.defaultLanPort) {
+    _bindSocketStreams();
+  }
+
+  final NativeAudioChannelService _nativeAudio;
+  final LanCallSocketService _socket;
+  final AppConfig _config;
+  final bool _enableNativeMedia;
+
+  LanCallState _state;
+  LanCallState get state => _state;
+
+  StreamSubscription<Uint8List>? _remoteAudioSub;
+  StreamSubscription<Uint8List>? _remoteVideoSub;
+  StreamSubscription<Map<String, dynamic>>? _controlSub;
+  StreamSubscription<String>? _disconnectSub;
+  StreamSubscription<Uint8List>? _localMicSub;
+  StreamSubscription<Uint8List>? _localCamSub;
+  Timer? _telemetryTimer;
+
+  int _txAudioCount = 0;
+  int _rxAudioCount = 0;
+  int _txVideoCount = 0;
+  int _rxVideoCount = 0;
+  double _lastLocalMicDb = -60.0;
+  double _lastRemoteAudioDb = -60.0;
+
+  void _bindSocketStreams() {
+    _remoteAudioSub = _socket.onAudioReceived.listen((pcmBytes) {
+      _rxAudioCount++;
+      _lastRemoteAudioDb = computePcm16RmsDb(pcmBytes);
+      if (_enableNativeMedia) {
+        _nativeAudio.writeRemoteAudio(pcmBytes);
+      }
+    });
+
+    _remoteVideoSub = _socket.onVideoReceived.listen((jpegBytes) {
+      _rxVideoCount++;
+      _state = _state.copyWith(
+        remoteVideoFrame: jpegBytes,
+        rxVideoFrames: _rxVideoCount,
+      );
+      notifyListeners();
+    });
+
+    _controlSub = _socket.onControlReceived.listen((jsonMap) {
+      _state = _state.copyWith(
+        peerTelemetry: PeerTelemetry.fromJson(jsonMap),
+      );
+      notifyListeners();
+    });
+
+    _disconnectSub = _socket.onDisconnected.listen((reason) {
+      _stopLocalMediaAndTimers();
+      _state = _state.copyWith(
+        connectionStatus: LanCallConnectionStatus.idle,
+        statusMessage: reason,
+        clearRemoteVideo: true,
+        clearLocalVideo: true,
+      );
+      notifyListeners();
+    });
+  }
+
+  void setHost(String host) {
+    _state = _state.copyWith(host: host.trim(), clearError: true);
+    notifyListeners();
+  }
+
+  void setPort(int port) {
+    _state = _state.copyWith(port: port, clearError: true);
+    notifyListeners();
+  }
+
+  void selectDiscoveredDesktop(DiscoveredDesktop desktop) {
+    _state = _state.copyWith(
+      host: desktop.host,
+      port: desktop.port,
+      statusMessage: 'Đã chọn máy tính ${desktop.displayLabel}. Bấm "Kết nối & Gọi" để bắt đầu.',
+      clearError: true,
+    );
+    notifyListeners();
+  }
+
+  Future<void> discoverDesktops() async {
+    if (_state.isConnected) return;
+    _state = _state.copyWith(
+      connectionStatus: LanCallConnectionStatus.discovering,
+      statusMessage: 'Đang quét tìm Desktop App trong cùng mạng Wi-Fi LAN...',
+      clearError: true,
+    );
+    notifyListeners();
+
+    final desktops = await _socket.discoverDesktops(
+      discoveryPort: _config.lanDiscoveryPort,
+    );
+
+    if (desktops.isEmpty) {
+      _state = _state.copyWith(
+        connectionStatus: LanCallConnectionStatus.idle,
+        discoveredDesktops: const [],
+        statusMessage:
+            'Không tự tìm thấy máy tính (Wi-Fi có thể chặn broadcast). Hãy nhập IP hiển thị trên Desktop App.',
+      );
+    } else {
+      final first = desktops.first;
+      _state = _state.copyWith(
+        connectionStatus: LanCallConnectionStatus.idle,
+        discoveredDesktops: desktops,
+        host: first.host,
+        port: first.port,
+        statusMessage: 'Tìm thấy ${desktops.length} máy tính LAN: ${first.displayLabel}.',
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> connectAndStartCall({String? hostOverride, int? portOverride}) async {
+    final targetHost = (hostOverride ?? _state.host).trim();
+    final targetPort = portOverride ?? _state.port;
+
+    if (targetHost.isEmpty) {
+      _state = _state.copyWith(
+        errorMessage: 'Vui lòng nhập địa chỉ IP của máy tính hoặc bấm "Tìm máy tính LAN".',
+      );
+      notifyListeners();
+      return;
+    }
+
+    _state = _state.copyWith(
+      host: targetHost,
+      port: targetPort,
+      connectionStatus: LanCallConnectionStatus.connecting,
+      statusMessage: 'Đang kết nối tới Desktop tại $targetHost:$targetPort...',
+      clearError: true,
+    );
+    notifyListeners();
+
+    try {
+      await _socket.connect(targetHost, targetPort);
+    } catch (exc) {
+      _state = _state.copyWith(
+        connectionStatus: LanCallConnectionStatus.idle,
+        statusMessage: 'Kết nối thất bại tới $targetHost:$targetPort.',
+        errorMessage:
+            'Không kết nối được ($exc). Kiểm tra: Desktop đã bấm "Mở Phòng Gọi LAN" chưa và 2 máy có chung Wi-Fi không.',
+      );
+      notifyListeners();
+      return;
+    }
+
+    _txAudioCount = 0;
+    _rxAudioCount = 0;
+    _txVideoCount = 0;
+    _rxVideoCount = 0;
+
+    String? mediaWarning;
+    if (_enableNativeMedia) {
+      final audioRes = await _nativeAudio.startLanAudio(
+        enableAec: _state.aecMode.isEnabled,
+        enableNs: _state.aecMode.isEnabled,
+        speakerphone: _state.speakerphone,
+      );
+      if (audioRes is AppError<bool>) {
+        mediaWarning = audioRes.failure.message;
+      } else {
+        _localMicSub?.cancel();
+        _localMicSub = _nativeAudio.micPcmStream.listen(_handleLocalMicPcm);
+      }
+
+      if (_state.videoEnabled) {
+        final camRes = await _nativeAudio.startLanCamera();
+        if (camRes is AppError<bool>) {
+          mediaWarning = mediaWarning == null
+              ? 'Camera: ${camRes.failure.message} (vẫn gọi thoại bình thường)'
+              : '$mediaWarning | Camera: ${camRes.failure.message}';
+        } else {
+          _localCamSub?.cancel();
+          _localCamSub = _nativeAudio.cameraJpegStream.listen(_handleLocalCameraJpeg);
+        }
+      }
+    }
+
+    _startTelemetryTimer();
+    _sendTelemetryNow();
+
+    _state = _state.copyWith(
+      connectionStatus: LanCallConnectionStatus.connected,
+      statusMessage: 'Đã kết nối Video & Thoại với $targetHost:$targetPort!',
+      errorMessage: mediaWarning,
+      clearError: mediaWarning == null,
+    );
+    notifyListeners();
+  }
+
+  Future<void> disconnectCall() async {
+    _stopLocalMediaAndTimers();
+    await _socket.disconnect(notify: false);
+    _state = _state.copyWith(
+      connectionStatus: LanCallConnectionStatus.idle,
+      statusMessage: 'Đã kết thúc cuộc gọi LAN.',
+      clearLocalVideo: true,
+      clearRemoteVideo: true,
+      clearError: true,
+    );
+    notifyListeners();
+  }
+
+  /// Bật / tắt AEC nóng ngay trong cuộc gọi để giảng viên nghe trực tiếp sự khác biệt.
+  Future<void> setAecEnabled(bool enabled) async {
+    final nextMode = enabled ? MobileAecCallMode.hardware : MobileAecCallMode.off;
+    _state = _state.copyWith(aecMode: nextMode, clearError: true);
+    notifyListeners();
+
+    if (_state.isConnected && _enableNativeMedia) {
+      final res = await _nativeAudio.setLanAec(
+        enableAec: enabled,
+        enableNs: enabled,
+        speakerphone: _state.speakerphone,
+      );
+      if (res is AppError<bool>) {
+        _state = _state.copyWith(errorMessage: res.failure.message);
+        notifyListeners();
+      }
+    }
+    _sendTelemetryNow();
+  }
+
+  Future<void> setSpeakerphone(bool speakerphone) async {
+    _state = _state.copyWith(speakerphone: speakerphone);
+    notifyListeners();
+    if (_enableNativeMedia) {
+      await _nativeAudio.setAudioRoute(
+        speakerphone ? AudioRouteType.speakerphone : AudioRouteType.earpiece,
+      );
+      if (_state.isConnected) {
+        await _nativeAudio.setLanAec(
+          enableAec: _state.aecMode.isEnabled,
+          enableNs: _state.aecMode.isEnabled,
+          speakerphone: speakerphone,
+        );
+      }
+    }
+  }
+
+  Future<void> setVideoEnabled(bool enabled) async {
+    _state = _state.copyWith(
+      videoEnabled: enabled,
+      clearLocalVideo: !enabled,
+      clearError: true,
+    );
+    notifyListeners();
+
+    if (!_state.isConnected || !_enableNativeMedia) return;
+    if (enabled) {
+      final res = await _nativeAudio.startLanCamera();
+      if (res is AppError<bool>) {
+        _state = _state.copyWith(errorMessage: res.failure.message);
+        notifyListeners();
+      } else {
+        _localCamSub?.cancel();
+        _localCamSub = _nativeAudio.cameraJpegStream.listen(_handleLocalCameraJpeg);
+      }
+    } else {
+      await _localCamSub?.cancel();
+      _localCamSub = null;
+      await _nativeAudio.stopLanCamera();
+    }
+  }
+
+  void setMicMuted(bool muted) {
+    _state = _state.copyWith(micMuted: muted);
+    notifyListeners();
+  }
+
+  void _handleLocalMicPcm(Uint8List pcmBytes) {
+    if (!_state.isConnected) return;
+    _lastLocalMicDb = _state.micMuted ? -60.0 : computePcm16RmsDb(pcmBytes);
+    final payload = _state.micMuted ? Uint8List(pcmBytes.length) : pcmBytes;
+    _socket.sendAudioPcm(payload);
+    _txAudioCount++;
+  }
+
+  void _handleLocalCameraJpeg(Uint8List jpegBytes) {
+    if (!_state.isConnected || !_state.videoEnabled) return;
+    _socket.sendVideoJpeg(jpegBytes);
+    _txVideoCount++;
+    _state = _state.copyWith(
+      localVideoFrame: jpegBytes,
+      txVideoFrames: _txVideoCount,
+    );
+    notifyListeners();
+  }
+
+  void _startTelemetryTimer() {
+    _telemetryTimer?.cancel();
+    _telemetryTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      if (!_state.isConnected) return;
+      _sendTelemetryNow();
+      _state = _state.copyWith(
+        localMicDb: _lastLocalMicDb,
+        remoteAudioDb: _lastRemoteAudioDb,
+        txAudioFrames: _txAudioCount,
+        rxAudioFrames: _rxAudioCount,
+        txVideoFrames: _txVideoCount,
+        rxVideoFrames: _rxVideoCount,
+      );
+      notifyListeners();
+    });
+  }
+
+  void _sendTelemetryNow() {
+    if (!_socket.isConnected) return;
+    final platformName = kIsWeb
+        ? 'Web'
+        : (Platform.isIOS ? 'iOS (VoiceProcessingIO)' : 'Android (AcousticEchoCanceler)');
+    _socket.sendControlJson({
+      'type': 'telemetry',
+      'platform': platformName,
+      'aec_enabled': _state.aecMode.isEnabled,
+      'aec_mode': _state.aecMode.code,
+      'erle_db': 0.0,
+      'speakerphone': _state.speakerphone,
+      'video_enabled': _state.videoEnabled,
+    });
+  }
+
+  void _stopLocalMediaAndTimers() {
+    _telemetryTimer?.cancel();
+    _telemetryTimer = null;
+    _localMicSub?.cancel();
+    _localMicSub = null;
+    _localCamSub?.cancel();
+    _localCamSub = null;
+    if (_enableNativeMedia) {
+      _nativeAudio.stopLanAudio();
+      _nativeAudio.stopLanCamera();
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopLocalMediaAndTimers();
+    _remoteAudioSub?.cancel();
+    _remoteVideoSub?.cancel();
+    _controlSub?.cancel();
+    _disconnectSub?.cancel();
+    _socket.dispose();
+    super.dispose();
+  }
+}

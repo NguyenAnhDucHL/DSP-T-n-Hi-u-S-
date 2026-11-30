@@ -1,0 +1,52 @@
+"""Các lớp dữ liệu (Model / DTO) cho tính năng Gọi Video/Thoại LAN (Demo AEC 2 chiều).
+
+Tầng Model hoàn toàn độc lập, không phụ thuộc PyQt5 hay thư viện phần cứng.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass
+class LanCallConfig:
+    """Cấu hình cho phiên gọi thoại & video qua mạng LAN giữa Desktop và Mobile."""
+
+    port: int = 8765
+    discovery_port: int = 8766
+    sample_rate: int = 16000
+    block_size: int = 256
+    filter_length: int = 2048
+    step_size: float = 0.30
+    enable_aec: bool = True
+    enable_highpass: bool = True
+    enable_dtd: bool = True
+    enable_postfilter: bool = True
+    dtd_threshold: float = 0.95
+    enable_video: bool = True
+    mute_mic: bool = False
+    in_device: int | None = None
+    out_device: int | None = None
+
+
+@dataclass
+class LanCallMetrics:
+    """Chỉ số đo đạc và trạng thái thời gian thực của cuộc gọi LAN 2 chiều."""
+
+    server_running: bool = False
+    connected: bool = False
+    peer_address: str = ""
+    peer_platform: str = ""
+    peer_aec_enabled: bool = False
+    peer_aec_mode: str = "off"
+    peer_erle_db: float = 0.0
+    local_aec_enabled: bool = True
+    local_erle_db: float = 0.0
+    far_rms_db: float = -60.0
+    mic_rms_db: float = -60.0
+    out_rms_db: float = -60.0
+    dtd_active: bool = False
+    tx_audio_frames: int = 0
+    rx_audio_frames: int = 0
+    tx_video_frames: int = 0
+    rx_video_frames: int = 0
