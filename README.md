@@ -28,11 +28,8 @@ DSP-T-n-Hi-u-S-/
 ├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chi tiết bài toán UAV (STFT/Spectrogram)
 ├── Nhan_dang_luc_day_UAV_Spectrogram_15_slides_final.pptx # Slide thuyết trình bài 27 (15 slides hoàn thiện)
 ├── AEC_DSP_Zalo_Infographic.png              # Infographic tóm tắt kiến trúc DSP cho AEC
-├── Thuat_Toan_DSP_Cho_Acoustic_Echo_Cancellation.md # Tài liệu phân tích toán học & luồng DSP của AEC
-├── Tai_Lieu_Doi_Chieu_Cong_Thuc_Va_Cau_Hoi_Phan_Bien_Bai_27_DGT501.md # Phản biện & công thức UAV
-├── Huong_Dan_Hoc_DGT501_DSP.md               # Cẩm nang tổng quan kiến thức môn DSP
-├── tailieu/                                  # Tài liệu tham khảo, bài báo khoa học liên quan
-├── thư viện/                                 # Các tài nguyên mã nguồn mở bổ trợ
+├── tailieu/                                  # Toàn bộ tài liệu .md & .docx (lý thuyết DGT501, thuật toán AEC, phản biện bài 27)
+├── thư viện/                                 # Các tài nguyên bổ trợ
 └── .gitignore                                # Cấu hình loại trừ file rác, file tạm và dữ liệu >100MB
 ```
 
