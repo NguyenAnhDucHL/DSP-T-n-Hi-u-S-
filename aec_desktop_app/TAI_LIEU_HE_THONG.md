@@ -1,0 +1,523 @@
+# Tài liệu Hệ thống AEC Desktop ↔ Mobile
+
+> Tài liệu phân tích dùng để **xây dựng và phát triển tiếp `aec_desktop_app`**.
+> Đọc theo thứ tự: Bài toán → Chức năng → Luồng Desktop ↔ Mobile → Thuật toán → Bản đồ code → **Lộ trình làm việc (mục 7)**.
+> Hướng dẫn cài đặt và chạy app xem tại [README.md](README.md).
+
+---
+
+## Mục lục
+
+1. [Hệ thống giải quyết bài toán gì](#1-hệ-thống-giải-quyết-bài-toán-gì)
+2. [Tổng quan kiến trúc](#2-tổng-quan-kiến-trúc)
+3. [Danh sách chức năng](#3-danh-sách-chức-năng)
+4. [Luồng xử lý Desktop ↔ Mobile](#4-luồng-xử-lý-desktop--mobile)
+5. [Thuật toán sử dụng](#5-thuật-toán-sử-dụng)
+6. [Bản đồ code: nút bấm → hàm xử lý](#6-bản-đồ-code-nút-bấm--hàm-xử-lý)
+7. [Lộ trình xây dựng: sửa giao diện trước, chức năng sau](#7-lộ-trình-xây-dựng-sửa-giao-diện-trước-chức-năng-sau)
+8. [Số liệu đo hiện tại và các vấn đề đã biết](#8-số-liệu-đo-hiện-tại-và-các-vấn-đề-đã-biết)
+
+---
+
+## 1. Hệ thống giải quyết bài toán gì
+
+**Khử tiếng vang âm học (Acoustic Echo Cancellation — AEC)** trong cuộc gọi song công (hai người nói và nghe cùng lúc).
+
+Khi gọi bằng loa ngoài, tiếng của người đầu xa phát ra loa, dội vào tường rồi lọt ngược vào micro. Nếu không xử lý, người đầu xa sẽ nghe lại chính giọng mình sau vài chục mili-giây (tiếng vọng).
+
+```
+   Người đầu xa                         Phòng của bạn
+  ─────────────── x(n) ──────────► [ LOA ] ))) ── phản xạ h(n) ──┐
+                                                                  ▼
+  ◄──── e(n) ──── [ AEC ] ◄──── d(n) ──── [ MICRO ] ◄── s(n) (giọng bạn)
+```
+
+Bốn tín hiệu chính dùng xuyên suốt code:
+
+| Ký hiệu | Tên biến trong code | Ý nghĩa |
+|---|---|---|
+| x(n) | `x_far` | Tín hiệu **loa tham chiếu**, tức giọng người đầu xa phát ra loa |
+| d(n) | `d_mic` | Tín hiệu **micro thu được** = tiếng vang + giọng người gần + nhiễu |
+| ŷ(n) | `y_hat` | **Tiếng vang ước lượng** do bộ lọc thích nghi tạo ra |
+| e(n) | `e_out` | Tín hiệu **sạch** gửi đi = d(n) − ŷ(n) |
+
+Ý tưởng là bộ lọc thích nghi tự "học" đường truyền âm h(n) từ loa tới micro. Sau đó nó tạo một bản sao tiếng vang ŷ(n) rồi trừ bản sao này khỏi micro.
+
+---
+
+## 2. Tổng quan kiến trúc
+
+### 2.1. Hai ứng dụng, một giao thức
+
+```
+┌──────────────────────── DESKTOP (Python) ────────────────────────┐        ┌─────────── MOBILE (Flutter) ───────────┐
+│ aec_desktop_app/                                                 │        │ sourcecodeMobileApp/                   │
+│  Tab 1: DSP Studio (offline, NLMS / PBFDAF)                      │        │  Tab DSP Studio  (DSP thuần Dart)       │
+│  Tab 2: Gọi LAN    (realtime, StreamingPBFDAFAEC)  ◄── TCP 8765 ─┼───────►│  Tab Live Hardware (AEC phần cứng)      │
+│                                                    ◄── UDP 8766 ─┼───────►│  Tab Gọi LAN  (AEC phần cứng)           │
+└──────────────────────────────────────────────────────────────────┘        └────────────────────────────────────────┘
+```
+
+- **Desktop đóng vai server**: mở "phòng gọi" trên cổng TCP 8765 và trả lời gói tìm kiếm trên cổng UDP 8766.
+- **Mobile đóng vai client**: tự dò tìm máy tính trong cùng Wi-Fi rồi kết nối vào.
+- Không cần server trung gian hay cơ sở dữ liệu.
+
+### 2.2. Kiến trúc 4 tầng của Desktop
+
+```
+app.py  ── lắp ráp các tầng, truyền dependency qua constructor
+  │
+  ├─ views/        [Tầng 1] Giao diện PyQt5. Chỉ hiển thị và phát pyqtSignal, KHÔNG chứa DSP
+  │     main_window.py     MainWindowView (cửa sổ chính, Tab 1)
+  │     lan_call_view.py   LanCallView (Tab 2)
+  │     plot_canvas.py     AECCanvas (4 đồ thị Matplotlib)
+  │          ▲ Signal                 │ gọi set_xxx / display_xxx
+  ├─ controllers/  [Tầng 2] Nhận sự kiện từ View → gọi Service → đẩy kết quả lại View
+  │     aec_controller.py       AECController + LiveCaptureWorker (QThread)
+  │     lan_call_controller.py  LanCallController (chuyển dữ liệu từ luồng nền về UI)
+  │          │
+  ├─ services/     [Tầng 3] Thuật toán và I/O, KHÔNG import PyQt5
+  │     adaptive_filters.py      BaseAdaptiveFilter → NLMSFilter, PBFDAFFilter
+  │     dsp_modules.py           ButterworthHighPass, DelayEstimator, GeigelDTD, Wiener, ERLE
+  │     aec_service.py           AECService: pipeline offline
+  │     realtime_aec_service.py  StreamingPBFDAFAEC: xử lý theo khối 16 ms
+  │     lan_call_service.py      LanCallService: TCP/UDP, audio song công, webcam
+  │     audio_io_service.py      Đọc/ghi WAV, loa/micro (sounddevice)
+  │     demo_service.py          Sinh tín hiệu giả lập phòng vang + nói đè
+  │
+  └─ models/       [Tầng 4] Dataclass thuần
+        aec_models.py       AECConfig, AECResult, AudioDeviceInfo, AudioSessionState
+        lan_call_models.py  LanCallConfig, LanCallMetrics
+```
+
+**Quy tắc phụ thuộc:** tầng trên chỉ được gọi tầng dưới. `services/` và `models/` không được import PyQt5, nhờ vậy có thể tái dùng cho CLI, Web API hay test.
+
+---
+
+## 3. Danh sách chức năng
+
+### 3.1. Desktop — Tab 1 "Phòng thí nghiệm DSP & Biểu đồ" (xử lý offline)
+
+| Nhóm trên giao diện | Chức năng | Ghi chú |
+|---|---|---|
+| **1. Nguồn âm thanh** | Demo giả lập phòng vang + nói đè | Tín hiệu 4 s, trễ 25 ms, nói đè đoạn 1,8 s – 3,0 s. Tự chạy khi mở app |
+| | Nạp cặp file WAV (Loa & Micro) | Tự chuyển về mono và resample về 16 kHz |
+| | Thu & khử vang Live 4 giây | Phát tín hiệu thử ra loa, đồng thời thu micro, chạy trên QThread |
+| **2. Thuật toán & tham số** | Chọn engine NLMS hoặc PBFDAF | |
+| | Độ dài bộ lọc L = 256 / 512 / 1024 / 2048 | |
+| | Bước học μ = 0,05 … 0,80 | Thanh trượt |
+| | Bật/tắt từng khối: AEC, High-pass, tự căn trễ, DTD, Wiener | 5 checkbox |
+| **3. Thực thi & kiểm chứng** | Chạy xử lý AEC | |
+| | Nghe Loa / Nghe Mic / Nghe Sau AEC / Dừng | So sánh bằng tai |
+| | Xuất WAV trước & sau | Ra 2 file `before_aec_mic.wav` và `after_aec_clean.wav` |
+| **4. Chỉ số** | ERLE (dB), độ trễ ước lượng, % thời gian nói đè, thời gian chạy | |
+| **Khu đồ thị** | (1) x(n), (2) d(n) so với e(n) kèm vùng DTD, (3) Spectrogram trước AEC, (4) Spectrogram sau AEC | Hai spectrogram dùng chung thang màu dB để so sánh |
+
+### 3.2. Desktop — Tab 2 "Gọi Video / Thoại LAN" (xử lý realtime)
+
+| Nhóm | Chức năng |
+|---|---|
+| **1. Phòng gọi LAN** | Hiện IP LAN, chọn cổng TCP, chọn micro và loa, nút **Mở / Đóng phòng gọi** |
+| **2. Công tắc AEC nóng** | Bật/tắt AEC ngay trong cuộc gọi; bật/tắt camera; tắt/mở micro; chọn L = 1024 / 2048 / 3072; chỉnh μ; bật/tắt High-pass, DTD, Wiener; reset trọng số bộ lọc |
+| **3. Chỉ số đo trực tiếp** | ERLE Desktop, trạng thái DTD, 3 thanh mức âm (loa từ Mobile, micro trước AEC, sau AEC gửi đi), thông tin máy Mobile (nền tảng, AEC bật/tắt, ERLE), số gói Audio và Video gửi/nhận |
+| **Video** | Khung video từ Mobile và khung camera Desktop |
+| **Kịch bản demo** | Hướng dẫn các bước demo trước hội đồng |
+
+### 3.3. Mobile (tham khảo, để hiểu đầu bên kia)
+
+| Tab | Chức năng | AEC dùng |
+|---|---|---|
+| DSP Studio | Giống Tab 1 của Desktop nhưng chạy trên điện thoại | NLMS, PBFDAF, Wiener viết bằng Dart (`lib/core/dsp/`) |
+| Live Hardware | Nói vào micro, nghe lại qua loa, có thể bật/tắt AEC | AEC **phần cứng** của chip |
+| Gọi LAN | Dò tìm Desktop, gọi video và thoại 2 chiều, bật/tắt AEC, chuyển loa ngoài/tai nghe, tắt mic, bật/tắt camera | AEC phần cứng: Android `AcousticEchoCanceler` + `NoiseSuppressor`, iOS `setVoiceProcessingEnabled` |
+
+---
+
+## 4. Luồng xử lý Desktop ↔ Mobile
+
+### 4.1. Trình tự một cuộc gọi
+
+```
+ DESKTOP (LanCallService)                                MOBILE (LanCallController + LanCallSocketService)
+ ────────────────────────                                ─────────────────────────────────────────────────
+ [1] Bấm "Mở Phòng Gọi LAN"
+     • mở TCP 0.0.0.0:8765 (luồng LAN-Accept)
+     • mở UDP 0.0.0.0:8766 (luồng LAN-Discovery)
+     • mở sounddevice.Stream song công, 256 mẫu/khối
+     • mở webcam (luồng LAN-Video)
+                                                          [2] Bấm "Tìm máy tính LAN"
+              ◄──── UDP broadcast "DGT501_AEC_DISCOVER" ──── gửi 2 lần tới 255.255.255.255:8766
+ [3] trả lời ──── UDP JSON {"app":"DGT501_AEC_DESKTOP",
+                  "host":IP,"port":8765,"name":hostname} ──►  hiện danh sách máy tính tìm được
+                                                          [4] Chọn máy (hoặc nhập IP), bấm "Kết nối"
+              ◄──────────── TCP connect (TCP_NODELAY) ──────
+ [5] accept → reset bộ lọc AEC,
+     gửi telemetry đầu tiên                               [6] startLanAudio (AEC phần cứng),
+                                                              startLanCamera, bật timer telemetry
+ ════════════════════════════ CUỘC GỌI ĐANG DIỄN RA (mục 4.3) ════════════════════════════
+ [7] Ngắt: một bên đóng socket → bên kia nhận EOF → dọn dẹp, quay về trạng thái chờ
+```
+
+### 4.2. Giao thức gói tin (dùng chung cho cả hai phía)
+
+Mọi dữ liệu đều đi chung một kết nối TCP, theo khung:
+
+```
+┌──────────────┬─────────────────────────────┬──────────────────────┐
+│ 1 byte: type │ 4 byte: độ dài payload      │ payload              │
+│              │ (uint32, big-endian)        │                      │
+└──────────────┴─────────────────────────────┴──────────────────────┘
+```
+
+| type | Tên | Payload | Tần suất |
+|---|---|---|---|
+| `0x01` | `MSG_AUDIO_PCM` | Âm thanh 16 kHz, mono, PCM Int16 little-endian | Desktop: 1 gói mỗi 256 mẫu (16 ms) |
+| `0x02` | `MSG_VIDEO_JPEG` | Ảnh JPEG 320×240, chất lượng 55 | khoảng 10 fps (Mobile khoảng 9 fps) |
+| `0x03` | `MSG_CONTROL_JSON` | JSON UTF-8 trạng thái và chỉ số | Desktop 4 lần/giây, cộng thêm mỗi khi đổi cấu hình |
+
+- Gói có payload lớn hơn 2 MB bị coi là lỗi.
+- Code ở hai phía: Desktop dùng `encode_packet` / `read_packet` trong [services/lan_call_service.py](services/lan_call_service.py). Mobile dùng `LanPacketCodec` / `LanPacketDecoder` trong `sourcecodeMobileApp/lib/data/services/lan_call_socket_service.dart`.
+- **Khi sửa giao thức, phải sửa cả hai phía cùng lúc.**
+
+JSON telemetry do Desktop gửi:
+
+```json
+{"type":"telemetry","platform":"Desktop Python (PBFDAF)","aec_enabled":true,
+ "aec_mode":"pbfdaf","erle_db":14.3,"mic_rms_db":-32.1,"out_rms_db":-45.0,"dtd_active":false}
+```
+
+Mobile gửi lại các trường `platform`, `aec_enabled`, `aec_mode` (`hardware` hoặc `off`) và `speakerphone`.
+Desktop đọc các trường này trong `_handle_control_json` rồi hiển thị ở mục "Đầu Mobile".
+
+### 4.3. Luồng âm thanh hai chiều trong cuộc gọi
+
+**Chiều Mobile → Desktop** (phía Desktop khử vang bằng thuật toán tự viết):
+
+```
+Mobile mic ─(AEC phần cứng)─► PCM Int16 ─► TCP 0x01 ─► Desktop _recv_loop
+   ─► jitter buffer (_rx_audio_samples, deque 4096 mẫu)
+   ─► _audio_callback, mỗi 16 ms:
+        1. lấy 256 mẫu từ jitter buffer → x(n) → PHÁT RA LOA Desktop
+        2. thu 256 mẫu micro Desktop → d(n)
+        3. StreamingPBFDAFAEC.process_block(x, d) → e(n), ERLE, cờ DTD
+        4. nếu đang tắt mic thì gửi im lặng, ngược lại gửi e(n)
+        5. e(n) → Int16 → hàng đợi gửi (_tx_queue) → luồng LAN-TX → TCP 0x01 → Mobile
+```
+
+> **Điểm quan trọng:** tín hiệu tham chiếu x(n) chính là thứ vừa phát ra loa trong cùng một callback.
+> Nhờ vậy x(n) và d(n) luôn đồng bộ theo khối, và bộ lọc chỉ cần học thêm độ trễ của card âm thanh cùng phản xạ phòng.
+
+**Chiều Desktop → Mobile** (phía Mobile khử vang bằng AEC phần cứng):
+
+```
+TCP 0x01 ─► onAudioReceived ─► writeRemoteAudio (MethodChannel)
+   ─► Android AudioTrack / iOS AVAudioEngine phát ra loa điện thoại
+Micro điện thoại ─► Android AudioRecord(VOICE_COMMUNICATION) + AcousticEchoCanceler
+                   iOS inputNode.setVoiceProcessingEnabled(true)
+   ─► micPcmStream (EventChannel) ─► sendAudioPcm ─► TCP 0x01 ─► Desktop
+```
+
+### 4.4. Video
+
+```
+Webcam Desktop (OpenCV, 320×240, JPEG) ──► on_local_video → khung "Camera Desktop"
+                                       └─► TCP 0x02 → Mobile hiển thị
+Camera Mobile (Camera2 / AVCapture)     ──► TCP 0x02 → on_remote_video → khung "Video từ Mobile"
+```
+
+Khi hàng đợi gửi có hơn 12 gói, Desktop **bỏ khung video** để ưu tiên âm thanh.
+
+### 4.5. Các luồng (thread) chạy trên Desktop khi mở phòng gọi
+
+| Luồng | Hàm | Nhiệm vụ |
+|---|---|---|
+| UI chính (Qt) | — | Vẽ giao diện. Chỉ nhận dữ liệu qua `pyqtSignal` |
+| `LAN-Accept` | `_accept_loop` → `_recv_loop` | Chờ kết nối, đọc gói TCP đến |
+| `LAN-TX` | `_tx_loop` | Lấy gói từ `_tx_queue` và `sendall` |
+| `LAN-Telemetry` | `_telemetry_loop` | Mỗi 0,25 s gửi JSON và cập nhật chỉ số trên UI |
+| `LAN-Discovery` | `_discovery_loop` | Trả lời gói UDP dò tìm |
+| `LAN-Video` | `_video_loop` | Đọc webcam, nén JPEG |
+| Callback PortAudio | `_audio_callback` | Phát loa, thu mic, chạy AEC. **Tuyệt đối không được chặn** |
+
+Cầu nối luồng nằm ở [controllers/lan_call_controller.py](controllers/lan_call_controller.py). Service gọi các callback `on_metrics`, `on_local_video`… Các callback này chính là `pyqtSignal.emit`, nên Qt tự chuyển việc cập nhật về luồng UI.
+
+---
+
+## 5. Thuật toán sử dụng
+
+### 5.1. Pipeline tổng quát
+
+```
+x(n), d(n) ─► [1] High-pass 85 Hz ─► [2] Căn trễ ─► [3] Lọc thích nghi + [4] DTD ─► [5] Hậu lọc Wiener ─► e(n)
+                                                                                         └─► [6] Đo ERLE
+```
+
+| Bước | Offline (Tab 1) | Realtime (Tab 2) |
+|---|---|---|
+| 1. High-pass | `ButterworthHighPass`, lọc cả đoạn | Lọc SOS **có lưu trạng thái** giữa các khối, không gây tiếng "tách" |
+| 2. Căn trễ | `DelayEstimator` (tương quan chéo FFT) | Không có bước riêng: bộ lọc dài 2048 mẫu (128 ms) tự học luôn độ trễ |
+| 3. Lọc thích nghi | `NLMSFilter` hoặc `PBFDAFFilter` | `StreamingPBFDAFAEC` (PBFDAF có leakage) |
+| 4. DTD | Geigel, ngưỡng 0,85 | Geigel, ngưỡng 0,95, có 25 khối khởi động (khoảng 0,4 s) |
+| 5. Hậu lọc | Wiener trên STFT cả đoạn | Wiener overlap-add theo khối, cửa sổ Hann 50 % |
+| 6. ERLE | Tính trên cả đoạn | Làm mượt EMA theo thời gian |
+
+### 5.2. Tiền lọc thông cao Butterworth bậc 2 (fc = 85 Hz)
+
+Bộ lọc này loại bỏ thành phần một chiều (DC) và tiếng ù tần số thấp dưới 85 Hz. Các thành phần đó không mang thông tin giọng nói nhưng lại làm bộ lọc thích nghi hội tụ chậm.
+Code: `signal.butter(2, 85, btype="highpass", output="sos")` trong [services/dsp_modules.py](services/dsp_modules.py).
+
+### 5.3. Ước lượng độ trễ bằng tương quan chéo (FFT)
+
+```
+r(k) = Σ (n)  d(n) · x(n − k)          với 0 ≤ k ≤ kmax (kmax ứng với 150 ms)
+D = giá trị k làm |r(k)| lớn nhất
+```
+
+- r(k): mức độ giống nhau giữa micro và loa khi dịch loa đi k mẫu.
+- D: độ trễ ước lượng (tính bằng số mẫu). Sau bước này, x(n) được dịch phải D mẫu (hàm `align_reference`).
+- Tính bằng FFT nên độ phức tạp là N·log(N) thay vì N².
+
+Đọc là: "Độ trễ D là độ dịch k làm cho tín hiệu micro và tín hiệu loa giống nhau nhất."
+
+### 5.4. NLMS — lọc thích nghi miền thời gian (`NLMSFilter`)
+
+```
+ŷ(n)     = Σ (k từ 0 đến L−1)  w(k) · x(n − k)          (ước lượng tiếng vang)
+e(n)     = d(n) − ŷ(n)                                  (tín hiệu sạch)
+w(k) mới = w(k) + μ / (‖x‖² + ε) · e(n) · x(n − k)      (cập nhật trọng số)
+```
+
+- w(k): L hệ số bộ lọc, tức đáp ứng xung phòng mà bộ lọc đang ước lượng.
+- L: độ dài bộ lọc. L = 1024 ở 16 kHz bằng 64 ms phản xạ.
+- μ: bước học. μ lớn thì học nhanh nhưng dễ dao động.
+- ‖x‖²: năng lượng L mẫu loa gần nhất, dùng để chuẩn hóa bước học, nên tiếng to hay nhỏ đều học ổn định.
+- ε: số rất nhỏ (10⁻⁶) để tránh chia cho 0.
+
+Đọc là: "Mỗi mẫu, bộ lọc sửa trọng số theo hướng làm giảm sai số e(n), với bước sửa tỉ lệ nghịch với năng lượng tín hiệu loa."
+
+Ưu điểm: dễ hiểu, hội tụ tốt.
+Nhược điểm: mỗi mẫu tốn L phép nhân. Bản Python đang lặp từng mẫu nên chậm (khoảng 340 ms cho 4 s âm thanh).
+
+### 5.5. PBFDAF — lọc thích nghi miền tần số phân đoạn (`PBFDAFFilter`, `StreamingPBFDAFAEC`)
+
+PBFDAF là viết tắt của Partitioned Block Frequency-Domain Adaptive Filter.
+
+```
+Chia bộ lọc dài L thành P = L / B đoạn, mỗi đoạn dài B = 256 mẫu.
+Với mỗi khối mới:
+  Xₚ(k)   = FFT 512 điểm của [256 mẫu loa cũ, 256 mẫu loa mới], lưu thành hàng đợi P khối
+  Ŷ(k)    = Σ (p từ 0 đến P−1)  Wₚ(k) · Xₚ(k)
+  ŷ       = nửa sau của IFFT(Ŷ)                      (Overlap-Save)
+  e       = d − ŷ
+  Wₚ(k) mới = Wₚ(k) + μ / P(k) · conj(Xₚ(k)) · E(k)  (sau đó ràng buộc gradient về 256 hệ số đầu)
+```
+
+- Wₚ(k): trọng số của đoạn thứ p tại tần số thứ k.
+- P(k): công suất tín hiệu loa tại tần số k (làm mượt), dùng để chuẩn hóa riêng từng tần số.
+- conj: liên hợp phức.
+- Bản realtime nhân thêm hệ số leakage 0,9998 vào W mỗi khối, để trọng số không trôi khi chạy lâu.
+
+Ưu điểm: tích chập bằng FFT nhanh hơn NLMS khoảng 10 lần. Độ trễ xử lý chỉ một khối (16 ms), nên phù hợp gọi thời gian thực.
+
+### 5.6. Geigel DTD — chống nói đè (`GeigelDTD`)
+
+DTD là viết tắt của Double-Talk Detector.
+
+```
+Nói đè  ⟺  |d(n)| > T · max |x(n − k)|      (k chạy trong cửa sổ L mẫu gần nhất)
+```
+
+- T: ngưỡng (0,85 offline, 0,95 realtime).
+- Khi micro to bất thường so với loa, nghĩa là người gần đang nói. Lúc đó hệ thống **đóng băng trọng số** (không cập nhật w) để bộ lọc không "học nhầm" giọng người gần thành tiếng vang.
+
+### 5.7. Hậu lọc Wiener khử vang dư (`WienerResidualSuppressor`)
+
+Bộ lọc tuyến tính không xóa hết được tiếng vang phi tuyến (do loa bị méo, rung vỏ máy). Hậu lọc xử lý trên từng ô thời gian – tần số của STFT:
+
+```
+G(t, f) = max( Gmin , 1 − α · Pŷ(t, f) / (Pe(t, f) + Pŷ(t, f)) )
+E sạch(t, f) = G(t, f) · E(t, f)
+```
+
+- Pŷ, Pe: công suất của tiếng vang ước lượng và của tín hiệu lỗi tại ô (t, f).
+- α: độ mạnh (0,90 offline, 0,85 realtime). Gmin: mức giảm tối đa (0,08 offline, 0,10 realtime), giúp không xóa sạch hoàn toàn và tránh tiếng "rè" kiểu musical noise.
+- G được làm mượt theo thời gian để tránh nhấp nháy.
+
+Đọc là: "Ô nào có nhiều tiếng vang dư thì giảm biên độ mạnh, ô nào chủ yếu là giọng người gần thì giữ nguyên."
+
+### 5.8. ERLE — chỉ số đánh giá (`compute_erle_db`)
+
+ERLE là viết tắt của Echo Return Loss Enhancement.
+
+```
+ERLE (dB) = 10 · log₁₀( E[d²] / E[e²] )
+```
+
+- E[d²], E[e²]: công suất trung bình của micro trước và sau AEC.
+- Chỉ tính ở các đoạn có tiếng loa và không nói đè. Bản offline bỏ 0,3 s đầu vì khi đó bộ lọc đang hội tụ.
+- Mức tham khảo: 10 dB là tiếng vang giảm khoảng 3 lần biên độ, 20 dB là giảm 10 lần. Chuẩn ITU-T G.168 hướng tới ≥ 20 dB.
+
+### 5.9. Bảng tham số mặc định
+
+| Tham số | Offline (`AECConfig`) | Realtime (`LanCallConfig`) |
+|---|---|---|
+| Tần số lấy mẫu | 16 000 Hz | 16 000 Hz |
+| Engine | NLMS | PBFDAF streaming |
+| Độ dài bộ lọc L | 1024 | 2048 |
+| Bước học μ | 0,25 | 0,30 |
+| Kích thước khối B | 256 (chỉ PBFDAF) | 256 |
+| Ngưỡng DTD | 0,85 | 0,95 |
+| Hậu lọc Wiener | tắt trong `AECConfig`, nhưng checkbox trên UI mặc định bật | bật |
+
+---
+
+## 6. Bản đồ code: nút bấm → hàm xử lý
+
+Dùng bảng này khi cần sửa một chức năng: tìm nút, đi theo hàng ngang để biết phải sửa những file nào.
+
+### 6.1. Tab 1 — DSP Studio
+
+| Nút / điều khiển (View) | Signal | Hàm Controller | Service được gọi |
+|---|---|---|---|
+| Combobox nguồn âm thanh | `mode_changed(int)` | `handle_mode_changed` | `DemoGeneratorService.generate` |
+| Chọn Loa / Chọn Mic (.wav) | `browse_wav_requested(str)` | `handle_browse_wav` | `AudioIOService.load_wav_mono` |
+| Phát & Thu Live | `live_capture_requested` | `handle_start_live_capture` → `LiveCaptureWorker` | `AudioIOService.play_and_record_loopback` |
+| Chạy xử lý AEC | `run_aec_requested` | `handle_run_aec` | `AECService.process` |
+| Nghe Loa / Mic / Sau AEC | `play_requested(str)` | `handle_play_signal` | `AudioIOService.play` |
+| Dừng phát | `stop_requested` | `handle_stop_audio` | `AudioIOService.stop` |
+| Xuất WAV | `export_requested` | `handle_export_wavs` | `AudioIOService.export_before_after` |
+| Kết quả | — | gọi `view.display_result(result)` | `AECCanvas.plot_result` vẽ 4 đồ thị |
+
+Tham số DSP được đọc **một lần lúc bấm chạy**, qua `MainWindowView.get_aec_config()`, rồi đóng gói thành `AECConfig`.
+
+### 6.2. Tab 2 — Gọi LAN
+
+| Nút / điều khiển (View) | Signal | Hàm Controller | Service được gọi |
+|---|---|---|---|
+| Mở / Đóng phòng gọi | `toggle_server_requested` | `handle_toggle_server` | `LanCallService.start` / `stop` |
+| Công tắc AEC | `aec_toggled(bool)` | `handle_aec_toggled` | `update_live_config(enable_aec=…)` |
+| L, μ, High-pass, DTD, Wiener | `dsp_params_changed` | `handle_dsp_params_changed` | `update_live_config(…)` → `StreamingPBFDAFAEC.update_params` |
+| Reset bộ lọc | `reset_filter_requested` | `handle_reset_filter` | `reset_aec_filter` |
+| Camera | `video_toggled(bool)` | `handle_video_toggled` | `update_live_config(enable_video=…)` |
+| Micro | `mute_toggled(bool)` | `handle_mute_toggled` | `update_live_config(mute_mic=…)` |
+| Đóng cửa sổ | `window_closing` | `shutdown` | `LanCallService.stop` |
+
+Chiều ngược lại, từ Service về View: `_metrics_signal` → `update_metrics`, `_local_video_signal` → `update_local_video`, `_remote_video_signal` → `update_remote_video`, `_status_signal` → `set_status`.
+
+### 6.3. Công thức thêm một chức năng mới (áp dụng cho mọi bước ở mục 7)
+
+1. **Model:** thêm trường vào dataclass nếu có tham số hoặc kết quả mới (`models/…`).
+2. **Service:** viết logic thuần NumPy và thêm test trong `tests/` (không cần giao diện).
+3. **View:** thêm widget. Khai báo `pyqtSignal` mới (nếu cần), hàm `get_…` để đọc giá trị và hàm `set_… / display_…` để hiển thị.
+4. **Controller:** nối signal với một hàm `handle_…`, trong đó gọi Service rồi gọi lại View.
+5. **app.py:** chỉ phải sửa khi có thêm Service hoặc Controller mới.
+
+---
+
+## 7. Lộ trình xây dựng: sửa giao diện trước, chức năng sau
+
+### Giai đoạn 0 — Chuẩn bị môi trường (làm trước tiên)
+
+Hiện trên máy mới có numpy, scipy và matplotlib. **Còn thiếu `PyQt5`, `sounddevice`, `opencv-python` và `pytest`.**
+
+```bash
+cd aec_desktop_app
+py -3.12 -m venv .venv            # Khuyên dùng Python 3.11 hoặc 3.12 (ruff đang đặt target py312)
+.venv\Scripts\activate
+pip install numpy scipy matplotlib PyQt5 sounddevice opencv-python pytest ruff
+pytest                            # 7 test phải pass
+python app.py                     # mở được cửa sổ 2 tab
+```
+
+Việc cần làm trong code:
+- Bổ sung `opencv-python` vào `dependencies` trong [pyproject.toml](pyproject.toml).
+- Thêm nhóm dev gồm `pytest` và `ruff`.
+
+**Xong khi:** `pytest` pass hết và `python app.py` chạy được, Tab 1 hiện 4 đồ thị Demo.
+
+---
+
+### Giai đoạn 1 — Sửa giao diện (chỉ đụng `views/`)
+
+Nguyên tắc: ở giai đoạn này **chỉ sửa trong `views/`**. Giữ nguyên tên các `pyqtSignal` và các hàm công khai `get_… / set_… / display_…`, nhờ vậy Controller và test không bị ảnh hưởng.
+
+| Bước | Việc làm | File | Xong khi |
+|---|---|---|---|
+| 1.1 | **Tách style** ra một chỗ. Hiện màu và font đang viết rải rác trong `setStyleSheet(...)`. Tạo `views/theme.py` chứa bảng màu và một stylesheet QSS chung, rồi áp dụng cho `QApplication` | `views/theme.py` (mới), `main_window.py`, `lan_call_view.py`, `app.py` | Đổi màu chủ đạo ở một chỗ thì cả app đổi theo |
+| 1.2 | **Bố cục Tab 1:** cho sidebar cuộn được (`QScrollArea`) khi màn hình nhỏ. Nhóm lại các nút nghe/xuất. Thêm tooltip giải thích cho từng checkbox DSP | `views/main_window.py` | Cửa sổ 1280×720 vẫn thấy đủ các nút |
+| 1.3 | **Đồ thị:** thêm thanh công cụ zoom/pan của Matplotlib (`NavigationToolbar2QT`). Thêm tùy chọn hiện ŷ(n) và đồ thị trọng số w(k) (đáp ứng xung phòng đã học, dữ liệu có sẵn trong `AECResult.weights`) | `views/plot_canvas.py`, `main_window.py` | Phóng to được, thấy được w(k) |
+| 1.4 | **Hiển thị tham số còn ẩn:** thêm ô nhập ngưỡng DTD và độ trễ tối đa (ms). `AECConfig` đã có hai trường này nhưng UI chưa cho chỉnh | `main_window.py` → `get_aec_config()` | Đổi ngưỡng DTD thì % DTD thay đổi |
+| 1.5 | **Thêm thanh trạng thái và thanh tiến trình** (`QStatusBar` + `QProgressBar`), mở sẵn hàm `set_busy(bool)` để chuẩn bị cho Giai đoạn 2.1 | `main_window.py` | Hàm tồn tại, có thể gọi được |
+| 1.6 | **Tab 2:** sắp lại bố cục video lớn và bảng điều khiển gọn. Đổi màu nút AEC rõ hơn giữa trạng thái BẬT và TẮT. Hiện mã kết nối (để dùng ở 3.1) | `views/lan_call_view.py` | Demo trên máy chiếu nhìn rõ |
+| 1.7 | **Chạy lại test giao diện** | `tests/` | `pytest` vẫn pass |
+
+> Mẹo: muốn xem giao diện mà không cần card âm thanh, cứ chạy `python app.py`. Tab 1 dùng dữ liệu Demo, không cần micro.
+
+---
+
+### Giai đoạn 2 — Hoàn thiện chức năng Tab 1 (offline)
+
+Làm theo thứ tự, vì bước sau dựa trên bước trước:
+
+| Bước | Việc làm | File chính | Xong khi |
+|---|---|---|---|
+| 2.1 | **Chạy AEC trên luồng nền.** Hiện `handle_run_aec` chạy ngay trên luồng UI, nên giao diện đơ khoảng 0,35 s với 4 s âm thanh và khoảng 5 s với file 60 s. Tạo `AECWorker(QThread)` giống `LiveCaptureWorker`, rồi gọi `view.set_busy(True/False)` | `controllers/aec_controller.py` | Nạp WAV 60 s, giao diện vẫn kéo được |
+| 2.2 | **Gộp lõi DSP thành một bản.** Hiện có hai bản PBFDAF, Wiener và High-pass với hằng số khác nhau (xem mục 8.2), nên kết quả ở Tab 1 không giống lúc gọi thật. Cách gộp: để `AECService` có thêm engine `PBFDAF-Streaming` chạy bằng cách lặp `StreamingPBFDAFAEC.process_block` trên toàn đoạn | `services/aec_service.py`, `adaptive_filters.py`, `realtime_aec_service.py` | Tab 1 chọn engine Streaming cho ERLE khớp với Tab 2 |
+| 2.3 | **Truyền đủ tham số** từ `AECConfig` xuống: `block_size` cho PBFDAF, `dtd_threshold`, `max_delay_ms` | `services/aec_service.py`, `models/aec_models.py` | Thêm test thay đổi tham số |
+| 2.4 | **Đánh giá có ground truth.** `DemoGeneratorService.generate` đã trả về s(n), tức giọng người gần thật, nhưng đang bị bỏ qua. Lưu s(n) vào `AudioSessionState` để tính thêm chỉ số so sánh e(n) với s(n) (ví dụ SNR hoặc tương quan) | `models/aec_models.py`, `aec_controller.py`, `dsp_modules.py` | Tab 1 hiển thị thêm một chỉ số chất lượng giọng |
+| 2.5 | **So sánh nhiều engine:** chạy NLMS, PBFDAF và Streaming trên cùng dữ liệu rồi hiển thị bảng ERLE và thời gian chạy | Service mới hoặc `aec_service.py`, View hiển thị bảng | Có bảng so sánh để đưa vào báo cáo |
+| 2.6 | **Xuất báo cáo:** lưu ảnh 4 đồ thị (PNG) và file JSON tham số/chỉ số cùng lúc với WAV | `audio_io_service.py`, `plot_canvas.py` | Một nút xuất ra đủ bộ minh chứng |
+
+---
+
+### Giai đoạn 3 — Củng cố Tab 2 (gọi LAN Desktop ↔ Mobile)
+
+> Mọi thay đổi giao thức phải sửa đồng thời `services/lan_call_service.py` (Python) và `sourcecodeMobileApp/lib/data/services/lan_call_socket_service.dart` (Dart).
+
+| Bước | Việc làm | File chính | Xong khi |
+|---|---|---|---|
+| 3.1 | **Xác thực kết nối.** Server đang mở trên mọi địa chỉ mạng mà không kiểm tra gì, nên bất kỳ máy nào cùng Wi-Fi kết nối vào đều nhận được mic và webcam. Thêm mã PIN 4–6 số hiện trên Desktop, Mobile gửi PIN trong gói `0x03` đầu tiên, sai thì đóng kết nối | `lan_call_service.py` (`_accept_loop`), `lan_call_view.py`, phía Dart | Nhập sai PIN thì bị từ chối |
+| 3.2 | **Jitter buffer hiệu quả hơn.** Hiện code lấy từng mẫu bằng vòng lặp Python ngay trong audio callback. Chuyển sang ring buffer NumPy để lấy 256 mẫu bằng một phép cắt mảng | `lan_call_service.py` (`_audio_callback`, `_recv_loop`) | Callback ổn định, không bị underflow |
+| 3.3 | **Bù lệch xung nhịp.** Card âm thanh của hai máy chạy lệch nhau vài ppm, nên gọi lâu thì buffer dần đầy hoặc dần cạn, gây giật. Đặt mức mục tiêu (ví dụ 60–80 ms): buffer vượt mức thì bỏ bớt mẫu, thiếu thì chèn thêm hoặc resample nhẹ | `lan_call_service.py` | Gọi 10 phút không tăng độ trễ |
+| 3.4 | **Hiện thêm chỉ số mạng:** độ đầy jitter buffer, số lần buffer cạn, độ trễ vòng (gửi `ping` / `pong` qua `0x03`) | `lan_call_models.py`, `lan_call_view.py` | Thấy được độ trễ mạng trên UI |
+| 3.5 | **Ghi âm cuộc gọi** (tùy chọn): lưu x(n), d(n), e(n) ra WAV để mở lại trong Tab 1 phân tích | `lan_call_service.py`, `audio_io_service.py` | Mở file ghi âm trong Tab 1 được |
+| 3.6 | **Test:** mở rộng `tests/test_lan_call.py` cho PIN và jitter buffer | `tests/` | `pytest` pass |
+
+---
+
+### Giai đoạn 4 — Mở rộng thuật toán (sau khi các giai đoạn trên đã ổn định)
+
+- Thêm **RLS** hoặc **Kalman** (lọc thích nghi miền tần số): kế thừa `BaseAdaptiveFilter`, đăng ký trong `AECService.create_filter()`, và thêm vào combobox engine.
+- Thêm DTD dựa trên tương quan thay cho Geigel, nhạy hơn khi giọng người gần nhỏ.
+- Thêm mô hình học sâu (DTLN, `.onnx` / `.tflite`) làm hậu lọc thay Wiener.
+
+---
+
+## 8. Số liệu đo hiện tại và các vấn đề đã biết
+
+### 8.1. Kết quả đo trên tín hiệu Demo 4 s (đo trực tiếp tầng Service)
+
+| Engine | Wiener | ERLE | DTD | Thời gian xử lý |
+|---|---|---|---|---|
+| NLMS | tắt | 10,95 dB | 11,4 % | khoảng 350 ms |
+| NLMS | bật | 14,11 dB | 11,4 % | khoảng 330 ms |
+| PBFDAF offline | tắt | 8,32 dB | 25,2 % | khoảng 33 ms |
+| PBFDAF offline | bật | 12,20 dB | 25,2 % | khoảng 36 ms |
+| Streaming PBFDAF, L = 2048 | bật | 14,30 dB | — | **0,23 ms mỗi khối** (giới hạn 16 ms) |
+
+Độ trễ ước lượng là 406 mẫu, tức khoảng 25,4 ms, khớp với độ trễ 25 ms của Demo.
+Bản realtime chỉ dùng khoảng 1,5 % thời gian cho phép, nên còn dư nhiều chỗ để thêm thuật toán nặng hơn.
+
+### 8.2. Vấn đề đã biết (đã đưa vào lộ trình)
+
+| # | Vấn đề | Vị trí | Xử lý ở bước |
+|---|---|---|---|
+| 1 | Thiếu thư viện trong môi trường. `pyproject.toml` thiếu `opencv-python` và `pytest` | [pyproject.toml](pyproject.toml) | 0 |
+| 2 | AEC offline chạy trên luồng UI nên giao diện bị đơ | [controllers/aec_controller.py:176](controllers/aec_controller.py#L176) | 2.1 |
+| 3 | Hai bản PBFDAF khác hằng số: hệ số bước 1,5 so với 1,25, chỉ bản realtime có leakage và khởi động DTD, tham số Wiener khác nhau | [services/adaptive_filters.py:190](services/adaptive_filters.py#L190), [services/realtime_aec_service.py:196](services/realtime_aec_service.py#L196) | 2.2 |
+| 4 | Ngưỡng DTD và độ trễ tối đa chưa có trên UI, `block_size` chưa được truyền vào PBFDAF | `views/main_window.py` (`get_aec_config`), `services/aec_service.py` | 1.4, 2.3 |
+| 5 | Phòng gọi không có xác thực | [services/lan_call_service.py:196](services/lan_call_service.py#L196) | 3.1 |
+| 6 | Jitter buffer lấy từng mẫu bằng Python. Comment ghi 160 ms nhưng `maxlen = 4096` thực tế là 256 ms | [services/lan_call_service.py:157](services/lan_call_service.py#L157), [dòng 596](services/lan_call_service.py#L596) | 3.2 |
+| 7 | Chưa bù lệch xung nhịp giữa hai máy | `_audio_callback` | 3.3 |
+| 8 | Mỗi lúc chỉ một Mobile kết nối được: `_accept_loop` gọi `_recv_loop` đồng bộ | [services/lan_call_service.py:456](services/lan_call_service.py#L456) | Giữ nguyên nếu chỉ demo 1–1 |
+| 9 | Controller import trực tiếp lớp View cụ thể. Có thể dùng `typing.Protocol` để dễ test hơn | [controllers/aec_controller.py:21](controllers/aec_controller.py#L21) | Tùy chọn |
