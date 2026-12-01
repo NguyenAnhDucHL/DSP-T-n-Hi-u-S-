@@ -19,7 +19,7 @@ for _p in (_APP_DIR, _REPO_ROOT):
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from models.lan_call_models import LanCallConfig  # noqa: E402
+from models.lan_call_models import LanCallConfig, LanCallMetrics  # noqa: E402
 from services.lan_call_service import (  # noqa: E402
     MSG_AUDIO_PCM,
     MSG_CONTROL_JSON,
@@ -166,6 +166,26 @@ def test_lan_call_service_tcp_roundtrip() -> None:
                     break
 
             assert got_audio and got_video
+
+            # Mobile gửi gói bye kết thúc cuộc gọi -> Desktop xóa video remote & reset connected ngay lập tức
+            clear_event = threading.Event()
+            orig_cb = service._on_remote_video
+
+            def _watch_clear(data: bytes) -> None:
+                if orig_cb is not None:
+                    orig_cb(data)
+                if data == b"":
+                    clear_event.set()
+
+            service._on_remote_video = _watch_clear
+            bye_payload = json.dumps({"type": "bye", "reason": "user_hangup"}).encode("utf-8")
+            client.sendall(encode_packet(MSG_CONTROL_JSON, bye_payload))
+
+            assert clear_event.wait(timeout=2.0), "Desktop không xóa khung video khi Mobile kết thúc cuộc gọi!"
+            after = service.get_metrics()
+            assert after.connected is False
+            assert after.far_rms_db == -60.0
+            assert after.local_erle_db == 0.0
         finally:
             client.close()
     finally:
@@ -173,7 +193,7 @@ def test_lan_call_service_tcp_roundtrip() -> None:
 
 
 def test_lan_call_view_and_controller_offscreen() -> None:
-    """Kiểm thử Tab 2 (LanCallView + LanCallController) trong PyQt5 offscreen."""
+    """Kiểm thử Tab 2 (LanCallView + LanCallController) và trạng thái Kết thúc cuộc gọi."""
     from app import create_application
     from PyQt5.QtWidgets import QApplication
 
@@ -186,9 +206,35 @@ def test_lan_call_view_and_controller_offscreen() -> None:
     assert controller.lan_call_controller is not None
 
     # Kiểm tra công tắc AEC nóng trên LanCallView đổi trạng thái nút rõ ràng
-    view.lan_call_view.btn_aec_toggle.click()
-    assert "TẮT" in view.lan_call_view.btn_aec_toggle.text()
-    view.lan_call_view.btn_aec_toggle.click()
-    assert "BẬT" in view.lan_call_view.btn_aec_toggle.text()
+    lan_view = view.lan_call_view
+    lan_view.btn_aec_toggle.click()
+    assert "TẮT" in lan_view.btn_aec_toggle.text()
+    lan_view.btn_aec_toggle.click()
+    assert "BẬT" in lan_view.btn_aec_toggle.text()
+
+    # Mô phỏng Mobile kết nối rồi kết thúc cuộc gọi -> màn hình video tối xóa sạch và báo kết thúc
+    lan_view.set_server_running(True)
+    lan_view.update_metrics(
+        LanCallMetrics(
+            server_running=True,
+            connected=True,
+            peer_address="192.168.1.22:50000",
+            peer_platform="Flutter (iOS)",
+            local_aec_enabled=True,
+        )
+    )
+    assert "ĐANG GỌI TRỰC TIẾP" in lan_view.lbl_call_banner.text()
+
+    lan_view.update_metrics(
+        LanCallMetrics(server_running=True, connected=False, local_aec_enabled=True)
+    )
+    assert "CUỘC GỌI ĐÃ KẾT THÚC" in lan_view.lbl_call_banner.text()
+    assert "Cuộc gọi LAN đã kết thúc" in lan_view.remote_video_lbl.text()
+    pix = lan_view.remote_video_lbl.pixmap()
+    assert pix is None or pix.isNull()
+
+    # Frame video trễ sau khi kết thúc cuộc gọi không được vẽ đè lại màn hình
+    lan_view.update_remote_video(b"\xff\xd8\xff\xe0LATE_FRAME\xff\xd9")
+    assert "Cuộc gọi LAN đã kết thúc" in lan_view.remote_video_lbl.text()
 
     view.close()

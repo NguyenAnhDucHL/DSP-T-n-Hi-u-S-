@@ -24,6 +24,14 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from views.responsive_helpers import (
+    configure_responsive_combo,
+    configure_responsive_form,
+    configure_wrapping_label,
+    make_horizontal_splitter,
+    make_scrollable_panel,
+)
+
 
 def _db_to_percent(db_val: float, floor_db: float = -60.0) -> int:
     ratio = (db_val - floor_db) / max(1.0, -floor_db)
@@ -55,22 +63,31 @@ class LiveStreamView(QWidget):
     def __init__(self) -> None:
         super().__init__()
         root = QHBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(12)
-        left = QVBoxLayout()
-        right = QVBoxLayout()
-        root.addLayout(left, stretch=1)
-        root.addLayout(right, stretch=1)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(0)
+
+        left_panel = QWidget()
+        left = QVBoxLayout(left_panel)
+        left.setContentsMargins(0, 0, 8, 6)
+        left.setSpacing(10)
+
+        right_panel = QWidget()
+        right = QVBoxLayout(right_panel)
+        right.setContentsMargins(0, 0, 8, 6)
+        right.setSpacing(10)
 
         # 1. Phiên stream: thiết bị + máy chủ (lấy từ Tab 1) + nút bắt đầu
         session = QGroupBox("1. Phiên stream thời gian thực (khối 256 mẫu = 16 ms)")
         form = QFormLayout(session)
+        configure_responsive_form(form)
         self.in_dev_combo = QComboBox()
         self.out_dev_combo = QComboBox()
+        configure_responsive_combo(self.in_dev_combo, min_chars=12)
+        configure_responsive_combo(self.out_dev_combo, min_chars=12)
         form.addRow("Micro vào:", self.in_dev_combo)
         form.addRow("Loa phát:", self.out_dev_combo)
         self.lbl_endpoint = QLabel("—")
-        self.lbl_endpoint.setWordWrap(True)
+        configure_wrapping_label(self.lbl_endpoint, selectable=True)
         form.addRow("Xử lý tại:", self.lbl_endpoint)
         self.btn_start = QPushButton()
         self.btn_start.clicked.connect(self.start_stop_requested.emit)
@@ -79,7 +96,7 @@ class LiveStreamView(QWidget):
             "Loa phát giọng đầu xa mô phỏng; micro thu tiếng vang thật trong phòng. "
             "Nói vào micro để thử nói đè. Chế độ Cloud/Offline và địa chỉ máy chủ lấy từ Tab 1."
         )
-        guide.setWordWrap(True)
+        configure_wrapping_label(guide)
         guide.setStyleSheet("color: #475569; font-size: 11px;")
         form.addRow(guide)
         left.addWidget(session)
@@ -87,6 +104,7 @@ class LiveStreamView(QWidget):
         # 2. Công tắc nóng (áp dụng ngay khi đang stream)
         hot = QGroupBox("2. Công tắc nóng")
         hot_form = QFormLayout(hot)
+        configure_responsive_form(hot_form)
         self.btn_aec = QPushButton()
         self.btn_aec.setCheckable(True)
         self.btn_aec.setChecked(True)
@@ -99,15 +117,21 @@ class LiveStreamView(QWidget):
             chk.setChecked(True)
             chk.stateChanged.connect(lambda _s: self.params_changed.emit())
             hot_form.addRow(chk)
-        mu_row = QHBoxLayout()
+        mu_wrap = QWidget()
+        mu_row = QHBoxLayout(mu_wrap)
+        mu_row.setContentsMargins(0, 0, 0, 0)
         self.mu_slider = QSlider(Qt.Orientation.Horizontal)
         self.mu_slider.setRange(5, 80)
         self.mu_slider.setValue(30)
         self.mu_val_lbl = QLabel("0.30")
+        self.mu_val_lbl.setMinimumWidth(34)
+        self.mu_val_lbl.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.mu_slider.valueChanged.connect(self._on_mu_changed)
-        mu_row.addWidget(self.mu_slider)
+        mu_row.addWidget(self.mu_slider, stretch=1)
         mu_row.addWidget(self.mu_val_lbl)
-        hot_form.addRow("Bước học (μ):", mu_row)
+        hot_form.addRow("Bước học (μ):", mu_wrap)
         self.btn_reset = QPushButton("Reset trọng số bộ lọc")
         self.btn_reset.clicked.connect(self.reset_requested.emit)
         hot_form.addRow(self.btn_reset)
@@ -117,10 +141,12 @@ class LiveStreamView(QWidget):
         # 3. Chỉ số đo trực tiếp
         tel = QGroupBox("3. Chỉ số đo trực tiếp")
         tel_form = QFormLayout(tel)
+        configure_responsive_form(tel_form)
         self.lbl_erle = QLabel("0.00 dB")
         self.lbl_erle.setStyleSheet("font-size: 22px; font-weight: 700; color: #0F766E;")
         tel_form.addRow("ERLE:", self.lbl_erle)
         self.lbl_dtd = QLabel("—")
+        configure_wrapping_label(self.lbl_dtd)
         tel_form.addRow("Trạng thái DTD:", self.lbl_dtd)
         self.bar_far = _level_bar("#2563EB")
         self.bar_mic = _level_bar("#EF4444")
@@ -129,19 +155,32 @@ class LiveStreamView(QWidget):
         tel_form.addRow("Micro trước AEC d(n):", self.bar_mic)
         tel_form.addRow("Sau AEC e(n):", self.bar_out)
         self.lbl_frames = QLabel("0 khối · bỏ 0")
+        configure_wrapping_label(self.lbl_frames)
         tel_form.addRow("Số khối đã xử lý:", self.lbl_frames)
         self.lbl_latency = QLabel("—")
+        configure_wrapping_label(self.lbl_latency)
         tel_form.addRow("Thời gian xử lý / khối:", self.lbl_latency)
         self.lbl_origin = QLabel("—")
-        self.lbl_origin.setWordWrap(True)
+        configure_wrapping_label(self.lbl_origin, selectable=True)
         tel_form.addRow("Nơi thực thi DSP:", self.lbl_origin)
         right.addWidget(tel)
 
         self.lbl_status = QLabel("Bấm 'Bắt đầu stream' để mở loa và micro.")
-        self.lbl_status.setWordWrap(True)
+        configure_wrapping_label(self.lbl_status)
         self.lbl_status.setStyleSheet("color: #334155; font-size: 11px;")
         right.addWidget(self.lbl_status)
         right.addStretch()
+
+        self.left_scroll = make_scrollable_panel(left_panel, min_width=320)
+        self.right_scroll = make_scrollable_panel(right_panel, min_width=320)
+        self.main_splitter = make_horizontal_splitter(
+            self.left_scroll,
+            self.right_scroll,
+            initial_sizes=(520, 520),
+            left_stretch=1,
+            right_stretch=1,
+        )
+        root.addWidget(self.main_splitter)
 
         self.set_running(False)
         self._apply_aec_style(True)

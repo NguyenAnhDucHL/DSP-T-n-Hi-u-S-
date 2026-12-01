@@ -33,6 +33,14 @@ from views.backend_server_panel import BackendServerPanel
 from views.lan_call_view import LanCallView
 from views.live_stream_view import LiveStreamView
 from views.plot_canvas import AECCanvas
+from views.responsive_helpers import (
+    compute_initial_window_size,
+    configure_responsive_combo,
+    configure_responsive_form,
+    configure_wrapping_label,
+    make_horizontal_splitter,
+    make_scrollable_panel,
+)
 
 DEFAULT_UI_SERVER_URL = (
     os.environ.get("DSP_API_URL", "http://127.0.0.1:8780").strip()
@@ -61,7 +69,9 @@ class MainWindowView(QMainWindow):
         self.setWindowTitle(
             "DGT501 · Acoustic Echo Cancellation Desktop Client (Remote DSP + MVC)"
         )
-        self.resize(1400, 880)
+        self.setMinimumSize(860, 580)
+        init_w, init_h = compute_initial_window_size(1400, 880, min_w=860, min_h=580)
+        self.resize(init_w, init_h)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -71,17 +81,17 @@ class MainWindowView(QMainWindow):
         # Tab 1: Phòng thí nghiệm DSP & 4 đồ thị sóng âm / Spectrogram
         dsp_tab = QWidget()
         main_layout = QHBoxLayout(dsp_tab)
-        main_layout.setContentsMargins(12, 12, 12, 12)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setSpacing(0)
 
-        # Thanh điều khiển bên trái (Sidebar)
+        # Thanh điều khiển bên trái (Sidebar) bọc trong QScrollArea + QSplitter để không bao giờ bị ép chữ
         sidebar = QWidget()
-        sidebar.setFixedWidth(375)
         side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(0, 0, 0, 0)
+        side_layout.setContentsMargins(0, 0, 8, 6)
         side_layout.setSpacing(8)
 
         header = QLabel("Acoustic Echo Cancellation\nDGT501 · Desktop Thin Client (MVC)")
+        header.setWordWrap(True)
         header.setStyleSheet(
             "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #3D1247;"
             "padding: 10px 12px; border-radius: 8px;"
@@ -103,6 +113,7 @@ class MainWindowView(QMainWindow):
         src_group = QGroupBox("1. Nguồn âm thanh đầu vào")
         src_layout = QVBoxLayout(src_group)
         self.mode_combo = QComboBox()
+        configure_responsive_combo(self.mode_combo, min_chars=12)
         self.mode_combo.addItems(
             [
                 "Demo giả lập phòng vang (+ Nói đè)",
@@ -127,12 +138,15 @@ class MainWindowView(QMainWindow):
 
         self.live_panel = QWidget()
         live_form = QFormLayout(self.live_panel)
+        configure_responsive_form(live_form)
         live_form.setContentsMargins(0, 4, 0, 0)
         self.in_dev_combo = QComboBox()
         self.out_dev_combo = QComboBox()
+        configure_responsive_combo(self.in_dev_combo, min_chars=10)
+        configure_responsive_combo(self.out_dev_combo, min_chars=10)
         live_form.addRow("Micro vào:", self.in_dev_combo)
         live_form.addRow("Loa phát:", self.out_dev_combo)
-        self.btn_live_rec = QPushButton("Phát & Thu Live (4 giây)")
+        self.btn_live_rec = QPushButton("Phát && Thu Live (4 giây)")
         self.btn_live_rec.setStyleSheet(
             "background: #0F766E; color: white; font-weight: 600; padding: 6px;"
         )
@@ -142,7 +156,7 @@ class MainWindowView(QMainWindow):
         src_layout.addWidget(self.live_panel)
 
         self.src_status_lbl = QLabel("Đang khởi tạo dữ liệu...")
-        self.src_status_lbl.setWordWrap(True)
+        configure_wrapping_label(self.src_status_lbl)
         self.src_status_lbl.setStyleSheet("color: #334155; font-size: 11px;")
         src_layout.addWidget(self.src_status_lbl)
         side_layout.addWidget(src_group)
@@ -150,12 +164,15 @@ class MainWindowView(QMainWindow):
         # 2. Nhóm tham số thuật toán DSP
         dsp_group = QGroupBox("2. Thuật toán && Tham số DSP")
         dsp_form = QFormLayout(dsp_group)
+        configure_responsive_form(dsp_form)
 
         self.engine_combo = QComboBox()
+        configure_responsive_combo(self.engine_combo, min_chars=8)
         self.engine_combo.addItems(["PBFDAF", "NLMS"])
         dsp_form.addRow("Thuật toán lõi:", self.engine_combo)
 
         self.len_combo = QComboBox()
+        configure_responsive_combo(self.len_combo, min_chars=6)
         self.len_combo.addItems(["256", "512", "1024", "2048"])
         self.len_combo.setCurrentText("1024")
         dsp_form.addRow("Độ dài bộ lọc (L):", self.len_combo)
@@ -167,8 +184,12 @@ class MainWindowView(QMainWindow):
         self.mu_slider.setRange(5, 80)
         self.mu_slider.setValue(30)
         self.mu_val_lbl = QLabel("0.30")
+        self.mu_val_lbl.setMinimumWidth(34)
+        self.mu_val_lbl.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.mu_slider.valueChanged.connect(lambda v: self.mu_val_lbl.setText(f"{v / 100.0:.2f}"))
-        mu_row.addWidget(self.mu_slider)
+        mu_row.addWidget(self.mu_slider, stretch=1)
         mu_row.addWidget(self.mu_val_lbl)
         dsp_form.addRow("Bước học (μ):", mu_wrap)
 
@@ -187,6 +208,7 @@ class MainWindowView(QMainWindow):
             dsp_form.addRow(chk)
 
         self.postfilter_combo = QComboBox()
+        configure_responsive_combo(self.postfilter_combo, min_chars=10)
         self.postfilter_combo.addItem("Neural RES (TFLite)", "neural_tflite")
         self.postfilter_combo.addItem("Wiener STFT (Cổ điển)", "wiener_stft")
         self.postfilter_combo.addItem("Tắt hậu lọc", "off")
@@ -232,15 +254,17 @@ class MainWindowView(QMainWindow):
         # 4. Nhóm chỉ số đánh giá chất lượng
         met_group = QGroupBox("4. Chỉ số đánh giá chất lượng")
         met_form = QFormLayout(met_group)
+        configure_responsive_form(met_form)
         self.lbl_erle = QLabel("—")
         self.lbl_erle.setStyleSheet("font-weight: 700; color: #0F766E; font-size: 14px;")
         self.lbl_delay = QLabel("—")
+        configure_wrapping_label(self.lbl_delay)
         self.lbl_dtd = QLabel("—")
         self.lbl_time = QLabel("—")
         self.lbl_postfilter = QLabel("—")
-        self.lbl_postfilter.setWordWrap(True)
+        configure_wrapping_label(self.lbl_postfilter)
         self.lbl_backend = QLabel("—")
-        self.lbl_backend.setWordWrap(True)
+        configure_wrapping_label(self.lbl_backend, selectable=True)
         self.lbl_backend.setStyleSheet("font-size: 11px; color: #475569;")
         met_form.addRow("ERLE (giảm vang):", self.lbl_erle)
         met_form.addRow("Độ trễ ước lượng:", self.lbl_delay)
@@ -252,21 +276,29 @@ class MainWindowView(QMainWindow):
 
         side_layout.addStretch()
 
-        # Khu vực hiển thị 4 đồ thị bên phải
+        self.sidebar_scroll = make_scrollable_panel(sidebar, min_width=320, max_width=560)
+
+        # Khu vực hiển thị 4 đồ thị bên phải (bọc QScrollArea để chuyển mượt 2×2 ↔ 4×1 khi thu hẹp)
         plot_frame = QFrame()
         plot_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        plot_frame.setMinimumWidth(360)
         plot_layout = QVBoxLayout(plot_frame)
         plot_layout.setContentsMargins(4, 4, 4, 4)
         self.canvas = AECCanvas()
-        plot_layout.addWidget(self.canvas)
+        self.plot_scroll = make_scrollable_panel(self.canvas)
+        plot_layout.addWidget(self.plot_scroll)
 
-        main_layout.addWidget(sidebar)
-        main_layout.addWidget(plot_frame, stretch=1)
+        self.main_splitter = make_horizontal_splitter(
+            self.sidebar_scroll,
+            plot_frame,
+            initial_sizes=(400, 960),
+        )
+        main_layout.addWidget(self.main_splitter)
 
         # Tab 2: Gọi Video & Thoại LAN 2 chiều (Desktop Python <-> Mobile Flutter)
         self.lan_call_view = LanCallView()
 
-        self.tabs.addTab(dsp_tab, "1. Phòng thí nghiệm DSP & Biểu đồ")
+        self.tabs.addTab(dsp_tab, "1. Phòng thí nghiệm DSP && Biểu đồ")
         self.tabs.addTab(self.lan_call_view, "2. Gọi Video / Thoại LAN (Desktop ↔ Mobile Flutter)")
 
         # Tab 3: Live Streaming AEC 16 ms (Cloud WebSocket / Local) — tương đương Mobile "Live Hardware"
@@ -356,9 +388,12 @@ class MainWindowView(QMainWindow):
         self.lbl_delay.setText(f"{result.delay_samples} mẫu ({delay_ms:.1f} ms)")
         self.lbl_dtd.setText(f"{result.dtd_ratio_pct:.1f} %")
         self.lbl_time.setText(f"{result.elapsed_ms:.1f} ms")
-        self.lbl_postfilter.setText(f"{result.postfilter_backend} · {result.postfilter_ms:.1f} ms")
+        postfilter_text = f"{result.postfilter_backend} · {result.postfilter_ms:.1f} ms"
+        self.lbl_postfilter.setText(postfilter_text)
+        self.lbl_postfilter.setToolTip(postfilter_text)
         origin = result.execution_origin if isinstance(result, AECRunResult) else "—"
         self.lbl_backend.setText(origin)
+        self.lbl_backend.setToolTip(origin)
         self.canvas.plot_result(result, sample_rate)
 
     def ask_open_wav_path(self) -> str:

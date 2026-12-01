@@ -24,11 +24,18 @@ def encode_packet(msg_type: int, payload: bytes) -> bytes:
     return HEADER_STRUCT.pack(msg_type & 0xFF, len(payload)) + payload
 
 
-def recv_exact(sock: socket.socket, n_bytes: int) -> bytes | None:
-    """Đọc đúng `n_bytes` từ TCP socket; trả về `None` nếu kết nối đã đóng."""
+def recv_exact(
+    sock: socket.socket,
+    n_bytes: int,
+    *,
+    stop_event: threading.Event | None = None,
+) -> bytes | None:
+    """Đọc đúng `n_bytes` từ TCP socket; trả về `None` nếu kết nối đã đóng hoặc dừng."""
     chunks: list[bytes] = []
     remaining = n_bytes
     while remaining > 0:
+        if stop_event is not None and stop_event.is_set():
+            return None
         try:
             chunk = sock.recv(remaining)
         except socket.timeout:
@@ -42,9 +49,13 @@ def recv_exact(sock: socket.socket, n_bytes: int) -> bytes | None:
     return b"".join(chunks)
 
 
-def read_packet(sock: socket.socket) -> tuple[int, bytes] | None:
+def read_packet(
+    sock: socket.socket,
+    *,
+    stop_event: threading.Event | None = None,
+) -> tuple[int, bytes] | None:
     """Đọc trọn vẹn 1 bản tin nhị phân từ TCP socket."""
-    header = recv_exact(sock, HEADER_STRUCT.size)
+    header = recv_exact(sock, HEADER_STRUCT.size, stop_event=stop_event)
     if header is None:
         return None
     msg_type, payload_len = HEADER_STRUCT.unpack(header)
@@ -52,7 +63,7 @@ def read_packet(sock: socket.socket) -> tuple[int, bytes] | None:
         return None
     if payload_len == 0:
         return msg_type, b""
-    payload = recv_exact(sock, payload_len)
+    payload = recv_exact(sock, payload_len, stop_event=stop_event)
     if payload is None:
         return None
     return msg_type, payload

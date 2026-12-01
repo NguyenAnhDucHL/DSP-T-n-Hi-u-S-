@@ -35,6 +35,7 @@ from services.dsp_api_client import DspApiClient, DspLanDiscoveryService  # noqa
 from services.http_api_client import HttpApiClient  # noqa: E402
 from services.live_stream_service import LiveStreamService  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
+from views.responsive_helpers import enable_high_dpi_support  # noqa: E402
 
 from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
 
@@ -91,6 +92,7 @@ def create_application(
 
 def main() -> None:
     """Hàm main khởi chạy cửa sổ Desktop App."""
+    enable_high_dpi_support()
     qapp = QApplication(sys.argv)
     qapp.setStyle("Fusion")
     view, _controller = create_application(prefer_remote=True)

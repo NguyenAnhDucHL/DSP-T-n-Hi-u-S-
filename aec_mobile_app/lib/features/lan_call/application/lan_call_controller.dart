@@ -67,6 +67,18 @@ class LanCallController extends ChangeNotifier {
     });
 
     _controlSub = _socket.onControlReceived.listen((jsonMap) {
+      if (jsonMap['type'] == 'bye') {
+        _stopLocalMediaAndTimers();
+        unawaited(_socket.disconnect(notify: false));
+        _state = _state.copyWith(
+          connectionStatus: LanCallConnectionStatus.idle,
+          statusMessage: 'Desktop đã kết thúc cuộc gọi LAN.',
+          clearRemoteVideo: true,
+          clearLocalVideo: true,
+        );
+        notifyListeners();
+        return;
+      }
       _state = _state.copyWith(
         peerTelemetry: PeerTelemetry.fromJson(jsonMap),
       );
@@ -218,7 +230,7 @@ class LanCallController extends ChangeNotifier {
 
   Future<void> disconnectCall() async {
     _stopLocalMediaAndTimers();
-    await _socket.disconnect(notify: false);
+    await _socket.disconnect(notify: false, sendBye: true);
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.idle,
       statusMessage: 'Đã kết thúc cuộc gọi LAN.',

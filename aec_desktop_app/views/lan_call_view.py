@@ -5,6 +5,9 @@ Thuần hiển thị PyQt5: phát Signal sang `LanCallController`, không chứa
 
 from __future__ import annotations
 
+import time
+from datetime import datetime
+
 from models.aec_models import AudioDeviceInfo
 from models.lan_call_models import LanCallConfig, LanCallMetrics
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -13,17 +16,24 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
-    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
-    QScrollArea,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
+)
+
+from views.responsive_helpers import (
+    configure_responsive_combo,
+    configure_responsive_form,
+    configure_wrapping_label,
+    make_horizontal_splitter,
+    make_scrollable_panel,
 )
 
 
@@ -46,6 +56,9 @@ class LanCallView(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._server_running = False
+        self._peer_connected = False
+        self._call_started_at: float | None = None
+        self._last_peer_label = "Mobile Flutter"
         self._aec_enabled = True
         self._video_enabled = True
         self._mic_muted = False
@@ -54,20 +67,12 @@ class LanCallView(QWidget):
     def _build_ui(self) -> None:
         root = QHBoxLayout(self)
         root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(12)
+        root.setSpacing(0)
 
-        # Cột trái cuộn được để luôn gọn gàng trên mọi kích thước màn hình laptop
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        # Nội dung cột trái tự xuống dòng / co lại theo chiều ngang -> không bao giờ tràn & bị cắt
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(380)
-        scroll.setMaximumWidth(440)
-
+        # Cột trái cuộn được và kéo giãn được qua QSplitter để luôn gọn trên mọi màn hình
         sidebar = QWidget()
         side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(0, 0, 6, 0)
+        side_layout.setContentsMargins(0, 0, 8, 6)
         side_layout.setSpacing(10)
 
         header = QLabel("Gọi Video & Thoại LAN\nDemo AEC Trực Tiếp (Desktop ↔ Mobile Flutter)")
@@ -81,10 +86,10 @@ class LanCallView(QWidget):
         # 1. Kết nối LAN
         net_group = QGroupBox("1. Phòng gọi mạng LAN (Wi-Fi nội bộ)")
         net_form = QFormLayout(net_group)
+        configure_responsive_form(net_form)
 
         self.lbl_lan_addr = QLabel("Đang dò IP LAN...")
-        self.lbl_lan_addr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.lbl_lan_addr.setWordWrap(True)
+        configure_wrapping_label(self.lbl_lan_addr, selectable=True)
         self.lbl_lan_addr.setStyleSheet(
             "font-size: 14px; font-weight: 700; color: #1E3A8A; background: #EFF6FF;"
             "padding: 6px 8px; border-radius: 6px;"
@@ -98,12 +103,8 @@ class LanCallView(QWidget):
 
         self.in_dev_combo = QComboBox()
         self.out_dev_combo = QComboBox()
-        for combo in (self.in_dev_combo, self.out_dev_combo):
-            # Tên thiết bị Windows rất dài: không để combo kéo giãn cả cột trái
-            combo.setSizeAdjustPolicy(
-                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-            )
-            combo.setMinimumContentsLength(14)
+        configure_responsive_combo(self.in_dev_combo, min_chars=12)
+        configure_responsive_combo(self.out_dev_combo, min_chars=12)
         net_form.addRow("Micro vào:", self.in_dev_combo)
         net_form.addRow("Loa phát:", self.out_dev_combo)
 
@@ -116,7 +117,7 @@ class LanCallView(QWidget):
         net_form.addRow(self.btn_server)
 
         self.lbl_conn_status = QLabel("Chưa mở phòng gọi. Bấm 'Mở Phòng Gọi LAN' để bắt đầu.")
-        self.lbl_conn_status.setWordWrap(True)
+        configure_wrapping_label(self.lbl_conn_status)
         self.lbl_conn_status.setStyleSheet("color: #334155; font-size: 11px;")
         net_form.addRow(self.lbl_conn_status)
         side_layout.addWidget(net_group)
@@ -148,7 +149,9 @@ class LanCallView(QWidget):
         aec_layout.addLayout(media_row)
 
         dsp_form = QFormLayout()
+        configure_responsive_form(dsp_form)
         self.len_combo = QComboBox()
+        configure_responsive_combo(self.len_combo, min_chars=6)
         self.len_combo.addItems(["1024", "2048", "3072"])
         self.len_combo.setCurrentText("2048")
         self.len_combo.currentIndexChanged.connect(lambda _: self.dsp_params_changed.emit())
@@ -161,8 +164,12 @@ class LanCallView(QWidget):
         self.mu_slider.setRange(5, 70)
         self.mu_slider.setValue(30)
         self.mu_val_lbl = QLabel("0.30")
+        self.mu_val_lbl.setMinimumWidth(34)
+        self.mu_val_lbl.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.mu_slider.valueChanged.connect(self._on_mu_changed)
-        mu_row.addWidget(self.mu_slider)
+        mu_row.addWidget(self.mu_slider, stretch=1)
         mu_row.addWidget(self.mu_val_lbl)
         dsp_form.addRow("Bước học (μ):", mu_wrap)
         aec_layout.addLayout(dsp_form)
@@ -185,12 +192,14 @@ class LanCallView(QWidget):
         # 3. Đo lường trực tiếp (Telemetry)
         tel_group = QGroupBox("3. Chỉ số đo trực tiếp 2 đầu")
         tel_form = QFormLayout(tel_group)
+        configure_responsive_form(tel_form)
 
         self.lbl_live_erle = QLabel("0.00 dB")
         self.lbl_live_erle.setStyleSheet("font-size: 16px; font-weight: 800; color: #059669;")
         tel_form.addRow("ERLE Desktop:", self.lbl_live_erle)
 
         self.lbl_dtd_state = QLabel("Đang cập nhật trọng số")
+        configure_wrapping_label(self.lbl_dtd_state)
         tel_form.addRow("Trạng thái DTD:", self.lbl_dtd_state)
 
         self.bar_far = self._make_level_bar("#2563EB")
@@ -201,22 +210,23 @@ class LanCallView(QWidget):
         tel_form.addRow("Sau AEC gửi đi:", self.bar_out)
 
         self.lbl_peer_info = QLabel("Chưa có thiết bị Mobile Flutter kết nối")
-        self.lbl_peer_info.setWordWrap(True)
+        configure_wrapping_label(self.lbl_peer_info)
         self.lbl_peer_info.setStyleSheet("color: #475569; font-size: 11px;")
         tel_form.addRow("Đầu Mobile (Flutter):", self.lbl_peer_info)
 
         self.lbl_packets = QLabel("Audio TX/RX: 0/0 · Video TX/RX: 0/0")
+        configure_wrapping_label(self.lbl_packets)
         self.lbl_packets.setStyleSheet("color: #64748B; font-size: 10px;")
         tel_form.addRow("Lưu lượng:", self.lbl_packets)
 
         side_layout.addWidget(tel_group)
         side_layout.addStretch()
 
-        scroll.setWidget(sidebar)
-        root.addWidget(scroll)
+        self.sidebar_scroll = make_scrollable_panel(sidebar, min_width=320, max_width=520)
 
         # Cột phải: Khu vực Video 2 chiều + Hướng dẫn trình diễn
         right_panel = QWidget()
+        right_panel.setMinimumWidth(420)
         right_layout = QVBoxLayout(right_panel)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(10)
@@ -224,35 +234,53 @@ class LanCallView(QWidget):
         # Khung Video lớn (Camera từ Mobile)
         remote_box = QGroupBox("Video từ Mobile (Flutter App)")
         remote_v = QVBoxLayout(remote_box)
+        self.lbl_call_banner = QLabel("● Phòng gọi LAN đang đóng")
+        configure_wrapping_label(self.lbl_call_banner)
+        self.lbl_call_banner.setStyleSheet(
+            "background: #334155; color: #F8FAFC; font-size: 12px; font-weight: 700;"
+            "padding: 6px 10px; border-radius: 6px;"
+        )
+        remote_v.addWidget(self.lbl_call_banner)
         self.remote_video_lbl = QLabel(
             "Chờ hình ảnh từ điện thoại...\n\n"
             "Mở tab 'Gọi LAN' trên ứng dụng Mobile Flutter (iOS/Android)\n"
             "cùng mạng Wi-Fi để kết nối Video & Thoại."
         )
         self.remote_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.remote_video_lbl.setMinimumHeight(420)
-        self.remote_video_lbl.setStyleSheet(
-            "background: #0F172A; color: #CBD5E1; font-size: 14px; border-radius: 8px;"
+        self.remote_video_lbl.setWordWrap(True)
+        self.remote_video_lbl.setMinimumSize(320, 240)
+        self.remote_video_lbl.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
         )
-        remote_v.addWidget(self.remote_video_lbl)
+        self.remote_video_lbl.setStyleSheet(
+            "background: #0F172A; color: #CBD5E1; font-size: 14px; border-radius: 8px; padding: 16px;"
+        )
+        remote_v.addWidget(self.remote_video_lbl, stretch=1)
         right_layout.addWidget(remote_box, stretch=3)
 
-        # Hàng dưới: Camera Desktop (PiP) + Hướng dẫn demo 3 bước
+        # Hàng dưới: Camera Desktop (PiP) + Hướng dẫn demo 3 bước (cuộn được khi cửa sổ thấp)
         bottom_row = QHBoxLayout()
         bottom_row.setSpacing(10)
 
-        local_box = QGroupBox("Camera Desktop (Máy tính của bạn)")
+        local_box = QGroupBox("Camera Desktop (Của bạn)")
+        local_box.setMinimumHeight(160)
         local_v = QVBoxLayout(local_box)
         self.local_video_lbl = QLabel("Camera đang chờ mở phòng gọi")
         self.local_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.local_video_lbl.setFixedSize(320, 210)
+        self.local_video_lbl.setWordWrap(True)
+        self.local_video_lbl.setMinimumSize(200, 140)
+        self.local_video_lbl.setMaximumSize(360, 240)
+        self.local_video_lbl.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+        )
         self.local_video_lbl.setStyleSheet(
-            "background: #1E293B; color: #94A3B8; font-size: 12px; border-radius: 6px;"
+            "background: #1E293B; color: #94A3B8; font-size: 12px; border-radius: 6px; padding: 8px;"
         )
         local_v.addWidget(self.local_video_lbl)
         bottom_row.addWidget(local_box)
 
-        guide_box = QGroupBox("Kịch bản Demo AEC trực tiếp trước Hội đồng")
+        guide_box = QGroupBox("Kịch bản Demo AEC trực tiếp")
+        guide_box.setMinimumHeight(160)
         guide_v = QVBoxLayout(guide_box)
         guide_lbl = QLabel(
             "1. Đảm bảo máy tính và điện thoại dùng chung mạng Wi-Fi LAN.\n"
@@ -263,16 +291,23 @@ class LanCallView(QWidget):
             "dội ngược chính giọng mình phát ra từ loa máy tính.\n"
             "   • Gạt nút AEC sang XANH (BẬT AEC): Bộ lọc PBFDAF + Wiener hội tụ "
             "trong 1–2 giây, tiếng dội biến mất rõ rệt và chỉ số ERLE (dB) tăng cao.\n"
-            "4. Tương tự có thể thử tắt/bật AEC ngay trên điện thoại (Flutter Hardware AEC hoặc Dart DSP)."
+            "4. Tương tự có thể thử tắt/bật AEC ngay trên điện thoại (Flutter Hardware AEC hoặc Cloud DSP)."
         )
-        guide_lbl.setWordWrap(True)
-        guide_lbl.setStyleSheet("color: #1E293B; font-size: 12px; line-height: 1.4;")
-        guide_v.addWidget(guide_lbl)
-        guide_v.addStretch()
+        configure_wrapping_label(guide_lbl)
+        guide_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        guide_lbl.setStyleSheet("color: #1E293B; font-size: 12px; padding-right: 4px;")
+        guide_scroll = make_scrollable_panel(guide_lbl)
+        guide_v.addWidget(guide_scroll)
         bottom_row.addWidget(guide_box, stretch=1)
 
         right_layout.addLayout(bottom_row, stretch=1)
-        root.addWidget(right_panel, stretch=1)
+
+        self.main_splitter = make_horizontal_splitter(
+            self.sidebar_scroll,
+            right_panel,
+            initial_sizes=(400, 960),
+        )
+        root.addWidget(self.main_splitter)
 
     @staticmethod
     def _make_level_bar(color_hex: str) -> QProgressBar:
@@ -359,23 +394,61 @@ class LanCallView(QWidget):
             out_device=self.out_dev_combo.currentData(),
         )
 
+    @staticmethod
+    def _format_call_duration(seconds: float) -> str:
+        total = max(0, int(seconds))
+        mins, secs = divmod(total, 60)
+        return f"{mins:02d}:{secs:02d}"
+
+    def _set_call_banner(self, text: str, bg_hex: str) -> None:
+        self.lbl_call_banner.setText(text)
+        self.lbl_call_banner.setStyleSheet(
+            f"background: {bg_hex}; color: #FFFFFF; font-size: 12px; font-weight: 700;"
+            "padding: 6px 10px; border-radius: 6px;"
+        )
+
+    def _show_call_ended_screen(self, peer_label: str, duration_sec: float) -> None:
+        ended_at = datetime.now().strftime("%H:%M:%S")
+        dur_str = self._format_call_duration(duration_sec)
+        self._set_call_banner(
+            f"● CUỘC GỌI ĐÃ KẾT THÚC · {ended_at} (Thời lượng {dur_str})",
+            "#B45309",
+        )
+        self.remote_video_lbl.setPixmap(QPixmap())
+        self.remote_video_lbl.setText(
+            "Cuộc gọi LAN đã kết thúc\n\n"
+            f"{peer_label} đã ngắt kết nối lúc {ended_at} · Thời lượng: {dur_str}\n"
+            "Phòng gọi vẫn mở — sẵn sàng nhận cuộc gọi mới hoặc bấm 'Ngắt Phòng Gọi LAN'."
+        )
+
     def set_server_running(self, running: bool) -> None:
         self._server_running = running
         self.port_spin.setEnabled(not running)
         self.in_dev_combo.setEnabled(not running)
         self.out_dev_combo.setEnabled(not running)
         if running:
+            self._peer_connected = False
+            self._call_started_at = None
             self.btn_server.setText("Ngắt Phòng Gọi LAN")
             self.btn_server.setStyleSheet(
                 "background: #B91C1C; color: white; font-size: 13px; font-weight: 700;"
                 "padding: 9px; border-radius: 6px;"
             )
+            self._set_call_banner("● Phòng đã mở — Đang chờ Mobile Flutter kết nối...", "#1D4ED8")
+            self.remote_video_lbl.setPixmap(QPixmap())
+            self.remote_video_lbl.setText(
+                "Phòng gọi LAN đã sẵn sàng\n\n"
+                "Mở tab 'Gọi LAN' trên điện thoại Mobile Flutter cùng mạng Wi-Fi để kết nối."
+            )
         else:
+            self._peer_connected = False
+            self._call_started_at = None
             self.btn_server.setText("Mở Phòng Gọi LAN")
             self.btn_server.setStyleSheet(
                 "background: #2563EB; color: white; font-size: 13px; font-weight: 700;"
                 "padding: 9px; border-radius: 6px;"
             )
+            self._set_call_banner("● Phòng gọi LAN đang đóng", "#334155")
             self.remote_video_lbl.setPixmap(QPixmap())
             self.remote_video_lbl.setText(
                 "Phòng gọi đã đóng.\nBấm 'Mở Phòng Gọi LAN' để sẵn sàng nhận kết nối từ Mobile Flutter."
@@ -405,9 +478,25 @@ class LanCallView(QWidget):
         self.bar_out.setValue(_db_to_meter(metrics.out_rms_db))
         self.bar_out.setFormat(f"{metrics.out_rms_db:.0f} dB")
 
+        was_connected = self._peer_connected
+        self._peer_connected = metrics.connected
+
         if metrics.connected:
             peer_aec = "BẬT" if metrics.peer_aec_enabled else "TẮT"
             platform = metrics.peer_platform or "Mobile"
+            self._last_peer_label = (
+                f"{platform} ({metrics.peer_address})" if metrics.peer_address else platform
+            )
+            if not was_connected:
+                self._call_started_at = time.monotonic()
+                if self.remote_video_lbl.pixmap() is None or self.remote_video_lbl.pixmap().isNull():
+                    self.remote_video_lbl.setText(
+                        f"Đã kết nối với {self._last_peer_label}\nĐang chờ khung hình Video..."
+                    )
+            dur = self._format_call_duration(
+                time.monotonic() - (self._call_started_at or time.monotonic())
+            )
+            self._set_call_banner(f"● ĐANG GỌI TRỰC TIẾP · {self._last_peer_label} · {dur}", "#059669")
             erle_note = (
                 f" · ERLE: {metrics.peer_erle_db:+.1f} dB"
                 if metrics.peer_erle_db != 0.0
@@ -419,6 +508,14 @@ class LanCallView(QWidget):
             )
         else:
             self.lbl_peer_info.setText("Chưa có thiết bị Mobile Flutter kết nối")
+            if was_connected and metrics.server_running:
+                elapsed = (
+                    time.monotonic() - self._call_started_at
+                    if self._call_started_at is not None
+                    else 0.0
+                )
+                self._call_started_at = None
+                self._show_call_ended_screen(self._last_peer_label, elapsed)
 
         self.lbl_packets.setText(
             f"Audio TX/RX: {metrics.tx_audio_frames}/{metrics.rx_audio_frames} · "
@@ -426,6 +523,10 @@ class LanCallView(QWidget):
         )
 
     def update_local_video(self, jpeg_bytes: bytes) -> None:
+        if not jpeg_bytes:
+            self.local_video_lbl.setPixmap(QPixmap())
+            self.local_video_lbl.setText("Camera đang tắt")
+            return
         pix = QPixmap()
         if pix.loadFromData(jpeg_bytes, "JPG"):
             scaled = pix.scaled(
@@ -436,6 +537,11 @@ class LanCallView(QWidget):
             self.local_video_lbl.setPixmap(scaled)
 
     def update_remote_video(self, jpeg_bytes: bytes) -> None:
+        if not jpeg_bytes:
+            self.remote_video_lbl.setPixmap(QPixmap())
+            return
+        if not self._peer_connected:
+            return
         pix = QPixmap()
         if pix.loadFromData(jpeg_bytes, "JPG"):
             scaled = pix.scaled(

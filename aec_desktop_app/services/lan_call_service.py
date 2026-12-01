@@ -154,6 +154,10 @@ class LanCallService:
         self._aux_threads.append(t_vid)
 
     def stop(self) -> None:
+        was_running = self._metrics.server_running
+        if self._transport.has_peer:
+            bye_payload = json.dumps({"type": "bye", "reason": "desktop_closed"}).encode("utf-8")
+            self._transport.send_immediate(MSG_CONTROL_JSON, bye_payload)
         self._stop_event.set()
         self._audio_driver.stop()
         self._transport.stop()
@@ -167,6 +171,11 @@ class LanCallService:
                 server_running=False,
                 local_aec_enabled=self._config.enable_aec,
             )
+        if was_running:
+            if self._on_remote_video is not None:
+                self._on_remote_video(b"")
+            if self._on_local_video is not None:
+                self._on_local_video(b"")
         self._emit_metrics()
 
     def update_live_config(
@@ -249,14 +258,15 @@ class LanCallService:
         erle_db: float,
         dtd_active: bool,
     ) -> None:
+        if not self._transport.has_peer:
+            return
         with self._state_lock:
             self._metrics.far_rms_db = far_db
             self._metrics.mic_rms_db = mic_db
             self._metrics.out_rms_db = out_db
             self._metrics.local_erle_db = erle_db
             self._metrics.dtd_active = dtd_active
-        if self._transport.has_peer:
-            self.send_audio_pcm_frame(tx_signal)
+        self.send_audio_pcm_frame(tx_signal)
 
     def _on_local_webcam_jpeg(self, jpeg_bytes: bytes) -> None:
         if self._on_local_video is not None:
@@ -282,11 +292,22 @@ class LanCallService:
 
     def _on_peer_disconnected(self, peer_ip: str) -> None:
         self._audio_driver.clear_buffer()
+        self._transport.clear_queue()
+        self._aec.reset()
         with self._state_lock:
             self._metrics.connected = False
             self._metrics.peer_address = ""
             self._metrics.peer_platform = ""
-        self._emit_status(f"Mobile Flutter ({peer_ip}) đã ngắt kết nối — đang chờ kết nối mới...")
+            self._metrics.peer_aec_mode = ""
+            self._metrics.peer_erle_db = 0.0
+            self._metrics.far_rms_db = -60.0
+            self._metrics.mic_rms_db = -60.0
+            self._metrics.out_rms_db = -60.0
+            self._metrics.local_erle_db = 0.0
+            self._metrics.dtd_active = False
+        if self._on_remote_video is not None:
+            self._on_remote_video(b"")
+        self._emit_status(f"Cuộc gọi với Mobile ({peer_ip}) đã kết thúc — đang chờ kết nối mới...")
         self._emit_metrics()
 
     def _on_rx_audio_pcm(self, payload: bytes) -> None:
@@ -295,6 +316,8 @@ class LanCallService:
             self._metrics.rx_audio_frames += 1
 
     def _on_rx_video_jpeg(self, payload: bytes) -> None:
+        if not self._transport.has_peer:
+            return
         with self._state_lock:
             self._metrics.rx_video_frames += 1
         if self._on_remote_video is not None:
@@ -306,6 +329,9 @@ class LanCallService:
         except (UnicodeDecodeError, json.JSONDecodeError):
             return
         if not isinstance(msg, dict):
+            return
+        if msg.get("type") == "bye":
+            self._transport.close_peer(notify=True)
             return
         with self._state_lock:
             if "platform" in msg:

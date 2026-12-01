@@ -14,9 +14,12 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
+
+from views.responsive_helpers import configure_responsive_combo, configure_wrapping_label
 
 
 class BackendServerPanel(QGroupBox):
@@ -35,6 +38,7 @@ class BackendServerPanel(QGroupBox):
         layout.setSpacing(6)
 
         self.backend_mode_combo = QComboBox()
+        configure_responsive_combo(self.backend_mode_combo, min_chars=12)
         self.backend_mode_combo.addItem("Server Cloud / Remote (Mặc định)", "remote")
         self.backend_mode_combo.addItem("Offline Dự phòng (Local aec_dsp_core)", "local")
         self.backend_mode_combo.currentIndexChanged.connect(self.backend_mode_changed.emit)
@@ -42,9 +46,13 @@ class BackendServerPanel(QGroupBox):
 
         url_row = QHBoxLayout()
         self.server_url_edit = QLineEdit(default_server_url)
+        self.server_url_edit.setMinimumWidth(0)
         self.server_url_edit.setPlaceholderText("https://dsp.example.com hoặc 127.0.0.1:8780")
         self.server_url_edit.returnPressed.connect(self.server_check_requested.emit)
         self.btn_check_server = QPushButton("Kết nối")
+        self.btn_check_server.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
         self.btn_check_server.setStyleSheet(
             "background: #0284C7; color: white; font-weight: 600; padding: 4px 10px;"
             "border-radius: 4px;"
@@ -56,10 +64,12 @@ class BackendServerPanel(QGroupBox):
 
         scan_row = QHBoxLayout()
         self.discovered_combo = QComboBox()
+        configure_responsive_combo(self.discovered_combo, min_chars=10)
         self.discovered_combo.setPlaceholderText("Chưa dò máy chủ trong mạng LAN")
         self.discovered_combo.setEnabled(False)
         self.discovered_combo.activated.connect(self.discovered_server_chosen.emit)
         self.btn_scan = QPushButton("Tìm LAN")
+        self.btn_scan.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.btn_scan.setToolTip("Dò máy chủ aec_dsp_backend trong cùng mạng Wi-Fi (UDP 8781)")
         self.btn_scan.clicked.connect(self.scan_requested.emit)
         scan_row.addWidget(self.discovered_combo, stretch=1)
@@ -67,7 +77,7 @@ class BackendServerPanel(QGroupBox):
         layout.addLayout(scan_row)
 
         self.lbl_server_status = QLabel("Đang kiểm tra máy chủ Python DSP Backend...")
-        self.lbl_server_status.setWordWrap(True)
+        configure_wrapping_label(self.lbl_server_status)
         self.lbl_server_status.setStyleSheet("color: #0369A1; font-size: 11px; font-weight: 600;")
         layout.addWidget(self.lbl_server_status)
 
@@ -94,6 +104,7 @@ class BackendServerPanel(QGroupBox):
 
     def set_server_status(self, online: bool, message: str) -> None:
         self.lbl_server_status.setText(message)
+        self.lbl_server_status.setToolTip(message)
         color = "#0F766E" if online else "#B45309"
         self.lbl_server_status.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: 600;")
 

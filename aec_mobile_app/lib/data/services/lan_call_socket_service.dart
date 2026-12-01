@@ -224,12 +224,24 @@ class LanCallSocketService {
     } catch (_) {}
   }
 
-  Future<void> disconnect({bool notify = false}) async {
+  Future<void> disconnect({bool notify = false, bool sendBye = false}) async {
     final sub = _socketSub;
     final sock = _socket;
     _socketSub = null;
     _socket = null;
     _decoder.clear();
+
+    if (sendBye && sock != null) {
+      try {
+        sock.add(
+          LanPacketCodec.encodeControlJson(const <String, dynamic>{
+            'type': 'bye',
+            'reason': 'user_hangup',
+          }),
+        );
+        await sock.flush().timeout(const Duration(milliseconds: 120));
+      } catch (_) {}
+    }
 
     await sub?.cancel();
     try {
