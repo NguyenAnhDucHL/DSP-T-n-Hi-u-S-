@@ -3,6 +3,7 @@
 > Tài liệu phân tích dùng để **xây dựng và phát triển tiếp `aec_desktop_app`**.
 > Đọc theo thứ tự: Bài toán → Chức năng → Luồng Desktop ↔ Mobile → Thuật toán → Bản đồ code → **Lộ trình làm việc (mục 7)**.
 > Hướng dẫn cài đặt và chạy app xem tại [README.md](README.md).
+> **Cập nhật 01/12/2026:** mục 2–8 viết theo kiến trúc trước đợt refactor của `main`. Kiến trúc hiện tại, **nhật ký commit phần Desktop** và **bảng đối chiếu với Mobile** nằm ở **mục 9–10**.
 
 ---
 
@@ -16,6 +17,8 @@
 6. [Bản đồ code: nút bấm → hàm xử lý](#6-bản-đồ-code-nút-bấm--hàm-xử-lý)
 7. [Lộ trình xây dựng: sửa giao diện trước, chức năng sau](#7-lộ-trình-xây-dựng-sửa-giao-diện-trước-chức-năng-sau)
 8. [Số liệu đo hiện tại và các vấn đề đã biết](#8-số-liệu-đo-hiện-tại-và-các-vấn-đề-đã-biết)
+9. [Nhật ký thay đổi phần Desktop (nhánh `tuanna`)](#9-nhật-ký-thay-đổi-phần-desktop-nhánh-tuanna)
+10. [Đối chiếu Desktop – Mobile: chức năng còn lại](#10-đối-chiếu-desktop--mobile-chức-năng-còn-lại)
 
 ---
 
@@ -521,3 +524,170 @@ Bản realtime chỉ dùng khoảng 1,5 % thời gian cho phép, nên còn dư n
 | 7 | Chưa bù lệch xung nhịp giữa hai máy | `_audio_callback` | 3.3 |
 | 8 | Mỗi lúc chỉ một Mobile kết nối được: `_accept_loop` gọi `_recv_loop` đồng bộ | [services/lan_call_service.py:456](services/lan_call_service.py#L456) | Giữ nguyên nếu chỉ demo 1–1 |
 | 9 | Controller import trực tiếp lớp View cụ thể. Có thể dùng `typing.Protocol` để dễ test hơn | [controllers/aec_controller.py:21](controllers/aec_controller.py#L21) | Tùy chọn |
+
+---
+
+## 9. Nhật ký thay đổi phần Desktop (nhánh `tuanna`)
+
+> **Quy ước:** mỗi commit đụng tới phần Desktop đều phải ghi thêm **1 dòng vào bảng 9.2** và **1 mục chi tiết vào 9.3**. Mỗi mục gồm: mã commit, loại commit, phần xử lý (tầng và file), lý do, cách kiểm chứng.
+> Đây là tài liệu duy nhất dùng để theo dõi tiến độ phần Desktop.
+
+### 9.1. Kiến trúc hiện tại (sau đợt refactor của `main`, commit `d1f4293`)
+
+Các mục 2–8 ở trên viết theo kiến trúc **trước** đợt refactor. Hiện tại repo gồm 4 gói:
+
+| Gói | Vai trò | Ghi chú cho phần Desktop |
+|---|---|---|
+| `aec_dsp_core/` | Thuật toán duy nhất: NLMS, PBFDAF, High-pass, căn trễ, Geigel DTD, Wiener, Neural RES (TFLite), ERLE, `StreamingPBFDAFAEC` | Desktop **dùng trực tiếp**, không viết lại thuật toán |
+| `aec_dsp_backend/` | Máy chủ FastAPI: `GET /api/v1/health`, `POST /api/v1/demo/generate`, `POST /api/v1/aec/process`, WebSocket `/api/v1/ws/stream-aec` (khối 16 ms), dò LAN UDP 8781 | Desktop gọi qua `HttpApiClient` → `DspApiClient` |
+| `aec_desktop_app/` | Ứng dụng PyQt5 4 tầng (View – Controller – Service – Model) | **Phần việc của tôi** |
+| `aec_mobile_app/` | Flutter, client mỏng: không có thuật toán DSP viết bằng Dart | Dùng để đối chiếu chức năng |
+
+Desktop hiện có 3 tab:
+1. **Phòng thí nghiệm DSP & Biểu đồ:** xử lý cả đoạn tín hiệu, trên Server hoặc Offline bằng `aec_dsp_core`.
+2. **Gọi Video / Thoại LAN:** Desktop làm server TCP 8765 / UDP 8766 cho Mobile gọi vào.
+3. **Live Streaming 16 ms:** loa phát, micro thu thật, khử vang từng khối 16 ms trên Server (WebSocket) hoặc cục bộ.
+
+### 9.2. Bảng tổng hợp commit
+
+| # | Commit | Loại | Phần xử lý | Tóm tắt |
+|---|---|---|---|---|
+| 1 | `90022cb` | docs | Tài liệu | Tạo tài liệu này (`TAI_LIEU_HE_THONG.md`) |
+| 2 | `517ed98` | fix | Core: `aec_dsp_core/processors/neural_res.py` | Nạp mô hình TFLite bằng bytes, chạy được khi đường dẫn có dấu tiếng Việt |
+| 3 | `3efc865` | feat | Model + Service + View + Controller | Nút "Tìm LAN": tự dò máy chủ DSP qua UDP 8781 |
+| 4 | `17b1555` | feat | Service + Controller | Trạng thái máy chủ: RTT, engine, trạng thái Neural |
+| 5 | `fd59069` | feat | Model + Service + View + Controller | Tách "Nơi thực thi" và "Hậu lọc + thời gian hậu lọc" |
+| 6 | `2b2136f` | feat | Cả 4 tầng (tab mới) | Tab 3 Live Streaming 16 ms: WebSocket lên Server, tự dự phòng cục bộ |
+| 7 | `a509245` | fix | Entry `app.py` + `tflite_preload.py` + tests | Nạp LiteRT trước PyQt5, tránh crash trên Windows |
+| 8 | *(commit ghi mục 9–10)* | docs | Tài liệu | Thêm nhật ký commit và bảng đối chiếu Desktop – Mobile |
+
+### 9.3. Chi tiết từng commit
+
+#### Commit 2 — `517ed98` fix(dsp): nạp mô hình TFLite bằng bytes
+
+- **Vấn đề:** repo nằm trong thư mục `thạc sĩ`. Runtime C++ của LiteRT trên Windows không mở được đường dẫn có ký tự Unicode, nên hậu lọc Neural **không bao giờ chạy**: luôn rơi về "Wiener STFT (Dự phòng)" và 3 bộ test (core, backend, desktop) đều fail ngay trên code gốc.
+- **Sửa ở đâu:** `aec_dsp_core/processors/neural_res.py`, hàm `_load_model`. Đọc file mô hình bằng Python rồi truyền `model_content=` thay cho `model_path=`.
+- **Kiểm chứng:** core 5/5, backend 14/14, desktop 7/7 pass. Nhãn hậu lọc là "Neural TFLite · LiteRT".
+- **Lưu ý:** commit này phải đi cùng commit 7. Nếu chỉ có commit này, app trên Windows sẽ crash khi chạy Neural cục bộ.
+
+#### Commit 3 — `3efc865` feat(desktop): tự dò máy chủ DSP trong LAN
+
+- **Mục tiêu:** đồng bộ với chức năng quét máy chủ của Mobile (`DspLanDiscoveryService`).
+- **Sửa ở đâu:**
+  - Model: `models/aec_models.py`, thêm `DiscoveredDspServer` (host, port, tên máy, trạng thái Neural).
+  - Service: `services/dsp_api_client.py`, thêm `DspLanDiscoveryService`. Hàm này gửi gói `DGT501_DSP_API_DISCOVER` tới cổng 8781 (broadcast, 127.0.0.1 và broadcast /24 của từng IP LAN) rồi lọc các phản hồi có `service = dgt501_python_dsp_backend`.
+  - View: tách nhóm "0. Máy chủ DSP Backend" ra file mới `views/backend_server_panel.py` (vì `main_window.py` đã vượt 400 dòng), thêm nút "Tìm LAN" và danh sách máy chủ tìm được.
+  - Controller: file mới `controllers/backend_discovery_controller.py`. Việc dò chạy trên `QThread`; tìm thấy máy chủ thì tự kết nối máy đầu tiên, giống Mobile.
+- **Kiểm chứng:** 5 test mới trong `tests/test_backend_discovery.py`, gồm một test gửi gói UDP thật tới bộ phản hồi của Backend. Desktop 12/12 pass.
+
+#### Commit 4 — `17b1555` feat(desktop): trạng thái máy chủ chi tiết kèm RTT
+
+- **Mục tiêu:** giống thẻ "Python Backend" của Mobile.
+- **Sửa ở đâu:**
+  - Service: `services/dsp_api_client.py`. `RemoteServerHealth` có thêm `round_trip_ms` (đo quanh `GET /api/v1/health`) và hàm `summary_label()`.
+  - Controller: `controllers/aec_controller.py` gọi `summary_label()`. Phần định dạng chuyển sang Service để controller không vượt 400 dòng.
+- **Hiển thị:** "Trực tuyến · tên máy · Neural TFLite (305 KB) / Engine: PBFDAF, NLMS · RTT x ms". Khi mô hình Neural chưa sẵn sàng thì ghi rõ "Neural chưa sẵn sàng".
+- **Kiểm chứng:** 3 test mới trong `tests/test_backend_health.py`. Desktop 15/15 pass.
+
+#### Commit 5 — `fd59069` feat(desktop): nơi thực thi và thời gian hậu lọc
+
+- **Mục tiêu:** giống Mobile, gồm `executionOrigin`, `postFilterBackend` và `postFilterMs`. Đồng thời tuân thủ quy tắc trung thực số liệu: luôn ghi rõ DSP chạy ở đâu.
+- **Sửa ở đâu:**
+  - Model: `models/aec_models.py`, thêm `AECRunResult` (là `AECResult` kèm `execution_origin`) và hằng `OFFLINE_LOCAL_ORIGIN`.
+  - Service: `DspApiClient.process()` trả về `execution_origin = "Cloud DSP (<host> · <url>)"`. `postfilter_backend` giữ nguyên nhãn do Server trả về.
+  - Controller: khi chạy cục bộ hoặc dự phòng, kết quả được gắn nhãn "Offline Python Local (aec_dsp_core)".
+  - View: nhóm "4. Chỉ số" thêm dòng **Hậu lọc** (tên bộ hậu lọc và số ms). Dòng **Nơi thực thi DSP** hiện `execution_origin`.
+- **Kiểm chứng:** `test_aec_architecture.py` kiểm tra nhãn ở cả chế độ Offline lẫn Cloud. Desktop 15/15 pass.
+
+#### Commit 6 — `2b2136f` feat(desktop): tab Live Streaming 16 ms
+
+- **Mục tiêu:** phiên bản Desktop của tab "Live Hardware" và WebSocket streaming bên Mobile.
+- **Luồng xử lý:**
+  - Callback `sounddevice` chạy mỗi 256 mẫu (16 ms). Mỗi lần, nó phát một khối x(n) (giọng đầu xa mô phỏng lấy từ `aec_dsp_core`) ra loa, thu một khối micro thật d(n), rồi đẩy cặp (x, d) vào hàng đợi. Callback không bao giờ chờ mạng.
+  - Luồng `LiveStream-DSP` gửi từng khối lên `/api/v1/ws/stream-aec` và nhận về e(n), ERLE và cờ DTD.
+  - Không kết nối được, hoặc mất kết nối giữa chừng, thì chuyển sang `StreamingPBFDAFAEC` cục bộ và đổi nhãn nơi thực thi.
+  - Khi hàng đợi đầy thì bỏ khối cũ nhất và đếm số khối bị bỏ.
+  - Tham số nóng (AEC, High-pass, DTD, hậu lọc, μ) và lệnh reset được áp dụng **giữa các khối**, nên không chen ngang khung WebSocket đang truyền.
+  - Khác Mobile: d(n) luôn là micro thật. Mobile đang gửi sóng sin giả.
+- **Sửa ở đâu:**
+  - Model: `models/live_stream_models.py` (`LiveStreamConfig`, `LiveStreamMetrics`).
+  - Service: `services/live_stream_service.py` (`LiveStreamService`, `ReferenceLoop`), cùng hàm `build_stream_ws_url()` trong `dsp_api_client.py`.
+  - View: `views/live_stream_view.py` (công tắc nóng; ERLE, DTD, 3 thanh mức x/d/e, số khối, thời gian xử lý mỗi khối, nơi thực thi).
+  - Controller: `controllers/live_stream_controller.py`. Chế độ Cloud/Offline và URL lấy chung từ panel máy chủ ở Tab 1.
+- **Kiểm chứng:** 6 test mới trong `tests/test_live_stream.py`: xử lý cục bộ, WebSocket thật tới Backend chạy bằng uvicorn, tắt AEC giữa phiên, dự phòng khi Server chết, bỏ khối khi đầy hàng đợi, và giao diện offscreen. Desktop 21/21 pass.
+- **Chưa kiểm chứng:** chưa chạy với loa và micro thật.
+
+#### Commit 7 — `a509245` fix(desktop): nạp LiteRT trước PyQt5
+
+- **Vấn đề:** PyQt5 mang theo `Qt5/bin/msvcp140.dll` bản **14.26**, còn Windows có bản **14.50**. Khi Qt được import trước, LiteRT (build bằng MSVC mới) bị gắn với bản DLL cũ, nên `allocate_tensors()` crash với access violation `0xC0000005`. Lỗi xảy ra mỗi khi hậu lọc Neural chạy cục bộ: ở chế độ Offline, hoặc khi dự phòng lúc Server tắt.
+- **Sửa ở đâu:**
+  - File mới `tflite_preload.py`.
+  - `app.py` gọi `preload_tflite_runtime()` trước mọi lệnh import PyQt5.
+  - File mới `tests/conftest.py` làm tương tự cho bộ test.
+- **Kiểm chứng:** `tests/test_tflite_qt_preload.py` chạy trong tiến trình con, đúng thứ tự import của app, và xử lý Neural trong `QThread`. Có bản sửa thì pass; bỏ bản sửa thì tiến trình con chết với mã `0xC0000005`. Smoke test `app.py` khi Server tắt: tự dự phòng, Neural chạy được, ERLE +15,46 dB. Desktop 22/22 pass.
+
+### 9.4. Cách kiểm chứng trước mỗi commit
+
+Chạy từ thư mục gốc repo (Windows nên đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt):
+
+```bash
+ruff check aec_desktop_app aec_dsp_core --config aec_dsp_core/ruff.toml
+pyrefly check aec_desktop_app/models/ aec_desktop_app/services/ aec_desktop_app/controllers/ aec_desktop_app/views/
+python -m pytest aec_dsp_core/tests/ -c aec_dsp_core/pytest.ini
+python -m pytest aec_dsp_backend/tests/ -c aec_dsp_backend/pytest.ini
+cd aec_desktop_app && QT_QPA_PLATFORM=offscreen python -m pytest && QT_QPA_PLATFORM=offscreen python test_dsp_aec.py
+```
+
+Kết quả tại commit 7: ruff sạch, core 5/5, backend 14/14, desktop 22/22, `test_dsp_aec.py` PASS.
+pyrefly báo 8 lỗi thật có sẵn từ trước, không tăng. Các lỗi `pyqtSignal ... connect/emit` là báo nhầm do stub của PyQt5.
+
+---
+
+## 10. Đối chiếu Desktop – Mobile: chức năng còn lại
+
+Tiêu chí chọn việc: phục vụ **đề tài môn học** (khử tiếng vang bằng lọc thích nghi, đo bằng ERLE và phổ STFT), và chỉ làm ở **phần Desktop**.
+
+### 10.1. Đã đồng bộ với Mobile
+
+| Chức năng Mobile | Desktop | Commit |
+|---|---|---|
+| Quét máy chủ DSP trong LAN (UDP 8781) | Nút "Tìm LAN", tự kết nối máy đầu tiên | `3efc865` |
+| Thẻ trạng thái Backend (Neural, engine, RTT) | Dòng trạng thái máy chủ | `17b1555` |
+| `executionOrigin`, `postFilterBackend`, `postFilterMs` | Dòng "Hậu lọc" và "Nơi thực thi DSP" | `fd59069` |
+| WebSocket streaming khối 16 ms | Tab 3 Live Streaming (micro thật, tự dự phòng cục bộ) | `2b2136f` |
+| Chọn engine PBFDAF/NLMS, μ, 4 công tắc, chế độ hậu lọc Neural/Wiener/Tắt | Có từ trước ở Tab 1 | — |
+| Gọi video và thoại LAN 2 chiều, bật/tắt AEC nóng, telemetry | Tab 2 (Desktop làm server) | — |
+
+### 10.2. Còn thiếu ở Desktop — nên làm
+
+Thứ tự ưu tiên tính theo mức liên quan đến đề tài.
+
+| Ưu tiên | Chức năng | Mobile | Desktop hiện tại | Phần sẽ xử lý |
+|---|---|---|---|---|
+| **1** | **Đồ thị ERLE(t) theo thời gian:** cho thấy tốc độ hội tụ của bộ lọc, so được NLMS với PBFDAF | Backend trả `erle_curve_db`; Mobile đọc nhưng chưa vẽ | Chưa đọc, chưa vẽ | Service: đọc `erle_curve_db` (Offline thì tính bằng `compute_erle_curve_db`). Model: thêm trường vào `AECRunResult`. View: vẽ trong `plot_canvas.py` |
+| **2** | **Chỉnh ngưỡng DTD và độ trễ tối đa** trên giao diện | Chưa có | Chưa có (`AECConfig` đã có sẵn hai trường này, Backend cũng nhận) | View: thêm 2 ô nhập ở nhóm "2. Thuật toán". `get_aec_config()` đọc thêm 2 giá trị |
+| **3** | **Thu micro thật độ dài tùy ý:** bấm Bắt đầu / Dừng, tối đa 30 s, có đồng hồ giây và mức dB trực tiếp | Có (Tab DSP Studio) | Cố định 4 s, không có đồng hồ | Service: thu theo luồng có thể dừng giữa chừng. Controller: thay `LiveCaptureWorker`. View: nút Bắt đầu/Dừng và đồng hồ |
+| **4** | **Phát lại có thanh tiến trình và tua** | Có | Chỉ có Phát / Dừng | Service: phát từ vị trí bất kỳ và báo vị trí đang phát. View: thanh trượt |
+| **5** | **Sóng âm trực tiếp** ở Tab 3 (thấy e(n) nhỏ đi khi bật AEC) | Có (sóng micro real-time) | Chỉ có 3 thanh mức | View: vẽ sóng d(n) và e(n) theo thời gian. Service: giữ vòng đệm mẫu gần nhất |
+| 6 | **So sánh nhiều engine** trên cùng tín hiệu (bảng ERLE và thời gian chạy), dùng cho báo cáo | Chưa có | Chưa có | Controller chạy lần lượt từng engine. View: bảng kết quả |
+
+### 10.3. Không làm ở Desktop (và lý do)
+
+| Chức năng Mobile | Lý do |
+|---|---|
+| Hardware AEC và Noise Suppressor của hệ điều hành | Đây là API riêng của Android (`AcousticEchoCanceler`) và iOS (`VoiceProcessingIO`). Thư viện `sounddevice` trên Desktop không có API tương đương. Desktop đã dùng thuật toán của đề tài (`StreamingPBFDAFAEC`), sát nội dung môn học hơn |
+| Engine "Hardware OS" trong Studio | Cùng lý do như trên |
+| Định tuyến âm thanh (loa ngoài / loa trong / tai nghe) | Đặc thù điện thoại. Desktop chọn trực tiếp thiết bị loa và micro |
+| Thẻ năng lực thiết bị (model máy, quyền micro) | Đặc thù điện thoại. Desktop đã có danh sách thiết bị âm thanh |
+
+### 10.4. Desktop có mà Mobile không có
+
+- Spectrogram trước và sau AEC (minh họa trực quan cho STFT).
+- Nạp và xuất file WAV trước/sau AEC.
+- Chọn độ dài bộ lọc L.
+- Chọn thiết bị loa/micro.
+- Làm server cho cuộc gọi LAN.
+
+### 10.5. Ghi chú về Mobile (không thuộc phần việc của tôi)
+
+Tab Live Hardware của Mobile, khi stream WebSocket, đang gửi **tín hiệu loa giả** (sóng sin 320 Hz và 640 Hz). Khi chưa có khối micro, nó còn lấy d(n) = 0,62 · x(n) (file `aec_mobile_app/lib/features/live_hardware/application/live_hardware_controller.dart`). Vì vậy ERLE hiện trên tab đó không phản ánh âm thanh thật. Cần báo cho người phụ trách Mobile.
