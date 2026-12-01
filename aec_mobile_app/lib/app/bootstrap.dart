@@ -27,7 +27,7 @@ class AppDependencies {
   final LanCallController lanCallController;
 }
 
-/// Khởi tạo hệ thống theo chuẩn `lib/app/bootstrap.dart` của SourceCodeLeos.
+/// Khởi tạo tập trung các dịch vụ và dependency của ứng dụng (`lib/app/bootstrap.dart`).
 ///
 /// 100% Thin UI Client: Flutter chỉ kết nối tầng Python DSP Backend (`aec_dsp_backend`)
 /// và Native Audio Channel, không mang lõi DSP hay runtime TFLite trên điện thoại.

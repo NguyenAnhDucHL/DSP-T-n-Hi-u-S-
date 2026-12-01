@@ -5,7 +5,7 @@ import 'package:aec_mobile_app/features/aec_studio/presentation/aec_studio_scree
 import 'package:aec_mobile_app/features/lan_call/presentation/lan_call_screen.dart';
 import 'package:aec_mobile_app/features/live_hardware/presentation/live_hardware_screen.dart';
 
-/// Khung điều hướng chính (theo chuẩn `lib/app/app_shell.dart` của SourceCodeLeos).
+/// Khung điều hướng chính (`lib/app/app_shell.dart`).
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.dependencies});
 

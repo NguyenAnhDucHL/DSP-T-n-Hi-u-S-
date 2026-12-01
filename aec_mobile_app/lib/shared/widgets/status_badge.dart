@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 
-/// Badge trạng thái dùng chung (theo chuẩn `lib/shared/widgets/status_badge.dart` của SourceCodeLeos).
+/// Badge trạng thái dùng chung (`lib/shared/widgets/status_badge.dart`).
 class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,

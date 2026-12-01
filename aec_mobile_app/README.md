@@ -1,10 +1,10 @@
 # AEC Mobile Studio (Flutter · Android & iOS · DGT501)
 
-Ứng dụng di động đa nền tảng **Android & iOS** thực hiện **Acoustic Echo Cancellation (AEC)**, được thiết kế theo đúng chuẩn **Clean Feature-First Architecture** học từ dự án mẫu `SourceCodeLeos` (`app / core / data / features / shared`).
+Ứng dụng di động đa nền tảng **Android & iOS** thực hiện **Acoustic Echo Cancellation (AEC)**, được thiết kế theo chuẩn **Clean Feature-First Architecture** (`app / core / data / features / shared`).
 
 ---
 
-## 📂 1. Cấu trúc mã nguồn chuẩn `SourceCodeLeos`
+## 📂 1. Cấu trúc mã nguồn Clean Feature-First
 
 ```text
 aec_mobile_app/

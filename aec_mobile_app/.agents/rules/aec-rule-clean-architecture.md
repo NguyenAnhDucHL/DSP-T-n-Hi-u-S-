@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: "Enforce Clean Feature-First Architecture, dependency direction, Design Tokens, and sealed AppResult patterns in aec_mobile_app (modeled after SourceCodeLeos)."
+description: "Enforce Clean Feature-First Architecture, dependency direction, Design Tokens, and sealed AppResult patterns in aec_mobile_app."
 ---
 
 # AEC-RULE-CLEAN-ARCHITECTURE (Mobile Flutter)

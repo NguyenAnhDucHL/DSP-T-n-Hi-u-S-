@@ -1,4 +1,4 @@
-/// Cấu hình tập trung toàn ứng dụng (theo chuẩn `lib/core/config/app_config.dart` của SourceCodeLeos).
+/// Cấu hình tập trung toàn ứng dụng (`lib/core/config/app_config.dart`).
 /// Không hardcode hằng số cấu hình rải rác trong UI hoặc Service.
 ///
 /// Mặc định trỏ tới máy chủ cục bộ (`http://127.0.0.1:8780`) khi chưa cấu hình,

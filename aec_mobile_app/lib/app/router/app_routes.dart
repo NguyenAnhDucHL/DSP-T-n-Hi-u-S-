@@ -1,4 +1,4 @@
-/// Định nghĩa các tuyến đường (Routes) tập trung (theo chuẩn `lib/app/router/app_routes.dart` của SourceCodeLeos).
+/// Định nghĩa các tuyến đường (Routes) tập trung (`lib/app/router/app_routes.dart`).
 class AppRoutes {
   const AppRoutes._();
 

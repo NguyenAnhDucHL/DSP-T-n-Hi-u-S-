@@ -1,4 +1,4 @@
-/// Lớp lỗi chuẩn hóa toàn ứng dụng (theo chuẩn `lib/core/errors/` của SourceCodeLeos).
+/// Lớp lỗi chuẩn hóa toàn ứng dụng (`lib/core/errors/app_error.dart`).
 class AppFailure {
   const AppFailure({required this.code, required this.message, this.cause});
 
@@ -10,7 +10,7 @@ class AppFailure {
   String toString() => 'AppFailure($code): $message';
 }
 
-/// Kiểu kết quả an toàn tránh văng Exception trực tiếp lên UI (tương tự `ApiResult` trong SourceCodeLeos).
+/// Kiểu kết quả an toàn (sealed Result) tránh văng Exception trực tiếp lên UI.
 sealed class AppResult<T> {
   const AppResult();
 }

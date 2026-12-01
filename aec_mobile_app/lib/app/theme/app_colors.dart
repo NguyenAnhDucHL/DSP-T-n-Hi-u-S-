@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Design Tokens màu sắc tập trung (theo chuẩn `lib/app/theme/app_colors.dart` của SourceCodeLeos).
+/// Design Tokens màu sắc tập trung (`lib/app/theme/app_colors.dart`).
 class AppColors {
   const AppColors._();
 

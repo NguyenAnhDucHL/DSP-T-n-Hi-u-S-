@@ -1,4 +1,4 @@
-/// Design Tokens khoảng cách & bo góc (theo chuẩn `lib/app/theme/` của SourceCodeLeos).
+/// Design Tokens khoảng cách & bo góc (`lib/app/theme/app_tokens.dart`).
 class AppSpacing {
   const AppSpacing._();
 

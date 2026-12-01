@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-/// Domain Models cho bài toán AEC (theo chuẩn `lib/features/*/domain/` của SourceCodeLeos).
+/// Domain Models cho bài toán AEC (`lib/features/aec_studio/domain/`).
 ///
 /// Toàn bộ thuật toán DSP chạy trên tầng Python Backend (`aec_dsp_core` + `aec_dsp_backend`);
 /// tầng Flutter chỉ giữ Domain DTO hiển thị giao diện và điều khiển thu/phát phần cứng.

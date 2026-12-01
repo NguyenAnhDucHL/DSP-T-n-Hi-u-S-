@@ -1,7 +1,7 @@
 # AEC DESKTOP STUDIO (PYTHON PyQt5) — AI CODING AGENT CONSTITUTION (AGENTS.md)
 
 Tài liệu này là **Hiến pháp lập trình bắt buộc** dành cho mọi AI Coding Agent (Antigravity, Codex, Claude Code, Cursor) khi phát triển ứng dụng **AEC Desktop Studio (`aec_desktop_app` — Python PyQt5 · Kiến trúc 4 tầng MVC · Neural-Hybrid AEC · DGT501)**.
-Kỷ luật kỹ thuật, ma trận quản trị và cổng kiểm chứng được kế thừa theo chuẩn **Verification-First** của `SourceCodeLeos`.
+Kỷ luật kỹ thuật, ma trận quản trị và cổng kiểm chứng tuân thủ chuẩn **Verification-First**.
 
 ---
 

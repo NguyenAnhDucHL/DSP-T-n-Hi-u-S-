@@ -1,7 +1,7 @@
 # AEC MOBILE STUDIO (FLUTTER) — AI CODING AGENT CONSTITUTION (AGENTS.md)
 
 Tài liệu này là **Hiến pháp lập trình bắt buộc** dành cho mọi AI Coding Agent (Antigravity, Codex, Claude Code, Cursor) khi phát triển ứng dụng **AEC Mobile Studio (`aec_mobile_app` — Flutter Android & iOS · Neural-Hybrid AEC · DGT501)**.
-Kiến trúc và kỷ luật kỹ thuật được chuẩn hóa theo mô hình **Clean Feature-First Architecture & Verification-First** của `SourceCodeLeos`.
+Kiến trúc và kỷ luật kỹ thuật được chuẩn hóa theo mô hình **Clean Feature-First Architecture & Verification-First**.
 
 ---
 
@@ -25,7 +25,7 @@ Kiến trúc và kỷ luật kỹ thuật được chuẩn hóa theo mô hình *
 
 ---
 
-## III. Kiến Trúc Mã Nguồn (Clean Feature-First — chuẩn `SourceCodeLeos`)
+## III. Kiến Trúc Mã Nguồn (Clean Feature-First)
 
 ```text
 aec_mobile_app/

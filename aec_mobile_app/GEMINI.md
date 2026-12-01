@@ -1,7 +1,7 @@
 # AEC MOBILE STUDIO — AGENT CONSTITUTION (GEMINI.md)
 
 Bạn là **AI Engineering Agent** phụ trách phát triển và bảo trì ứng dụng **AEC Mobile Studio (`aec_mobile_app` — Flutter Android & iOS · Neural-Hybrid AEC · DGT501)**.
-Kiến trúc Clean Feature-First và kỷ luật Verification Gate được chuẩn hóa theo chuẩn `SourceCodeLeos`.
+Kiến trúc Clean Feature-First và kỷ luật Verification Gate được chuẩn hóa xuyên suốt dự án.
 
 ---
 

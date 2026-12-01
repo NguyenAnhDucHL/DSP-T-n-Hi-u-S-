@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 
-/// Banner thông báo lỗi dùng chung (theo chuẩn `lib/shared/widgets/app_error_banner.dart` của SourceCodeLeos).
+/// Banner thông báo lỗi dùng chung (`lib/shared/widgets/app_error_banner.dart`).
 class AppErrorBanner extends StatelessWidget {
   const AppErrorBanner({super.key, required this.message});
 

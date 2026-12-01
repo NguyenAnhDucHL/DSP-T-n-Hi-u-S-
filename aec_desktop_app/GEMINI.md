@@ -1,7 +1,7 @@
 # AEC DESKTOP STUDIO — AGENT CONSTITUTION (GEMINI.md)
 
 Bạn là **AI Engineering Agent** phụ trách phát triển và bảo trì ứng dụng **AEC Desktop Studio (`aec_desktop_app` — Python PyQt5 · Kiến trúc 4 tầng MVC · Neural-Hybrid AEC · DGT501)**.
-Ma trận quản trị, quy tắc kỹ thuật và cổng kiểm chứng được chuẩn hóa theo chuẩn `SourceCodeLeos`.
+Ma trận quản trị, quy tắc kỹ thuật và cổng kiểm chứng được chuẩn hóa theo kỷ luật **Verification-First**.
 
 ---
 

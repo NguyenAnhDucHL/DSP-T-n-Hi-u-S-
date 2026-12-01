@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 
-/// Chủ đề giao diện tập trung (theo chuẩn `lib/app/theme/app_theme.dart` của SourceCodeLeos).
+/// Chủ đề giao diện tập trung (`lib/app/theme/app_theme.dart`).
 class AppTheme {
   const AppTheme._();
 

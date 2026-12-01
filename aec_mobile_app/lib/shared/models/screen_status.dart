@@ -1,4 +1,4 @@
-/// Trạng thái màn hình dùng chung toàn ứng dụng (bắt chước chuẩn `lib/shared/models/screen_status.dart` của SourceCodeLeos).
+/// Trạng thái màn hình dùng chung toàn ứng dụng (`lib/shared/models/screen_status.dart`).
 enum ScreenStatus {
   loading,
   empty,
