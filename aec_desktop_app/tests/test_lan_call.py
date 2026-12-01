@@ -541,3 +541,21 @@ def test_lan_call_view_clears_frozen_pixmap_when_peer_video_off() -> None:
     assert view.btn_video_toggle.isChecked() is True
     assert view.btn_local_cam_toggle.isChecked() is True
     assert "Tắt Camera Desktop" in view.btn_local_cam_toggle.text()
+
+    # Kiểm tra Kịch bản Demo tự đổi giữa chế độ LAN nội bộ và Cloud Relay khác mạng
+    view.set_server_running(False)
+    assert "Mạng LAN nội bộ" in view.guide_box.title()
+    assert "dùng chung mạng Wi-Fi LAN" in view.guide_lbl.text()
+
+    view.transport_mode_combo.setCurrentIndex(1)
+    assert "Cloud Relay khác mạng" in view.guide_box.title()
+    assert "KHÁC MẠNG" in view.guide_lbl.text()
+    assert "DGT501" in view.guide_lbl.text()
+
+    view.room_id_edit.setText("NHOM9")
+    assert "NHOM9" in view.guide_lbl.text()
+    assert "Phòng gọi Cloud Relay đang đóng" in view.lbl_call_banner.text()
+
+    view.transport_mode_combo.setCurrentIndex(0)
+    assert "Mạng LAN nội bộ" in view.guide_box.title()
+    assert "Phòng gọi LAN đang đóng" in view.lbl_call_banner.text()

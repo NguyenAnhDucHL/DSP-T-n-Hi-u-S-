@@ -40,7 +40,9 @@ class LanVideoStage extends StatelessWidget {
                             ? (s.peerTelemetry.videoEnabled
                                   ? Icons.videocam_outlined
                                   : Icons.videocam_off_outlined)
-                            : Icons.wifi_tethering,
+                            : (s.isCloudRelayMode
+                                  ? Icons.cloud_outlined
+                                  : Icons.wifi_tethering),
                         color: const Color(0xFF94A3B8),
                         size: 42,
                       ),
@@ -50,7 +52,9 @@ class LanVideoStage extends StatelessWidget {
                             ? (s.peerTelemetry.videoEnabled
                                   ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ Webcam Desktop)'
                                   : 'Camera Desktop đang TẮT\n(Âm thanh 2 chiều và AEC vẫn đang hoạt động)')
-                            : 'Gọi Video & Thoại qua Wi-Fi LAN\nDesktop Python ↔ Mobile Android/iOS',
+                            : (s.isCloudRelayMode
+                                  ? 'Gọi Video & Thoại qua Cloud Relay (Khác mạng)\n4G/5G ↔ Wi-Fi · Mã phòng #${s.roomId.isEmpty ? "DGT501" : s.roomId}'
+                                  : 'Gọi Video & Thoại qua Wi-Fi LAN nội bộ\nDesktop Python ↔ Mobile Android/iOS'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Color(0xFFCBD5E1),

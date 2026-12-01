@@ -365,7 +365,9 @@ class LanCallController extends ChangeNotifier {
     await _socket.disconnect(notify: false, sendBye: true);
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.idle,
-      statusMessage: 'Đã kết thúc cuộc gọi LAN.',
+      statusMessage: _state.isCloudRelayMode
+          ? 'Đã rời phòng gọi Cloud.'
+          : 'Đã kết thúc cuộc gọi LAN.',
       peerTelemetry: const PeerTelemetry(),
       clearLocalVideo: true,
       clearRemoteVideo: true,

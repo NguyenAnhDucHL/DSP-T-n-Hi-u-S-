@@ -301,6 +301,13 @@ void main() {
 
       expect(deps.lanCallController.state.transportMode, CallTransportMode.cloudRelay);
       expect(find.text('Vào phòng & Gọi qua Cloud'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.textContaining('Cloud Relay (Khác mạng)'),
+        -250,
+        scrollable: lanScrollable.first,
+      );
+      expect(find.textContaining('Cloud Relay (Khác mạng)'), findsOneWidget);
     });
   });
 }

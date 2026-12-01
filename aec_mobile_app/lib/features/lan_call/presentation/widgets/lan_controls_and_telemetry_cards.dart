@@ -36,11 +36,15 @@ class LanLiveControlsCard extends StatelessWidget {
                   ),
                 ),
                 StatusBadge(
-                  label: s.isConnected ? 'ĐANG GỌI LAN' : 'CHỜ KẾT NỐI',
+                  label: s.isConnected
+                      ? (s.isCloudRelayMode ? 'ĐANG GỌI CLOUD' : 'ĐANG GỌI LAN')
+                      : 'CHỜ KẾT NỐI',
                   color: s.isConnected
                       ? AppColors.stateSuccess
                       : AppColors.textMuted,
-                  icon: s.isConnected ? Icons.call : Icons.call_end,
+                  icon: s.isConnected
+                      ? (s.isCloudRelayMode ? Icons.cloud_done : Icons.call)
+                      : Icons.call_end,
                 ),
               ],
             ),

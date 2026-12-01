@@ -77,7 +77,9 @@ class LanCallView(QWidget):
         side_layout.setContentsMargins(0, 0, 8, 6)
         side_layout.setSpacing(10)
 
-        header = QLabel("Gọi Video & Thoại LAN\nDemo AEC Trực Tiếp (Desktop ↔ Mobile Flutter)")
+        header = QLabel(
+            "Gọi Video & Thoại LAN / Cloud Relay\nDemo AEC Trực Tiếp (Desktop ↔ Mobile Flutter)"
+        )
         header.setWordWrap(True)
         header.setStyleSheet(
             "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #0F766E;"
@@ -132,6 +134,7 @@ class LanCallView(QWidget):
         self.room_id_edit.setStyleSheet(
             "font-size: 14px; font-weight: 700; color: #5B21B6; padding: 4px 8px;"
         )
+        self.room_id_edit.textChanged.connect(lambda _txt: self._refresh_mode_copy())
         cloud_form.addRow("Mã phòng Cloud:", self.room_id_edit)
 
         self.lbl_cloud_server = QLabel("Đồng bộ từ Tab 1")
@@ -330,26 +333,16 @@ class LanCallView(QWidget):
         self._apply_video_buttons_style(True)
         bottom_row.addWidget(local_box)
 
-        guide_box = QGroupBox("Kịch bản Demo AEC trực tiếp")
-        guide_box.setMinimumHeight(160)
-        guide_v = QVBoxLayout(guide_box)
-        guide_lbl = QLabel(
-            "1. Đảm bảo máy tính và điện thoại dùng chung mạng Wi-Fi LAN.\n"
-            "2. Bấm 'Mở Phòng Gọi LAN' trên máy tính → trên điện thoại mở ứng dụng Flutter, chọn tab 'Gọi LAN' "
-            "bấm 'Tìm máy tính' (hoặc nhập IP hiển thị bên trái) rồi bấm 'Kết nối'.\n"
-            "3. Bật LOA NGOÀI và đặt hai máy cách nhau 1–2 mét:\n"
-            "   • Gạt nút AEC sang ĐỎ (TẮT AEC): Người cầm điện thoại nói sẽ nghe "
-            "dội ngược chính giọng mình phát ra từ loa máy tính.\n"
-            "   • Gạt nút AEC sang XANH (BẬT AEC): Bộ lọc PBFDAF + Wiener hội tụ "
-            "trong 1–2 giây, tiếng dội biến mất rõ rệt và chỉ số ERLE (dB) tăng cao.\n"
-            "4. Tương tự có thể thử tắt/bật AEC ngay trên điện thoại (Flutter Hardware AEC hoặc Cloud DSP)."
-        )
-        configure_wrapping_label(guide_lbl)
-        guide_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        guide_lbl.setStyleSheet("color: #1E293B; font-size: 12px; padding-right: 4px;")
-        guide_scroll = make_scrollable_panel(guide_lbl)
+        self.guide_box = QGroupBox("Kịch bản Demo AEC trực tiếp (Mạng LAN nội bộ)")
+        self.guide_box.setMinimumHeight(160)
+        guide_v = QVBoxLayout(self.guide_box)
+        self.guide_lbl = QLabel()
+        configure_wrapping_label(self.guide_lbl)
+        self.guide_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.guide_lbl.setStyleSheet("color: #1E293B; font-size: 12px; padding-right: 4px;")
+        guide_scroll = make_scrollable_panel(self.guide_lbl)
         guide_v.addWidget(guide_scroll)
-        bottom_row.addWidget(guide_box, stretch=1)
+        bottom_row.addWidget(self.guide_box, stretch=1)
 
         right_layout.addLayout(bottom_row, stretch=1)
 
@@ -359,6 +352,7 @@ class LanCallView(QWidget):
             initial_sizes=(400, 960),
         )
         root.addWidget(self.main_splitter)
+        self._refresh_mode_copy()
 
     @staticmethod
     def _make_level_bar(color_hex: str) -> QProgressBar:
@@ -375,14 +369,70 @@ class LanCallView(QWidget):
         )
         return bar
 
-    def _on_transport_mode_changed(self, _index: int) -> None:
+    def _refresh_mode_copy(self) -> None:
         is_cloud = self.is_cloud_relay_mode()
-        self.lan_addr_panel.setVisible(not is_cloud)
-        self.cloud_relay_panel.setVisible(is_cloud)
+        room_code = self.room_id_edit.text().strip().upper() or "DGT501"
+        if is_cloud:
+            self.guide_box.setTitle("Kịch bản Demo AEC trực tiếp (Cloud Relay khác mạng)")
+            self.guide_lbl.setText(
+                "1. Máy tính và điện thoại có thể dùng KHÁC MẠNG (4G/5G ↔ Wi-Fi), "
+                "chỉ cần có Internet kết nối tới máy chủ Cloud Backend.\n"
+                f"2. Nhập Mã phòng Cloud (VD: {room_code}) rồi bấm 'Mở Phòng Cloud Relay' trên máy tính → "
+                "trên điện thoại mở ứng dụng Flutter, chọn tab 'Gọi LAN' → chuyển sang 'Cloud (Khác mạng)' → "
+                f"nhập cùng Mã phòng '{room_code}' rồi bấm 'Vào phòng & Gọi qua Cloud'.\n"
+                "3. Bật LOA NGOÀI (đặt cách nhau 1–2 mét hoặc ở 2 phòng/mạng khác nhau):\n"
+                "   • Gạt nút AEC sang ĐỎ (TẮT AEC): Người cầm điện thoại nói sẽ nghe "
+                "dội ngược chính giọng mình phát ra từ loa máy tính.\n"
+                "   • Gạt nút AEC sang XANH (BẬT AEC): Bộ lọc PBFDAF + căn trễ GCC-PHAT + Wiener "
+                "hội tụ trong 1–2 giây, tiếng dội biến mất rõ rệt và chỉ số ERLE (dB) tăng cao.\n"
+                "4. Có thể bật/tắt AEC nóng và bật/tắt Camera ngay trong cuộc gọi ở cả 2 đầu Desktop và Mobile."
+            )
+        else:
+            self.guide_box.setTitle("Kịch bản Demo AEC trực tiếp (Mạng LAN nội bộ)")
+            self.guide_lbl.setText(
+                "1. Đảm bảo máy tính và điện thoại dùng chung mạng Wi-Fi LAN.\n"
+                "2. Bấm 'Mở Phòng Gọi LAN' trên máy tính → trên điện thoại mở ứng dụng Flutter, "
+                "chọn tab 'Gọi LAN' → chọn 'Wi-Fi LAN' → bấm 'Tìm máy tính LAN' "
+                "(hoặc nhập IP hiển thị bên trái) rồi bấm 'Kết nối & Gọi'.\n"
+                "3. Bật LOA NGOÀI và đặt hai máy cách nhau 1–2 mét:\n"
+                "   • Gạt nút AEC sang ĐỎ (TẮT AEC): Người cầm điện thoại nói sẽ nghe "
+                "dội ngược chính giọng mình phát ra từ loa máy tính.\n"
+                "   • Gạt nút AEC sang XANH (BẬT AEC): Bộ lọc PBFDAF + căn trễ GCC-PHAT + Wiener "
+                "hội tụ trong 1–2 giây, tiếng dội biến mất rõ rệt và chỉ số ERLE (dB) tăng cao.\n"
+                "4. Tương tự có thể thử tắt/bật AEC trực tiếp ngay trên điện thoại (Hardware AEC của iOS/Android)."
+            )
+
         if not self._server_running:
             self.btn_server.setText(
                 "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
             )
+            self.lbl_conn_status.setText(
+                f"Chưa mở phòng gọi. Nhập mã phòng ({room_code}) rồi bấm 'Mở Phòng Cloud Relay' để bắt đầu."
+                if is_cloud
+                else "Chưa mở phòng gọi. Bấm 'Mở Phòng Gọi LAN' để bắt đầu."
+            )
+            self._set_call_banner(
+                "● Phòng gọi Cloud Relay đang đóng"
+                if is_cloud
+                else "● Phòng gọi LAN đang đóng",
+                "#334155",
+            )
+            self.remote_video_lbl.setPixmap(QPixmap())
+            self.remote_video_lbl.setText(
+                "Chờ hình ảnh từ điện thoại...\n\n"
+                "Trên ứng dụng Mobile Flutter (4G/5G hoặc Wi-Fi khác):\n"
+                f"Chọn tab 'Gọi LAN' → 'Cloud (Khác mạng)' → nhập mã '{room_code}' để kết nối Video & Thoại."
+                if is_cloud
+                else "Chờ hình ảnh từ điện thoại...\n\n"
+                "Mở tab 'Gọi LAN' trên ứng dụng Mobile Flutter (iOS/Android)\n"
+                "cùng mạng Wi-Fi để kết nối Video & Thoại."
+            )
+
+    def _on_transport_mode_changed(self, _index: int) -> None:
+        is_cloud = self.is_cloud_relay_mode()
+        self.lan_addr_panel.setVisible(not is_cloud)
+        self.cloud_relay_panel.setVisible(is_cloud)
+        self._refresh_mode_copy()
 
     def is_cloud_relay_mode(self) -> bool:
         return str(self.transport_mode_combo.currentData() or "lan") == "cloud_relay"
