@@ -27,3 +27,4 @@ addopts = "-v"
 
 [tool.pyrefly]
 search-path = ["."]
+ignore-missing-imports = ["PyQt5.*"]
