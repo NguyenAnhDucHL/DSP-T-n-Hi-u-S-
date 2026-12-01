@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:aec_mobile_app/app/app.dart';
@@ -403,10 +404,18 @@ void main() {
       expect(deps.studioController.state.status, ScreenStatus.ready);
       expect(deps.studioController.state.pythonBackendStatus.connected, isTrue);
       expect(deps.studioController.state.result, isNotNull);
+      expect(deps.studioController.state.lastUpdatedAt, isNotNull);
       expect(deps.studioController.state.result!.erleDb, closeTo(18.75, 1e-6));
       expect(find.text('AEC Mobile Studio · DGT501'), findsOneWidget);
       expect(find.text('Python DSP Backend (Thin Client)'), findsOneWidget);
       expect(find.text('ERLE (giảm vang)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('Cập nhật biểu đồ:'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('Cập nhật biểu đồ:'), findsOneWidget);
+      expect(find.textContaining('Thời lượng tín hiệu:'), findsOneWidget);
 
       await tester.tap(find.text('Live Hardware'));
       await tester.pump();

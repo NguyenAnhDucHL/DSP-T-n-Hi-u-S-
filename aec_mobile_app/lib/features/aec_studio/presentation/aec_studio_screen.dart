@@ -96,7 +96,11 @@ class AecStudioScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
               _buildMetricsGrid(res, st.config.sampleRate),
               const SizedBox(height: AppSpacing.sm),
-              WaveformPanel(result: res),
+              WaveformPanel(
+                result: res,
+                sampleRate: st.config.sampleRate,
+                updatedAt: st.lastUpdatedAt,
+              ),
             ],
           ],
         );

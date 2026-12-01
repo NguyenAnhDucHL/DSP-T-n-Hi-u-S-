@@ -9,12 +9,43 @@ import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
 /// Khung vẽ so sánh sóng âm Loa x(n) và Micro d(n) vs Sau AEC e(n) + vùng nói đè DTD.
 class WaveformPanel extends StatelessWidget {
-  const WaveformPanel({super.key, required this.result});
+  const WaveformPanel({
+    super.key,
+    required this.result,
+    this.sampleRate = 16000,
+    this.updatedAt,
+  });
 
   final AecResult result;
+  final int sampleRate;
+  final DateTime? updatedAt;
+
+  String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+  String _formatDateTime(DateTime dt) {
+    final local = dt.toLocal();
+    final time =
+        '${_twoDigits(local.hour)}:${_twoDigits(local.minute)}:${_twoDigits(local.second)}';
+    final date =
+        '${_twoDigits(local.day)}/${_twoDigits(local.month)}/${local.year}';
+    return '$time · $date';
+  }
+
+  String _formatDuration(double seconds) {
+    if (seconds < 60.0) {
+      return '${seconds.toStringAsFixed(1)}s';
+    }
+    final mins = seconds ~/ 60;
+    final remSec = seconds - mins * 60;
+    return '${mins}p ${remSec.toStringAsFixed(1)}s';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final safeSr = sampleRate > 0 ? sampleRate : 16000;
+    final durationSec = result.dMic.length / safeSr;
+    final ts = updatedAt;
+
     return Card(
       elevation: 0.5,
       shape: RoundedRectangleBorder(
@@ -26,6 +57,52 @@ class WaveformPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceSoft,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.schedule_rounded,
+                        size: 14,
+                        color: AppColors.brandPrimary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          ts != null
+                              ? 'Cập nhật biểu đồ: ${_formatDateTime(ts)}'
+                              : 'Cập nhật biểu đồ: Chưa có dữ liệu',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.brandPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Thời lượng tín hiệu: ${_formatDuration(durationSec)} · Thời gian xử lý: ${result.elapsedMs.toStringAsFixed(1)} ms',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 const Expanded(

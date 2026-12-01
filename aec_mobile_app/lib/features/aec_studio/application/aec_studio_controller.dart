@@ -156,7 +156,14 @@ class AecStudioController extends ChangeNotifier {
       : _startRealMicRecording();
 
   Future<void> _startRealMicRecording() async {
+    if (_state.isBusy || _state.isRecordingLive) return;
     await stopPlayback();
+    _state = _state.copyWith(
+      status: ScreenStatus.submitting,
+      statusMessage: 'Đang chuẩn bị tín hiệu loa tham chiếu & Micro...',
+      clearError: true,
+    );
+    _safeNotify();
     final probeRes = await _repository.generateDemoSignals(
       sampleRate: _appConfig.defaultSampleRate,
       durationS: 3.0,
@@ -368,6 +375,7 @@ class AecStudioController extends ChangeNotifier {
         _state = _state.copyWith(
           status: ScreenStatus.ready,
           result: data,
+          lastUpdatedAt: DateTime.now(),
           totalDurationSec: durSec,
           playbackPositionSec: 0.0,
           clearPlayingTrack: true,

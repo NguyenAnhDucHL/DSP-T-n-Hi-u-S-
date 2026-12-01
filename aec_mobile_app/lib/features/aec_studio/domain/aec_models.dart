@@ -117,7 +117,7 @@ class AecConfig {
     this.enableDtd = true,
     this.postFilterMode = PostFilterMode.neuralTflite,
     this.dtdThreshold = 0.85,
-    this.maxDelayMs = 150.0,
+    this.maxDelayMs = 350.0,
   });
 
   final int sampleRate;

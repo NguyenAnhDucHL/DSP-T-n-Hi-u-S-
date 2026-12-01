@@ -29,6 +29,7 @@ class AecStudioState {
     this.playbackPositionSec = 0.0,
     this.playingTrack,
     this.result,
+    this.lastUpdatedAt,
     this.statusMessage = '',
     this.errorMessage,
   });
@@ -67,6 +68,7 @@ class AecStudioState {
   final String? playingTrack;
 
   final AecResult? result;
+  final DateTime? lastUpdatedAt;
   final String statusMessage;
   final String? errorMessage;
 
@@ -93,6 +95,7 @@ class AecStudioState {
     String? playingTrack,
     bool clearPlayingTrack = false,
     AecResult? result,
+    DateTime? lastUpdatedAt,
     String? statusMessage,
     String? errorMessage,
     bool clearError = false,
@@ -115,6 +118,7 @@ class AecStudioState {
       playingTrack:
           clearPlayingTrack ? null : (playingTrack ?? this.playingTrack),
       result: result ?? this.result,
+      lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
       statusMessage: statusMessage ?? this.statusMessage,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );

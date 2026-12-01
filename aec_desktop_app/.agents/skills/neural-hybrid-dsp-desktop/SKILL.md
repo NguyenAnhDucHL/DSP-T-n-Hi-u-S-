@@ -4,7 +4,6 @@ description: >-
   Use this skill when modifying DSP filters in aec_dsp_core, retraining neural_res_aec.tflite,
   or verifying Desktop MVC integration with aec_dsp_backend and local fallback.
 ---
-
 # Neural-Hybrid DSP Desktop Runbook
 
 1. **Giữ đồng bộ nguồn lõi duy nhất (`aec_dsp_core`):**

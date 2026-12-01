@@ -34,7 +34,9 @@ class DspApiClient {
         PythonBackendStatus(
           connected: data['status'] == 'ok',
           host: host.trim(),
-          port: (parsedUri != null && parsedUri.hasPort) ? parsedUri.port : port,
+          port: (parsedUri != null && parsedUri.hasPort)
+              ? parsedUri.port
+              : port,
           hostname:
               (data['hostname'] as String?) ?? (parsedUri?.host ?? host.trim()),
           neuralReady: (data['neural_ready'] as bool?) ?? false,
