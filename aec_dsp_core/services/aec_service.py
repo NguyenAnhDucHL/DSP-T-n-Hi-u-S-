@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 import numpy as np
@@ -29,10 +30,13 @@ class AECService:
 
     def __init__(self, neural_postfilter: NeuralResidualEchoSuppressor | None = None) -> None:
         self._neural_postfilter = neural_postfilter
+        self._neural_lock = threading.Lock()
 
     def _get_neural_postfilter(self) -> NeuralResidualEchoSuppressor:
         if self._neural_postfilter is None:
-            self._neural_postfilter = NeuralResidualEchoSuppressor()
+            with self._neural_lock:
+                if self._neural_postfilter is None:
+                    self._neural_postfilter = NeuralResidualEchoSuppressor()
         return self._neural_postfilter
 
     def create_filter(self, config: AECConfig) -> BaseAdaptiveFilter:

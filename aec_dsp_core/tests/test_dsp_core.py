@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
 from aec_dsp_core import (
@@ -58,3 +60,16 @@ def test_streaming_service_16ms_blocks() -> None:
         e_out, erle_db, _ = streamer.process_block(x_blk, d_blk)
         assert len(e_out) == 256
     assert erle_db > 5.0
+
+
+def test_neural_postfilter_is_thread_safe() -> None:
+    """Gọi đồng thời nhiều luồng trên cùng một `AECService` không làm crash LiteRT/TFLite."""
+    demo = DemoGeneratorService()
+    x_far, d_mic, _ = demo.generate(sample_rate=16000, duration_s=1.5, delay_ms=25.0)
+    svc = AECService()
+    cfg = AECConfig(engine=ENGINE_PBFDAF, step_size=0.30, postfilter_mode=POSTFILTER_NEURAL_TFLITE)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: svc.process(x_far, d_mic, cfg), range(4)))
+
+    assert all(res.erle_db > 10.0 for res in results)

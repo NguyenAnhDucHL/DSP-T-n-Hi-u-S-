@@ -173,6 +173,7 @@ def test_live_stream_tab_offscreen_start_hot_toggle_and_stop() -> None:
     assert tab.lbl_endpoint.text() == "Cloud DSP WebSocket · ws://10.0.0.7:8780/api/v1/ws/stream-aec"
     view.set_backend_mode(False)
     view.server_panel.backend_mode_changed.emit(1)
+    controller.wait_for_pending_tasks()
 
     tab.start_stop_requested.emit()
     assert service.is_running
@@ -194,4 +195,5 @@ def test_live_stream_tab_offscreen_start_hot_toggle_and_stop() -> None:
     QCoreApplication.processEvents()
     assert not service.is_running
     assert tab.btn_start.text() == "Bắt đầu stream"
+    controller.wait_for_pending_tasks()
     view.close()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -47,6 +48,7 @@ class NeuralResidualEchoSuppressor:
         self.g_min = float(g_min)
         self.temporal_smooth = float(temporal_smooth)
         self._interpreter: object | None = None
+        self._infer_lock = threading.Lock()
         self._in_index = 0
         self._out_index = 0
         self.backend_label = "Chưa nạp TFLite"
@@ -173,9 +175,10 @@ class NeuralResidualEchoSuppressor:
                 ring[:-1] = ring[1:]
                 ring[-1] = feats
 
-            set_tensor(self._in_index, ring[np.newaxis, ...])
-            invoke()
-            raw_gains = get_tensor(self._out_index).reshape(self.N_BANDS).astype(np.float64)
+            with self._infer_lock:
+                set_tensor(self._in_index, ring[np.newaxis, ...])
+                invoke()
+                raw_gains = get_tensor(self._out_index).reshape(self.N_BANDS).astype(np.float64)
 
             clipped = np.clip(raw_gains, self.g_min, 1.0)
             smooth = self.temporal_smooth * prev_gains + (1.0 - self.temporal_smooth) * clipped
