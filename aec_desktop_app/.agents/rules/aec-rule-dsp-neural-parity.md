@@ -1,18 +1,10 @@
 ---
 trigger: always_on
-description: "Protect Neural-Hybrid AEC mathematical parity between aec_desktop_app, aec_mobile_app, and scripts/train_neural_res_tflite.py."
+description: "Protect mathematical parity with aec_dsp_core and bit-exact codec compatibility with aec_dsp_backend."
 ---
 
 # AEC-RULE-DSP-NEURAL-PARITY (Desktop Python)
 
-## 1. Đồng Bộ Toán Học Giữa Desktop & Mobile
-- **Tầng 1:** `ButterworthHighPass (< 85 Hz)` -> `DelayEstimator (FFT)` -> `PBFDAFFilter` / `NLMSFilter` + `GeigelDTD`.
-  - Duy trì `reg_floor` thích nghi và giới hạn bước học hiệu dụng trên `PBFDAFFilter` để hội tụ ổn định ở mọi `μ ∈ [0.05, 0.80]`.
-- **Tầng 2 (`postfilter_mode`: `"neural_tflite"` mặc định | `"wiener"` | `"off"`):**
-  - Lõi `NeuralResidualEchoSuppressor` nằm tập trung tại gói độc lập `../aec_dsp_core/dsp_modules.py` (nạp `../aec_dsp_core/assets/neural_res_aec.tflite`) và được tái xuất qua `services/dsp_modules.py`.
-  - Thông số bất biến: `FRAME_SIZE = 512`, `HOP_SIZE = 256`, Hann tuần hoàn, `N_BANDS = 32` (`ERB_BAND_EDGES`), `N_FEATURES = 6`, `CONTEXT_FRAMES = 5`, tensor `[1, 5, 32, 6]` float32 -> `[1, 1, 32, 1]`.
-
-## 2. An Toàn TFLite Runtime & Typing
-- Thử nạp `ai_edge_litert.interpreter.Interpreter` trước, dự phòng `getattr(tf.lite, "Interpreter")` (tránh lỗi kiểm kiểu động trên Pyrefly).
-- Nếu máy thiếu runtime TFLite, fallback sang `WienerResidualSuppressor` và ghi rõ nhãn `Wiener STFT (Dự phòng)` trong `AECResult.postfilter_backend`.
-- Không nâng cấp `numpy >= 2` làm vỡ tương thích `torch` / `scipy` / `tensorflow` trong môi trường Conda hiện tại.
+1. **Nguồn thuật toán duy nhất tại `aec_dsp_core`:** Toàn bộ bộ lọc thích nghi (`NLMSFilter`, `PBFDAFFilter`), tiền xử lý (`ButterworthHighPass`, `DelayEstimator`, `GeigelDTD`) và hậu lọc (`NeuralResidualEchoSuppressor` nạp `../aec_dsp_core/assets/neural_res_aec.tflite`, `WienerResidualSuppressor`) nằm tại `../aec_dsp_core/`. Không viết bản sao trong `aec_desktop_app/`.
+2. **Đồng bộ Codec với Backend:** `services/pcm_audio_codec.py` và `DspWebSocketStreamSession` trong `services/dsp_api_client.py` phải khớp bit-for-bit với `../aec_dsp_backend/common/codecs.py` (bao gồm `weights_f32_b64`, `dtd_mask_bits_b64`, và khung nhị phân WebSocket `>IH` / `>IBf`).
+3. **Fallback trung thực:** Chỉ khi người dùng bật chế độ Offline hoặc Backend không phản hồi mới chuyển sang thực thi cục bộ bằng `aec_dsp_core`, và phải ghi rõ nguồn thực thi trên `AECResult.execution_origin`.

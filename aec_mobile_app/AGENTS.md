@@ -1,124 +1,95 @@
-# AEC MOBILE STUDIO (FLUTTER) — AI CODING AGENT CONSTITUTION (AGENTS.md)
+# AEC MOBILE STUDIO (`aec_mobile_app` — FLUTTER ANDROID & iOS) — QUY TẮC LẬP TRÌNH BẮT BUỘC (AGENTS.md)
 
-Tài liệu này là **Hiến pháp lập trình bắt buộc** dành cho mọi AI Coding Agent (Antigravity, Codex, Claude Code, Cursor) khi phát triển ứng dụng **AEC Mobile Studio (`aec_mobile_app` — Flutter Android & iOS · Neural-Hybrid AEC · DGT501)**.
-Kiến trúc và kỷ luật kỹ thuật được chuẩn hóa theo mô hình **Clean Feature-First Architecture & Verification-First**.
-
----
-
-## I. Nguyên Tắc Cốt Lõi (Core Principles)
-
-1. **On-Device DSP First:** 100% thuật toán khử tiếng vang (lõi Dart DSP + mô hình TFLite NPU + Hardware AEC iOS/Android) chạy cục bộ trên thiết bị, không phụ thuộc server hay database trung gian.
-2. **Zero-Hallucination & Real Telemetry:** Cấm tuyệt đối giả lập/fake dữ liệu khi đang ở chế độ phần cứng thật; không hardcode chỉ số ERLE, độ trễ, DTD hay huy hiệu phần cứng (`NPU · Apple Neural Engine` / `GPU` / `CPU XNNPACK`) — mọi nhãn hiển thị phải đọc từ trạng thái thực thi thật (`AecResult` / `NeuralResRuntimeInfo`).
-3. **Cross-Platform Math Parity:** Mọi công thức DSP và đặc trưng mô hình AI trong `lib/core/dsp/` phải đồng bộ 100% với bản Desktop Python (`../aec_desktop_app/services/`) và script huấn luyện (`../scripts/train_neural_res_tflite.py`).
-4. **In-Memory Audio Privacy:** Âm thanh thu thử ở Tab 1 (`DSP Studio`) lưu hoàn toàn trên RAM (`Float64List` / byte buffer tạm), không ghi file rác ra bộ nhớ thiết bị.
-5. **Verification-First:** Không tuyên bố hoàn thành nếu chưa chạy và vượt qua đầy đủ Verification Gate cục bộ (`flutter analyze`, `flutter test`, và build native khi đụng tầng iOS/Android).
+Tài liệu này là **bộ quy tắc bắt buộc** dành cho mọi lập trình viên và AI Coding Agent khi chỉnh sửa thư mục `aec_mobile_app/`. Ứng dụng tuân thủ kiến trúc **Clean Feature-First & Pure Thin Client**: giao diện, thu/phát phần cứng và vẽ sóng âm chạy trên thiết bị, còn 100% thuật toán DSP/Neural ủy quyền cho `../aec_dsp_backend/`.
 
 ---
 
-## II. Ma Trận Quyền Hạn (Governance Matrix)
-
-| Vùng | Đường dẫn | Quyền hạn |
-| :--- | :--- | :--- |
-| **Vùng Mở (App Code)** | `lib/`, `test/`, `README.md` | ✅ Tự do phát triển, refactor, viết test theo đúng kiến trúc Clean Feature-First |
-| **Vùng Cẩn Trọng (Native & Build)** | `ios/Runner/AppDelegate.swift`, `android/.../MainActivity.kt`, `pubspec.yaml`, `android/app/build.gradle.kts`, `ios/Runner.xcodeproj/project.pbxproj` | ⚠️ Chỉ sửa khi yêu cầu đụng phần cứng / dependency; bắt buộc build kiểm chứng lại iOS/Android sau khi sửa |
-| **Vùng Tự Sinh (Generated/Artifacts)** | `assets/models/neural_res_aec.tflite`, `pubspec.lock`, `ios/Podfile.lock`, `build/`, `.dart_tool/` | 🚫 **CẤM sửa tay.** File `.tflite` chỉ được sinh lại bằng `python3 ../scripts/train_neural_res_tflite.py` |
-
----
-
-## III. Kiến Trúc Mã Nguồn (Clean Feature-First)
+## 1. Cấu Trúc 5 Tầng Mã Nguồn Hiện Hành (`lib/`)
 
 ```text
 aec_mobile_app/
-├── assets/models/neural_res_aec.tflite           # Mô hình Neural RES (4D NHWC [1,5,32,6] -> [1,1,32,1], float32)
-├── ios/Runner/AppDelegate.swift                  # Native iOS: AVAudioEngine + VoiceProcessingIO + Camera JPEG
-├── android/.../MainActivity.kt                   # Native Android: AudioRecord/AudioTrack + AcousticEchoCanceler + Camera2
+├── analysis_options.yaml                           # Bật strict-casts, strict-inference, strict-raw-types
+├── ios/Runner/AppDelegate.swift                    # Native iOS: AVAudioEngine + VoiceProcessingIO + Camera JPEG
+├── android/.../MainActivity.kt                     # Native Android: AudioRecord/AudioTrack + AcousticEchoCanceler + Camera2
 ├── lib/
-│   ├── main.dart                                 # Entry point tối giản (< 15 dòng)
-│   ├── app/                                      # [TẦNG APP] Bootstrap, Shell 3 tab, Router & Design Tokens
+│   ├── main.dart                                   # Entry point tối giản (< 15 dòng)
+│   ├── app/                                        # [TẦNG APP] Khởi tạo Dependency Injection, Shell 3 tab & Design Tokens
 │   │   ├── app.dart, app_shell.dart, bootstrap.dart
 │   │   ├── router/app_routes.dart
-│   │   └── theme/                                # app_colors.dart, app_tokens.dart, app_theme.dart
-│   ├── core/                                     # [TẦNG CORE] Cấu hình, Error/Result & Lõi Neural-Hybrid DSP
-│   │   ├── config/app_config.dart
-│   │   ├── errors/app_error.dart                 # AppFailure & sealed AppResult<T>
-│   │   └── dsp/
-│   │       ├── dsp_modules.dart                  # Radix2Fft, ButterworthHighPass, DelayEstimator, GeigelDtd, WienerPostFilter, computeErleDb
-│   │       ├── adaptive_filters.dart             # BaseAdaptiveFilter (OOP), NlmsFilter, PbfdafFilter (Overlap-Save FFT)
-│   │       └── neural_res_postfilter.dart        # NeuralResidualEchoSuppressor (flutter_litert NPU/GPU/CPU + verifyCompiledModel)
-│   ├── data/                                     # [TẦNG DATA] Data Services & Repository Pattern
-│   │   ├── services/                             # aec_dsp_service, demo_signal_service, native_audio_channel_service, lan_call_socket_service
-│   │   └── repositories/                         # aec_repository.dart + aec_repository_impl.dart
-│   ├── features/                                 # [TẦNG FEATURES] Tách biệt 3 module chức năng
-│   │   ├── aec_studio/                           # Tab 1: domain/, application/ (*_state, *_controller), presentation/
-│   │   ├── live_hardware/                        # Tab 2: application/, presentation/
-│   │   └── lan_call/                             # Tab 3: domain/, application/, presentation/
-│   └── shared/                                   # [TẦNG SHARED] ScreenStatus & Shared Widgets
-└── test/                                         # aec_mobile_test.dart (DSP + NPU TFLite + UI) & lan_call_test.dart
+│   │   └── theme/ (app_colors.dart, app_tokens.dart, app_theme.dart)
+│   ├── core/                                       # [TẦNG CORE] Cấu hình, Kiểu lỗi & Giao vận mạng dùng chung
+│   │   ├── config/app_config.dart                  # Đọc --dart-define-from-file=.env.local.json (DSP_API_URL, DSP_API_KEY)
+│   │   ├── errors/app_error.dart                   # AppFailure & sealed AppResult<T> (AppSuccess / AppError)
+│   │   └── network/
+│   │       ├── http_api_client.dart                # HttpApiClient: Chuẩn hóa HTTP/HTTPS/WS/WSS URI, timeout, header Token
+│   │       ├── pcm_audio_codec.dart                # PcmAudioCodec: PCM16 LE Base64, DTD bit-pack & computePcm16RmsDb
+│   │       └── ws_aec_frame_codec.dart             # WsAecFrameCodec: Khung nhị phân 16 ms (>IH / >IBf)
+│   ├── data/                                       # [TẦNG DATA] API Clients, Native/Socket Services & Repository
+│   │   ├── api/
+│   │   │   ├── dsp_api_client.dart                 # DspApiClient: /api/v1/health, /demo/generate, /aec/process
+│   │   │   └── dsp_ws_streaming_client.dart        # DspWsStreamingClient: Binary WebSocket /api/v1/ws/stream-aec
+│   │   ├── services/
+│   │   │   ├── dsp_lan_discovery_service.dart      # Quét UDP LAN tìm Python DSP Backend (cổng 8781)
+│   │   │   ├── lan_call_socket_service.dart        # Giao thức gọi LAN TCP/UDP 2 chiều với Desktop (cổng 8765/8766)
+│   │   │   └── native_audio_channel_service.dart   # MethodChannel & EventChannel dgt501.aec/*
+│   │   └── repositories/
+│   │       ├── aec_repository.dart                 # Hợp đồng trừu tượng AecRepository
+│   │       └── aec_repository_impl.dart            # Ghép DspApiClient + Discovery + NativeAudioChannelService
+│   ├── features/                                   # [TẦNG FEATURES] Tách 3 tính năng (domain / application / presentation)
+│   │   ├── aec_studio/                             # Tab 1: Studio xử lý theo lô + thu Micro thật gửi lên Cloud DSP
+│   │   ├── live_hardware/                          # Tab 2: Hardware OS AEC + Cloud Binary WebSocket Streaming 16 ms
+│   │   └── lan_call/                               # Tab 3: Gọi Video & Thoại LAN 2 chiều với Desktop
+│   └── shared/                                     # [TẦNG SHARED] ScreenStatus & Shared Widgets
+└── test/                                           # aec_mobile_test.dart & lan_call_test.dart
 ```
 
-### Quy Tắc Chiều Phụ Thuộc
-* `presentation/` $\rightarrow$ `application/` $\rightarrow$ `domain/` $\leftarrow$ `data/` $\rightarrow$ `core/`.
-* **Presentation Widgets** (`*_screen.dart`, `widgets/*.dart`): 0% công thức DSP, 0% thao tác `MethodChannel` hay `Socket`; chỉ đọc immutable State và phát callback lên Controller.
-* **Design Tokens:** Luôn dùng `AppColors`, `AppSpacing`, `AppRadius` trong `lib/app/theme/`; không hardcode mã màu hoặc kích thước rải rác.
-* **Error Handling:** Mọi gọi xuống Native/Network phải bọc trả về `AppResult<T>` (`AppSuccess` / `AppError`), không để exception văng làm crash UI.
+---
+
+## 2. Các Quy Tắc Kiến Trúc CẤM VI PHẠM
+
+1. **Ranh Giới Pure Thin Client (`0% Dart DSP`):**
+   - **CẤM TUYỆT ĐỐI** viết lại công thức lọc NLMS, PBFDAF, STFT Wiener hay nhúng `flutter_litert` / file `.tflite` vào `aec_mobile_app/`.
+   - Mọi thuật toán DSP & mô hình Neural nằm duy nhất tại `../aec_dsp_core/` và phục vụ qua `../aec_dsp_backend/`.
+   - Khi không kết nối được Python Backend, phải trả `AppError` hiển thị thông báo trung thực cho người dùng — **CẤM** giả lập số liệu ERLE hay tạo sóng âm giả.
+2. **Chiều Phụ Thuộc Clean Feature-First:**
+   - `presentation/` -> `application/` -> `domain/` <- `data/` -> `core/`.
+   - **CẤM** gọi trực tiếp `HttpClient`, `WebSocket`, `Socket` hay `MethodChannel` bên trong Widget (`presentation/`). Widget chỉ đọc `State` bất biến (`copyWith`) và bắn callback lên `Controller`.
+   - **Tách riêng HTTP/WS Wrapper:** Mọi endpoint REST mới phải đặt trong `lib/data/api/dsp_api_client.dart` gọi qua `lib/core/network/http_api_client.dart`; luồng streaming thực thời đi qua `lib/data/api/dsp_ws_streaming_client.dart` + `lib/core/network/ws_aec_frame_codec.dart`.
+3. **Kỷ Luật Kiểu Tĩnh Nghiêm Ngặt (Strict Dart Analyzer) & Độ Dài File:**
+   - Giữ nguyên cấu hình nghiêm ngặt trong `analysis_options.yaml`: `strict-casts: true`, `strict-inference: true`, `strict-raw-types: true`, `always_declare_return_types`, `prefer_final_locals`. **CẤM** dùng `dynamic` bừa bãi hoặc gắn `// ignore_for_file` để lách lỗi kiểm kiểu.
+   - Giữ từng file Screen / Widget / Controller gọn dưới ~350–400 dòng; tách các khối thẻ lớn ra thư mục con `presentation/widgets/` hoặc helper trong `application/`.
+   - Dùng thống nhất Design Tokens (`AppColors`, `AppSpacing`, `AppRadius`) trong `lib/app/theme/`.
+   - Luôn hủy sạch `Timer`, `StreamSubscription`, `WebSocket` và `Socket` trong `dispose()` kèm chốt `_disposed` trước `notifyListeners()`.
 
 ---
 
-## IV. Hợp Đồng Kỹ Thuật Bất Biến (Technical Contracts)
+## 3. Hợp Đồng Native Channels & Giao Thức Nhị Phân
 
-### 1. Chuỗi Neural-Hybrid AEC (`lib/core/dsp/` & `aec_dsp_service.dart`)
-* **Tầng 1 (DSP Cổ điển):** `ButterworthHighPass (< 85 Hz)` $\rightarrow$ `DelayEstimator (FFT Cross-Correlation)` $\rightarrow$ `PbfdafFilter` (mặc định) hoặc `NlmsFilter` kèm `GeigelDtd`.
-  * *Ổn định hội tụ PBFDAF:* Luôn duy trì `regFloor` theo công suất trung bình và giới hạn bước học hiệu dụng để đảm bảo hội tụ đơn điệu ở mọi $\mu \in [0.05, 0.80]$.
-* **Tầng 2 (Hậu lọc — mặc định `PostFilterMode.neuralTflite`):**
-  * Dùng `package:flutter_litert/native.dart` (không import chung `flutter_litert.dart` gây trùng symbol).
-  * Khung STFT cố định: `sampleRate = 16000`, `frameSize = 512`, `hopSize = 256`, cửa sổ Hann tuần hoàn, **32 dải tần ERB (`erbBandEdges`)**, **6 đặc trưng/dải**, **5 khung nhân quả** $\rightarrow$ tensor `[1, 5, 32, 6]` float32 $\rightarrow$ `[1, 1, 32, 1]` float32.
-  * **Thác chọn phần cứng bắt buộc:** `CompiledModelConfig.npuWithCpuFallback()` + `verifyCompiledModel()` (Apple Neural Engine / Android NPU) $\rightarrow$ `fromBufferWithGpuFallback()` + `verifyCompiledModel()` (Metal/OpenCL GPU) $\rightarrow$ `Accelerator.cpu` (XNNPACK). Không bao giờ dùng kết quả NPU/GPU nếu `verifyCompiledModel().agrees == false`.
-  * Giữ tùy chọn chuyển đổi `Neural TFLite | Wiener STFT | Tắt` trong UI để đối chứng trực tiếp.
-
-### 2. Hợp Đồng Native Platform Channel (`dgt501.aec/*`)
-* Mọi tên method trong `native_audio_channel_service.dart` (`getCapabilities`, `setAudioRoute`, `startLiveLoopback`, `stopLiveLoopback`, `startLiveProbeRecording`, `stopLiveProbeRecording`, `playPcmClip`, `stopClipPlayback`, `startLanMedia`, `stopLanMedia`, `writeRemoteAudio`, `setLanAecEnabled`) phải khớp 100% giữa **Dart**, **iOS (`AppDelegate.swift`)** và **Android (`MainActivity.kt`)**.
-* Định dạng âm thanh chuẩn: **16 kHz, Mono, PCM 16-bit signed little-endian**.
-* Yêu cầu cấu hình build bắt buộc cho `flutter_litert`:
-  * **iOS:** `IPHONEOS_DEPLOYMENT_TARGET >= 15.0` (và `platform :ios, '15.0'` trong `ios/Podfile`).
-  * **Android:** `minSdk >= 24`, dùng NDK đã cài sẵn trên máy (hiện tại `28.2.13676358`).
-
-### 3. Giao Thức Gọi Video & Thoại LAN 2 Chiều (`lan_call_socket_service.dart`)
-* Khung nhị phân cố định: `[1 byte msg_type][4 bytes uint32 big-endian payload_length][payload]`:
-  * `0x01`: Audio PCM16 16 kHz Mono
-  * `0x02`: Video JPEG
-  * `0x03`: Control/Telemetry JSON UTF-8
-* Cổng mặc định: TCP `8765`, UDP Discovery `8766` (chuỗi probe `DGT501_AEC_DISCOVER`).
-* Mọi thay đổi giao thức **BẮT BUỘC** cập nhật đồng thời file `../aec_desktop_app/services/lan_call_service.py`.
+1. **Hợp đồng `MethodChannel` / `EventChannel` (`dgt501.aec/*`):**
+   - Mọi tên hàm trong `lib/data/services/native_audio_channel_service.dart` phải khớp chính xác 100% với cả iOS (`ios/Runner/AppDelegate.swift`) và Android (`android/.../MainActivity.kt`).
+   - Chuẩn âm thanh phần cứng bắt buộc: **16 kHz, Mono, PCM 16-bit signed little-endian**.
+2. **Đồng bộ Codec xuyên nền tảng:**
+   - `pcm_audio_codec.dart` và `ws_aec_frame_codec.dart` phải khớp bit-for-bit với `../aec_dsp_backend/common/codecs.py`.
+   - `lan_call_socket_service.dart` phải khớp bit-for-bit với `../aec_desktop_app/services/lan_call_protocol.py`.
+3. **Cấu hình Endpoint & Bảo mật trên Git:**
+   - Truyền địa chỉ máy chủ thật qua `--dart-define-from-file=.env.local.json` (`DSP_API_URL`, `DSP_API_KEY`). **CẤM** commit `.env.local.json`, địa chỉ IP máy chủ riêng tư, keystore (`.jks`), chứng chỉ iOS (`.p12`, `.mobileprovision`) lên Git.
 
 ---
 
-## V. Verification Gate & Quy Trình Bàn Giao
+## 4. Cổng Kiểm Chứng Bắt Buộc Trước Khi Commit (Verification Gate)
 
-Chạy đầy đủ các lệnh sau từ thư mục `aec_mobile_app/` trước khi kết luận hoàn thành:
+Chạy từ thư mục `aec_mobile_app/`:
 
 ```bash
-# 1. Phân tích tĩnh (Bắt buộc 0 issues)
+# 1. Phân tích tĩnh nghiêm ngặt (BẮT BUỘC: No issues found!)
 flutter analyze
 
-# 2. Chạy toàn bộ Unit Test DSP, Neural TFLite NPU, LAN Framing & Widget Test (100% PASS)
+# 2. Chạy toàn bộ Unit Test REST, Binary WebSocket 16ms, LAN Framing & Widget Test (100% PASS)
 flutter test
 
-# 3. Khi có thay đổi tầng Android / Gradle / plugin:
+# 3. Khi có chỉnh sửa tầng Native Android / Gradle:
 cd android && ./gradlew :app:compileDebugKotlin
 
-# 4. Khi có thay đổi tầng iOS / Swift / plugin / assets:
-flutter build ios --release
+# 4. Khi có chỉnh sửa tầng Native iOS / Swift / Podfile:
+flutter build ios --release --no-codesign
 ```
-
-### Quy Chuẩn Git & Bảo Mật
-* **Conventional Commits:** `<type>(mobile): <mô tả ngắn chữ thường không dấu chấm>` (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`).
-* **No Secrets:** Không commit keystore, provisioning profile, `.p12`, `.env`, hay API key thật.
-* Không để file rác/log tạm trong thư mục dự án.
-
----
-
-## 6. Liên Kết Hệ Sinh Thái Agent (`GEMINI.md` & `.agents/`)
-* **Entry Point & Bản Đồ Rules/Skills/Workflows:** [GEMINI.md](./GEMINI.md)
-* **Rules (`always_on` & `model_decision`):** Thư mục `.agents/rules/`
-* **Skills chuyên sâu:** [neural-hybrid-dsp-mobile](./.agents/skills/neural-hybrid-dsp-mobile/SKILL.md) | [mobile-release-verify](./.agents/skills/mobile-release-verify/SKILL.md)
-* **Workflows:** [aec-workflow-verify-delivery.md](./.agents/workflows/aec-workflow-verify-delivery.md) | [aec-workflow-ios-deploy.md](./.agents/workflows/aec-workflow-ios-deploy.md)
