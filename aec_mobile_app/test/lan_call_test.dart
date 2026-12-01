@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:aec_mobile_app/app/app.dart';
 import 'package:aec_mobile_app/app/bootstrap.dart';
+import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
+import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
+import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/lan_call_screen.dart';
 
@@ -168,6 +171,83 @@ void main() {
       } finally {
         await socketService.dispose();
         await httpServer.close(force: true);
+      }
+    });
+
+    test('LanCallController xóa khung Desktop khi nhận video_enabled=false và gửi ngay khi Mobile tắt cam',
+        () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      Socket? serverPeer;
+      final peerConnected = Completer<void>();
+      final mobileCamOffSent = Completer<void>();
+
+      server.listen((client) {
+        serverPeer = client;
+        if (!peerConnected.isCompleted) peerConnected.complete();
+        final decoder = LanPacketDecoder();
+        client.listen((chunk) {
+          for (final pkt in decoder.addChunk(chunk)) {
+            if (pkt.msgType == LanPacketCodec.msgControlJson) {
+              final ctrl = jsonDecode(utf8.decode(pkt.payload)) as Map<String, dynamic>;
+              if (ctrl['video_enabled'] == false && !mobileCamOffSent.isCompleted) {
+                mobileCamOffSent.complete();
+              }
+            }
+          }
+        });
+      });
+
+      final cfg = AppConfig.defaults();
+      final controller = LanCallController(
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        socketService: LanCallSocketService(),
+        appConfig: cfg,
+        enableNativeMedia: false,
+      );
+
+      try {
+        await controller.connectAndStartCall(hostOverride: '127.0.0.1', portOverride: server.port);
+        await peerConnected.future.timeout(const Duration(seconds: 3));
+        expect(controller.state.isConnected, isTrue);
+
+        // 1. Desktop gửi khung JPEG -> Mobile hiển thị
+        serverPeer!.add(
+          LanPacketCodec.encode(
+            LanPacketCodec.msgVideoJpeg,
+            Uint8List.fromList([0xFF, 0xD8, 0x11, 0x22, 0xFF, 0xD9]),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(controller.state.remoteVideoFrame, isNotNull);
+
+        // 2. Desktop tắt camera -> Mobile xóa khung cũ và bỏ qua khung đến muộn
+        serverPeer!.add(
+          LanPacketCodec.encodeControlJson({
+            'platform': 'Desktop Python (PBFDAF)',
+            'aec_enabled': true,
+            'video_enabled': false,
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(controller.state.peerTelemetry.videoEnabled, isFalse);
+        expect(controller.state.remoteVideoFrame, isNull);
+
+        serverPeer!.add(
+          LanPacketCodec.encode(
+            LanPacketCodec.msgVideoJpeg,
+            Uint8List.fromList([0xFF, 0xD8, 0x99, 0x88, 0xFF, 0xD9]),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(controller.state.remoteVideoFrame, isNull);
+
+        // 3. Mobile bấm tắt camera -> gửi ngay gói video_enabled=false sang Desktop
+        await controller.setVideoEnabled(false);
+        await mobileCamOffSent.future.timeout(const Duration(seconds: 2));
+      } finally {
+        controller.dispose();
+        await serverPeer?.close();
+        await server.close();
       }
     });
   });

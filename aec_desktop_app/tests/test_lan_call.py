@@ -379,3 +379,144 @@ def test_desktop_cloud_relay_call_end_to_end_over_real_backend() -> None:
         service.stop()
         server.should_exit = True
         srv_thread.join(timeout=3.0)
+
+
+def test_peer_camera_off_clears_remote_video_and_syncs_both_ways() -> None:
+    """Khi Mobile tắt camera (video_enabled=false), Desktop phải xóa khung cũ và bỏ khung đến muộn."""
+    received_video: list[bytes] = []
+    got_frame_event = threading.Event()
+    got_clear_event = threading.Event()
+    got_resumed_event = threading.Event()
+    resumed_jpeg = b"\xff\xd8\xff\xe0RESUMED_CAM\xff\xd9"
+
+    def _on_remote_video(data: bytes) -> None:
+        received_video.append(data)
+        if data == b"":
+            got_clear_event.set()
+        elif data == resumed_jpeg:
+            got_resumed_event.set()
+        elif data:
+            got_frame_event.set()
+
+    service = LanCallService(on_remote_video=_on_remote_video, enable_hardware_io=False)
+    _, bound_port = service.start(LanCallConfig(port=0, discovery_port=0, enable_video=True))
+    try:
+        with socket.create_connection(("127.0.0.1", bound_port), timeout=3.0) as client:
+            client.settimeout(3.0)
+            # 1. Mobile bật cam & gửi khung JPEG ban đầu
+            client.sendall(
+                encode_packet(
+                    MSG_CONTROL_JSON,
+                    json.dumps({"platform": "iOS", "video_enabled": True}).encode("utf-8"),
+                )
+            )
+            client.sendall(encode_packet(MSG_VIDEO_JPEG, b"\xff\xd8\xff\xe0LIVE_1\xff\xd9"))
+            assert got_frame_event.wait(timeout=2.0)
+            assert service.get_metrics().peer_video_enabled is True
+
+            # 2. Mobile tắt cam -> Desktop xóa ngay khung video & bỏ qua khung đến muộn
+            client.sendall(
+                encode_packet(
+                    MSG_CONTROL_JSON,
+                    json.dumps({"platform": "iOS", "video_enabled": False}).encode("utf-8"),
+                )
+            )
+            assert got_clear_event.wait(timeout=2.0)
+            assert service.get_metrics().peer_video_enabled is False
+
+            count_after_off = len(received_video)
+            client.sendall(encode_packet(MSG_VIDEO_JPEG, b"\xff\xd8\xff\xe0STALE\xff\xd9"))
+            time.sleep(0.15)
+            assert len(received_video) == count_after_off
+
+            # 3. Mobile bật cam trở lại -> Desktop nhận & hiển thị lại khung mới
+            client.sendall(
+                encode_packet(
+                    MSG_CONTROL_JSON,
+                    json.dumps({"platform": "iOS", "video_enabled": True}).encode("utf-8"),
+                )
+            )
+            t_end = time.monotonic() + 2.0
+            while time.monotonic() < t_end and not service.get_metrics().peer_video_enabled:
+                time.sleep(0.02)
+            assert service.get_metrics().peer_video_enabled is True
+            client.sendall(encode_packet(MSG_VIDEO_JPEG, resumed_jpeg))
+            assert got_resumed_event.wait(timeout=2.0)
+
+            # 4. Chiều ngược lại: Desktop tắt camera -> gửi video_enabled=false sang Mobile
+            service.update_live_config(enable_video=False)
+            got_desktop_cam_off = False
+            for _ in range(15):
+                pkt = read_packet(client)
+                assert pkt is not None
+                if pkt[0] == MSG_CONTROL_JSON:
+                    ctrl = json.loads(pkt[1].decode("utf-8"))
+                    if ctrl.get("video_enabled") is False:
+                        got_desktop_cam_off = True
+                        break
+            assert got_desktop_cam_off
+    finally:
+        service.stop()
+
+
+def test_lan_call_view_clears_frozen_pixmap_when_peer_video_off() -> None:
+    """LanCallView xóa pixmap đóng băng và hiển thị thông báo khi peer_video_enabled=False."""
+    from PyQt5.QtCore import QBuffer, QIODevice
+    from PyQt5.QtGui import QImage
+    from PyQt5.QtWidgets import QApplication
+    from views.lan_call_view import LanCallView
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    img = QImage(32, 24, QImage.Format.Format_RGB32)
+    img.fill(0xFF2563EB)
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "JPG")
+    valid_jpeg = bytes(buf.data())
+
+    view = LanCallView()
+    view.set_server_running(True)
+    view.update_metrics(
+        LanCallMetrics(
+            server_running=True,
+            connected=True,
+            peer_platform="iOS (VoiceProcessingIO)",
+            peer_address="Cloud #DGT501",
+            peer_video_enabled=True,
+        )
+    )
+    view.update_remote_video(valid_jpeg)
+    assert view.remote_video_lbl.pixmap() is not None
+    assert not view.remote_video_lbl.pixmap().isNull()
+
+    # Khi Mobile tắt camera -> xóa pixmap cũ và chặn khung đến muộn
+    view.update_metrics(
+        LanCallMetrics(
+            server_running=True,
+            connected=True,
+            peer_platform="iOS (VoiceProcessingIO)",
+            peer_address="Cloud #DGT501",
+            peer_video_enabled=False,
+        )
+    )
+    assert view.remote_video_lbl.pixmap() is None or view.remote_video_lbl.pixmap().isNull()
+    assert "Camera đầu Mobile đang TẮT" in view.remote_video_lbl.text()
+
+    view.update_remote_video(valid_jpeg)
+    assert view.remote_video_lbl.pixmap() is None or view.remote_video_lbl.pixmap().isNull()
+
+    # Khi Mobile bật lại camera -> hiển thị lại khung mới bình thường
+    view.update_metrics(
+        LanCallMetrics(
+            server_running=True,
+            connected=True,
+            peer_platform="iOS (VoiceProcessingIO)",
+            peer_address="Cloud #DGT501",
+            peer_video_enabled=True,
+        )
+    )
+    view.update_remote_video(valid_jpeg)
+    assert view.remote_video_lbl.pixmap() is not None
+    assert not view.remote_video_lbl.pixmap().isNull()

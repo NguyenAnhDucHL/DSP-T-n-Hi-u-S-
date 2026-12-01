@@ -83,6 +83,7 @@ class LanCallService:
         self._state_lock = threading.Lock()
         self._metrics = LanCallMetrics()
         self._aux_threads: list[threading.Thread] = []
+        self._video_thread: threading.Thread | None = None
         self._bound_port: int = self._config.port
 
     @staticmethod
@@ -172,6 +173,8 @@ class LanCallService:
         return ips, self._bound_port
 
     def _start_video_thread(self) -> None:
+        if self._video_thread is not None and self._video_thread.is_alive():
+            return
         t_vid = threading.Thread(
             target=run_webcam_jpeg_loop,
             kwargs={
@@ -183,6 +186,7 @@ class LanCallService:
             name="LAN-Video",
             daemon=True,
         )
+        self._video_thread = t_vid
         t_vid.start()
         self._aux_threads.append(t_vid)
 
@@ -198,6 +202,7 @@ class LanCallService:
         for t in self._aux_threads:
             t.join(timeout=0.8)
         self._aux_threads.clear()
+        self._video_thread = None
         self._audio_driver.clear_buffer()
 
         with self._state_lock:
@@ -251,12 +256,16 @@ class LanCallService:
 
         if enable_video is not None and bool(enable_video) != self._config.enable_video:
             self._config.enable_video = bool(enable_video)
-            if (
-                self._config.enable_video
-                and self._enable_hardware_io
+            if not self._config.enable_video:
+                if self._on_local_video is not None:
+                    self._on_local_video(b"")
+            elif (
+                self._enable_hardware_io
                 and self._metrics.server_running
                 and not self._stop_event.is_set()
             ):
+                if self._video_thread is not None and self._video_thread.is_alive():
+                    self._video_thread.join(timeout=0.5)
                 self._start_video_thread()
 
         with self._state_lock:
@@ -304,6 +313,8 @@ class LanCallService:
         self.send_audio_pcm_frame(tx_signal)
 
     def _on_local_webcam_jpeg(self, jpeg_bytes: bytes) -> None:
+        if not self._config.enable_video:
+            return
         if self._on_local_video is not None:
             self._on_local_video(jpeg_bytes)
         if self._transport.has_peer:
@@ -314,6 +325,7 @@ class LanCallService:
         with self._state_lock:
             self._metrics.connected = True
             self._metrics.peer_address = f"{peer_ip}:{peer_port}" if peer_port > 0 else peer_ip
+            self._metrics.peer_video_enabled = True
             self._metrics.rx_audio_frames = 0
             self._metrics.tx_audio_frames = 0
             self._metrics.rx_video_frames = 0
@@ -335,6 +347,7 @@ class LanCallService:
             self._metrics.peer_platform = ""
             self._metrics.peer_aec_mode = ""
             self._metrics.peer_erle_db = 0.0
+            self._metrics.peer_video_enabled = True
             self._metrics.far_rms_db = -60.0
             self._metrics.mic_rms_db = -60.0
             self._metrics.out_rms_db = -60.0
@@ -359,6 +372,8 @@ class LanCallService:
         if not self._transport.has_peer:
             return
         with self._state_lock:
+            if not self._metrics.peer_video_enabled:
+                return
             self._metrics.rx_video_frames += 1
         if self._on_remote_video is not None:
             self._on_remote_video(payload)
@@ -373,6 +388,8 @@ class LanCallService:
         if msg.get("type") == "bye":
             self._transport.close_peer(notify=True, reason="Mobile bấm kết thúc")
             return
+        peer_video_changed = False
+        peer_video_enabled = True
         with self._state_lock:
             if "platform" in msg:
                 self._metrics.peer_platform = str(msg["platform"])
@@ -385,6 +402,16 @@ class LanCallService:
                     self._metrics.peer_erle_db = float(msg["erle_db"])
                 except (TypeError, ValueError):
                     pass
+            if "video_enabled" in msg:
+                next_video = bool(msg["video_enabled"])
+                if next_video != self._metrics.peer_video_enabled:
+                    peer_video_changed = True
+                self._metrics.peer_video_enabled = next_video
+                peer_video_enabled = next_video
+        if peer_video_changed:
+            if not peer_video_enabled and self._on_remote_video is not None:
+                self._on_remote_video(b"")
+            self._emit_metrics()
 
     def _telemetry_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -408,6 +435,7 @@ class LanCallService:
                 "mic_rms_db": round(m.mic_rms_db, 1),
                 "out_rms_db": round(m.out_rms_db, 1),
                 "dtd_active": m.dtd_active,
+                "video_enabled": self._config.enable_video,
             }
         ).encode("utf-8")
         self._transport.send_frame(MSG_CONTROL_JSON, payload)

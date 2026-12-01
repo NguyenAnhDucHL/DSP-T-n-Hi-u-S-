@@ -22,7 +22,7 @@ class LanVideoStage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (s.remoteVideoFrame != null)
+            if (s.remoteVideoFrame != null && s.peerTelemetry.videoEnabled)
               Image.memory(
                 s.remoteVideoFrame!,
                 fit: BoxFit.cover,
@@ -37,7 +37,9 @@ class LanVideoStage extends StatelessWidget {
                     children: [
                       Icon(
                         s.isConnected
-                            ? Icons.videocam_outlined
+                            ? (s.peerTelemetry.videoEnabled
+                                  ? Icons.videocam_outlined
+                                  : Icons.videocam_off_outlined)
                             : Icons.wifi_tethering,
                         color: const Color(0xFF94A3B8),
                         size: 42,
@@ -45,7 +47,9 @@ class LanVideoStage extends StatelessWidget {
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         s.isConnected
-                            ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ Webcam Desktop)'
+                            ? (s.peerTelemetry.videoEnabled
+                                  ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ Webcam Desktop)'
+                                  : 'Camera Desktop đang TẮT\n(Âm thanh 2 chiều và AEC vẫn đang hoạt động)')
                             : 'Gọi Video & Thoại qua Wi-Fi LAN\nDesktop Python ↔ Mobile Android/iOS',
                         textAlign: TextAlign.center,
                         style: const TextStyle(

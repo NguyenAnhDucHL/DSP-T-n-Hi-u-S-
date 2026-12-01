@@ -61,6 +61,7 @@ class LanCallController extends ChangeNotifier {
     });
 
     _remoteVideoSub = _socket.onVideoReceived.listen((jpegBytes) {
+      if (!_state.peerTelemetry.videoEnabled) return;
       _rxVideoCount++;
       _state = _state.copyWith(
         remoteVideoFrame: jpegBytes,
@@ -79,6 +80,7 @@ class LanCallController extends ChangeNotifier {
           statusMessage: _state.isCloudRelayMode
               ? 'Desktop đã kết thúc cuộc gọi Cloud.'
               : 'Desktop đã kết thúc cuộc gọi LAN.',
+          peerTelemetry: const PeerTelemetry(),
           clearRemoteVideo: true,
           clearLocalVideo: true,
         );
@@ -94,6 +96,7 @@ class LanCallController extends ChangeNotifier {
           connectionStatus: LanCallConnectionStatus.idle,
           statusMessage: detail,
           errorMessage: detail,
+          peerTelemetry: const PeerTelemetry(),
           clearRemoteVideo: true,
           clearLocalVideo: true,
         );
@@ -118,8 +121,10 @@ class LanCallController extends ChangeNotifier {
         notifyListeners();
         return;
       }
+      final telemetry = PeerTelemetry.fromJson(jsonMap);
       _state = _state.copyWith(
-        peerTelemetry: PeerTelemetry.fromJson(jsonMap),
+        peerTelemetry: telemetry,
+        clearRemoteVideo: !telemetry.videoEnabled,
       );
       notifyListeners();
     });
@@ -129,6 +134,7 @@ class LanCallController extends ChangeNotifier {
       _state = _state.copyWith(
         connectionStatus: LanCallConnectionStatus.idle,
         statusMessage: reason,
+        peerTelemetry: const PeerTelemetry(),
         clearRemoteVideo: true,
         clearLocalVideo: true,
       );
@@ -360,6 +366,7 @@ class LanCallController extends ChangeNotifier {
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.idle,
       statusMessage: 'Đã kết thúc cuộc gọi LAN.',
+      peerTelemetry: const PeerTelemetry(),
       clearLocalVideo: true,
       clearRemoteVideo: true,
       clearError: true,
@@ -412,7 +419,10 @@ class LanCallController extends ChangeNotifier {
     );
     notifyListeners();
 
-    if (!_state.isConnected || !_enableNativeMedia) return;
+    if (!_state.isConnected) return;
+    _sendTelemetryNow();
+
+    if (!_enableNativeMedia) return;
     if (enabled) {
       final res = await _nativeAudio.startLanCamera();
       if (res is AppError<bool>) {

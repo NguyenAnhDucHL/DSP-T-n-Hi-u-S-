@@ -58,6 +58,7 @@ class LanCallView(QWidget):
         super().__init__()
         self._server_running = False
         self._peer_connected = False
+        self._peer_video_enabled = True
         self._call_started_at: float | None = None
         self._last_peer_label = "Mobile Flutter"
         self._aec_enabled = True
@@ -495,6 +496,7 @@ class LanCallView(QWidget):
         room_code = self.room_id_edit.text().strip().upper() or "DGT501"
         if running:
             self._peer_connected = False
+            self._peer_video_enabled = True
             self._call_started_at = None
             self.btn_server.setText(
                 "Đóng Phòng Cloud Relay" if is_cloud else "Ngắt Phòng Gọi LAN"
@@ -526,6 +528,7 @@ class LanCallView(QWidget):
                 )
         else:
             self._peer_connected = False
+            self._peer_video_enabled = True
             self._call_started_at = None
             self.btn_server.setText(
                 "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
@@ -569,7 +572,9 @@ class LanCallView(QWidget):
         self.bar_out.setFormat(f"{metrics.out_rms_db:.0f} dB")
 
         was_connected = self._peer_connected
+        was_peer_video_enabled = self._peer_video_enabled
         self._peer_connected = metrics.connected
+        self._peer_video_enabled = metrics.peer_video_enabled
 
         if metrics.connected:
             peer_aec = "BẬT" if metrics.peer_aec_enabled else "TẮT"
@@ -579,6 +584,14 @@ class LanCallView(QWidget):
             )
             if not was_connected:
                 self._call_started_at = time.monotonic()
+            if not metrics.peer_video_enabled:
+                self.remote_video_lbl.setPixmap(QPixmap())
+                self.remote_video_lbl.setText(
+                    "Camera đầu Mobile đang TẮT\n\n"
+                    f"{self._last_peer_label} đã tắt camera.\n"
+                    "Âm thanh 2 chiều và bộ lọc AEC vẫn đang hoạt động bình thường."
+                )
+            elif not was_connected or not was_peer_video_enabled:
                 if self.remote_video_lbl.pixmap() is None or self.remote_video_lbl.pixmap().isNull():
                     self.remote_video_lbl.setText(
                         f"Đã kết nối với {self._last_peer_label}\nĐang chờ khung hình Video..."
@@ -586,7 +599,11 @@ class LanCallView(QWidget):
             dur = self._format_call_duration(
                 time.monotonic() - (self._call_started_at or time.monotonic())
             )
-            self._set_call_banner(f"● ĐANG GỌI TRỰC TIẾP · {self._last_peer_label} · {dur}", "#059669")
+            cam_tag = "" if metrics.peer_video_enabled else " · Cam Mobile TẮT"
+            self._set_call_banner(
+                f"● ĐANG GỌI TRỰC TIẾP · {self._last_peer_label}{cam_tag} · {dur}",
+                "#059669",
+            )
             erle_note = (
                 f" · ERLE: {metrics.peer_erle_db:+.1f} dB"
                 if metrics.peer_erle_db != 0.0
@@ -597,6 +614,7 @@ class LanCallView(QWidget):
                 f"AEC đầu Mobile (Flutter): {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
             )
         else:
+            self._peer_video_enabled = True
             self.lbl_peer_info.setText("Chưa có thiết bị Mobile Flutter kết nối")
             if was_connected and metrics.server_running:
                 elapsed = (
@@ -615,7 +633,11 @@ class LanCallView(QWidget):
     def update_local_video(self, jpeg_bytes: bytes) -> None:
         if not jpeg_bytes:
             self.local_video_lbl.setPixmap(QPixmap())
-            self.local_video_lbl.setText("Camera đang tắt")
+            self.local_video_lbl.setText(
+                "Camera Desktop đang TẮT" if not self._video_enabled else "Camera đang tắt"
+            )
+            return
+        if not self._video_enabled:
             return
         pix = QPixmap()
         if pix.loadFromData(jpeg_bytes, "JPG"):
@@ -629,8 +651,14 @@ class LanCallView(QWidget):
     def update_remote_video(self, jpeg_bytes: bytes) -> None:
         if not jpeg_bytes:
             self.remote_video_lbl.setPixmap(QPixmap())
+            if self._peer_connected and not self._peer_video_enabled:
+                self.remote_video_lbl.setText(
+                    "Camera đầu Mobile đang TẮT\n\n"
+                    f"{self._last_peer_label} đã tắt camera.\n"
+                    "Âm thanh 2 chiều và bộ lọc AEC vẫn đang hoạt động bình thường."
+                )
             return
-        if not self._peer_connected:
+        if not self._peer_connected or not self._peer_video_enabled:
             return
         pix = QPixmap()
         if pix.loadFromData(jpeg_bytes, "JPG"):

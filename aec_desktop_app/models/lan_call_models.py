@@ -44,6 +44,7 @@ class LanCallMetrics:
     peer_aec_enabled: bool = False
     peer_aec_mode: str = "off"
     peer_erle_db: float = 0.0
+    peer_video_enabled: bool = True
     local_aec_enabled: bool = True
     local_erle_db: float = 0.0
     far_rms_db: float = -60.0

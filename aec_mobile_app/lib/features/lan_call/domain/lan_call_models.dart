@@ -61,6 +61,7 @@ class PeerTelemetry {
     this.micRmsDb = -60.0,
     this.outRmsDb = -60.0,
     this.dtdActive = false,
+    this.videoEnabled = true,
   });
 
   final String platform;
@@ -70,6 +71,7 @@ class PeerTelemetry {
   final double micRmsDb;
   final double outRmsDb;
   final bool dtdActive;
+  final bool videoEnabled;
 
   factory PeerTelemetry.fromJson(Map<String, dynamic> json) {
     return PeerTelemetry(
@@ -80,6 +82,9 @@ class PeerTelemetry {
       micRmsDb: (json['mic_rms_db'] as num?)?.toDouble() ?? -60.0,
       outRmsDb: (json['out_rms_db'] as num?)?.toDouble() ?? -60.0,
       dtdActive: json['dtd_active'] == true,
+      videoEnabled: json.containsKey('video_enabled')
+          ? json['video_enabled'] == true
+          : true,
     );
   }
 }
