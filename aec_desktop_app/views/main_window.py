@@ -155,11 +155,17 @@ class MainWindowView(QMainWindow):
         self.chk_delay.setChecked(True)
         self.chk_dtd = QCheckBox("Chống nói đè (Geigel DTD)")
         self.chk_dtd.setChecked(True)
-        self.chk_wiener = QCheckBox("Hậu xử lý vang dư (STFT + Wiener)")
+        self.chk_wiener = QCheckBox("Bật hậu xử lý vang dư (Tầng 2)")
         self.chk_wiener.setChecked(True)
 
         for chk in (self.chk_aec, self.chk_hp, self.chk_delay, self.chk_dtd, self.chk_wiener):
             dsp_form.addRow(chk)
+
+        self.postfilter_combo = QComboBox()
+        self.postfilter_combo.addItem("Neural RES (TFLite)", "neural_tflite")
+        self.postfilter_combo.addItem("Wiener STFT (Cổ điển)", "wiener")
+        self.postfilter_combo.addItem("Tắt hậu lọc", "off")
+        dsp_form.addRow("Hậu lọc Tầng 2:", self.postfilter_combo)
 
         side_layout.addWidget(dsp_group)
 
@@ -252,6 +258,7 @@ class MainWindowView(QMainWindow):
             enable_delay_align=self.chk_delay.isChecked(),
             enable_dtd=self.chk_dtd.isChecked(),
             enable_postfilter=self.chk_wiener.isChecked(),
+            postfilter_mode=str(self.postfilter_combo.currentData() or "neural_tflite"),
         )
 
     def get_selected_devices(self) -> tuple[int | None, int | None]:

@@ -317,12 +317,13 @@ class AecStudioController extends ChangeNotifier {
           : '[DEMO ${durSec.toStringAsFixed(1)}s]';
       _state = _state.copyWith(
         status: ScreenStatus.ready,
+        neuralRuntimeInfo: _repository.neuralRuntimeInfo,
         result: result,
         totalDurationSec: durSec,
         playbackPositionSec: 0.0,
         clearPlayingTrack: true,
         statusMessage:
-            '$srcTag ${_state.config.engine.code} · ERLE: $sign${result.erleDb.toStringAsFixed(2)} dB · Trễ: $delayMs ms',
+            '$srcTag ${_state.config.engine.code} + ${_state.config.postFilterMode.shortLabel} · ERLE: $sign${result.erleDb.toStringAsFixed(2)} dB · Trễ: $delayMs ms',
         clearError: true,
       );
     } catch (exc) {

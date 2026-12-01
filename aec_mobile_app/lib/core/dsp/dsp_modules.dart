@@ -20,7 +20,11 @@ class Radix2Fft {
     return p;
   }
 
-  static void transform(Float64List re, Float64List im, {bool inverse = false}) {
+  static void transform(
+    Float64List re,
+    Float64List im, {
+    bool inverse = false,
+  }) {
     final n = re.length;
     if (n <= 1) return;
 
@@ -277,7 +281,11 @@ class WienerPostFilter {
   }
 }
 
-double computeErleDb(Float64List dMic, Float64List eOut, {List<bool>? activeMask}) {
+double computeErleDb(
+  Float64List dMic,
+  Float64List eOut, {
+  List<bool>? activeMask,
+}) {
   const eps = 1e-12;
   var sumIn = 0.0;
   var sumOut = 0.0;

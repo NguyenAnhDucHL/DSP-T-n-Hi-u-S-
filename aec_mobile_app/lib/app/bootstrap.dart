@@ -39,6 +39,10 @@ class AppBootstrap {
       nativeAudioService: nativeAudioService,
     );
 
+    if (loadNativeCapabilities) {
+      await repository.initializeNeuralPostFilter();
+    }
+
     final studioController = AecStudioController(
       repository: repository,
       appConfig: config,

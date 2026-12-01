@@ -16,14 +16,16 @@ DSP-T-n-Hi-u-S-/
 │   ├── models/                               # [Tầng 4: Model] AECConfig, AECResult, AudioSessionState
 │   ├── tests/                                # Bộ kiểm thử tự động theo từng tầng (pytest)
 │   └── README.md                             # Hướng dẫn chi tiết chạy app và kiến trúc 4 tầng
-├── aec_mobile_app/                           # Ứng dụng Mobile Flutter (Android & iOS — chuẩn Clean Feature-First)
-│   ├── lib/app/                              # App, AppShell (2 tab), Bootstrap, Router & Design Tokens Theme
-│   ├── lib/core/                             # AppConfig, AppFailure/AppResult & Lõi DSP thuần Dart (FFT, NLMS, PBFDAF, Wiener)
-│   ├── lib/data/                             # Data Services (DSP, Demo, MethodChannel) & Repository Pattern
-│   ├── lib/features/                         # Feature-First: aec_studio/ & live_hardware/ (domain/application/presentation)
+├── aec_mobile_app/                           # Ứng dụng Mobile Flutter (Android & iOS — kiến trúc Neural-Hybrid AEC)
+│   ├── assets/models/neural_res_aec.tflite   # Mô hình Neural Residual Echo Suppressor (~305 KB, chạy NPU Apple Neural Engine)
+│   ├── lib/app/                              # App, AppShell (3 tab), Bootstrap, Router & Design Tokens Theme
+│   ├── lib/core/                             # AppConfig, AppFailure/AppResult & Lõi Neural-Hybrid DSP (FFT, NLMS, PBFDAF, Neural RES TFLite, Wiener)
+│   ├── lib/data/                             # Data Services (DSP, Demo, MethodChannel, LAN Socket) & Repository Pattern
+│   ├── lib/features/                         # Feature-First: aec_studio/, live_hardware/ & lan_call/ (domain/application/presentation)
 │   ├── lib/shared/                           # ScreenStatus & Shared Widgets (MetricCard, StatusBadge, AppErrorBanner)
 │   ├── android/ & ios/                       # Native Hardware AEC: Android AcousticEchoCanceler & iOS VoiceProcessingIO
-│   └── test/aec_mobile_test.dart             # Unit Test DSP & Widget Test Flutter (100% pass)
+│   └── test/                                 # Unit Test Neural-Hybrid DSP (NPU verified), LAN Call & Widget Test Flutter (100% pass)
+├── scripts/train_neural_res_tflite.py        # Script huấn luyện, xuất `.tflite` và benchmark Neural-Hybrid AEC vs Wiener STFT
 ├── DGT501/                                   # Bài giảng, slide gốc và tài liệu học tập DGT501
 ├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chi tiết bài toán UAV (STFT/Spectrogram)
 ├── tailieu/                                  # Toàn bộ tài liệu (.md, .docx), slide (.pptx), hình ảnh (.png), kế hoạch (.csv) & công thức (.html)

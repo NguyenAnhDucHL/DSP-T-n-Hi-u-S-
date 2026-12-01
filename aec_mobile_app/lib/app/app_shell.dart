@@ -21,7 +21,7 @@ class _AppShellState extends State<AppShell> {
   String get _subtitle {
     switch (_selectedIndex) {
       case 0:
-        return 'DSP Studio (PBFDAF / NLMS + DTD + Wiener)';
+        return 'Neural-Hybrid AEC (PBFDAF + TFLite NPU)';
       case 1:
         return 'Hardware AEC (Android / iOS Native)';
       default:

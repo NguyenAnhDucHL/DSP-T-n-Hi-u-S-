@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/services/aec_dsp_service.dart';
@@ -13,13 +14,21 @@ class AecRepositoryImpl implements AecRepository {
     required AecDspService dspService,
     required DemoSignalService demoService,
     required NativeAudioChannelService nativeAudioService,
-  })  : _dspService = dspService,
-        _demoService = demoService,
-        _nativeAudioService = nativeAudioService;
+  }) : _dspService = dspService,
+       _demoService = demoService,
+       _nativeAudioService = nativeAudioService;
 
   final AecDspService _dspService;
   final DemoSignalService _demoService;
   final NativeAudioChannelService _nativeAudioService;
+
+  @override
+  NeuralResRuntimeInfo get neuralRuntimeInfo => _dspService.neuralRuntimeInfo;
+
+  @override
+  Future<NeuralResRuntimeInfo> initializeNeuralPostFilter() {
+    return _dspService.initializeNeuralModel();
+  }
 
   @override
   DemoAudioSignals generateDemoSignals({

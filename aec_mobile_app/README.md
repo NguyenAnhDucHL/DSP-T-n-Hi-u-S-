@@ -23,9 +23,11 @@ aec_mobile_app/
 │   ├── core/                                     # [TẦNG CORE] Hạ tầng lõi dùng chung toàn ứng dụng
 │   │   ├── config/app_config.dart                # Cấu hình tập trung (không hardcode)
 │   │   ├── errors/app_error.dart                 # AppFailure & sealed AppResult (Success/Error)
-│   │   └── dsp/                                  # Lõi DSP thuần Dart đồng bộ toán học với Desktop Python
+│   │   └── dsp/                                  # Lõi Neural-Hybrid AEC đồng bộ toán học với Desktop Python
 │   │       ├── dsp_modules.dart                  # Radix-2 FFT, Butterworth High-Pass (<85Hz), Delay FFT, Geigel DTD, Wiener STFT, ERLE
-│   │       └── adaptive_filters.dart             # BaseAdaptiveFilter (OOP), NlmsFilter, PbfdafFilter (Overlap-Save)
+│   │       ├── adaptive_filters.dart             # BaseAdaptiveFilter (OOP), NlmsFilter, PbfdafFilter (Overlap-Save)
+│   │       └── neural_res_postfilter.dart        # Neural Residual Echo Suppressor (TFLite / LiteRT chạy CoreML Apple NPU / GPU / XNNPACK)
+├── assets/models/neural_res_aec.tflite           # Mô hình 4D NHWC ConvNet hậu lọc vang dư (~305 KB, 12/12 nodes trên Apple Neural Engine)
 │   ├── data/                                     # [TẦNG DATA] Data Services & Repository Pattern
 │   │   ├── services/
 │   │   │   ├── aec_dsp_service.dart              # Service chạy pipeline DSP

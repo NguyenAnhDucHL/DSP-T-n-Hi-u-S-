@@ -1,3 +1,4 @@
+import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/shared/models/screen_status.dart';
 
@@ -22,6 +23,7 @@ class AecStudioState {
     this.totalDurationSec = 0.0,
     this.playbackPositionSec = 0.0,
     this.playingTrack,
+    this.neuralRuntimeInfo = NeuralResRuntimeInfo.unloaded,
     this.result,
     this.statusMessage = '',
     this.errorMessage,
@@ -46,6 +48,7 @@ class AecStudioState {
   /// Kênh đang phát lại: `'mic'`, `'out'`, hoặc `null` khi không phát.
   final String? playingTrack;
 
+  final NeuralResRuntimeInfo neuralRuntimeInfo;
   final AecResult? result;
   final String statusMessage;
   final String? errorMessage;
@@ -66,6 +69,7 @@ class AecStudioState {
     double? playbackPositionSec,
     String? playingTrack,
     bool clearPlayingTrack = false,
+    NeuralResRuntimeInfo? neuralRuntimeInfo,
     AecResult? result,
     String? statusMessage,
     String? errorMessage,
@@ -81,6 +85,7 @@ class AecStudioState {
       totalDurationSec: totalDurationSec ?? this.totalDurationSec,
       playbackPositionSec: playbackPositionSec ?? this.playbackPositionSec,
       playingTrack: clearPlayingTrack ? null : (playingTrack ?? this.playingTrack),
+      neuralRuntimeInfo: neuralRuntimeInfo ?? this.neuralRuntimeInfo,
       result: result ?? this.result,
       statusMessage: statusMessage ?? this.statusMessage,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),

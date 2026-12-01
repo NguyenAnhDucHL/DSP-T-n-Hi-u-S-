@@ -37,7 +37,7 @@ void main() {
           enableHighPass: true,
           enableDelayAlign: true,
           enableDtd: true,
-          enablePostFilter: true,
+          postFilterMode: PostFilterMode.wienerStft,
         );
         final res = repo.runDspPipeline(signals: signals, config: cfg);
 
@@ -94,7 +94,7 @@ void main() {
             enableHighPass: true,
             enableDelayAlign: true,
             enableDtd: true,
-            enablePostFilter: true,
+            postFilterMode: PostFilterMode.wienerStft,
           ),
         );
         expect(
@@ -103,6 +103,96 @@ void main() {
           reason: 'PBFDAF mất ổn định ở μ = $mu: ERLE = ${res.erleDb.toStringAsFixed(2)} dB',
         );
       }
+    });
+
+    test('Neural-Hybrid AEC (PBFDAF + Neural RES TFLite) nạp model thật, đạt ERLE cao & giữ giọng nói đè', () {
+      const sr = 16000;
+      final dspService = AecDspService();
+      final info = dspService.loadNeuralModelFromFile('assets/models/neural_res_aec.tflite');
+
+      expect(
+        info.isLoaded,
+        isTrue,
+        reason: 'Không nạp được mô hình TFLite: ${info.backendLabel} (${info.errorDetail})',
+      );
+      expect(info.modelSizeBytes, greaterThan(50 * 1024));
+
+      final config = AppConfig.defaults();
+      final repo = AecRepositoryImpl(
+        dspService: dspService,
+        demoService: DemoSignalService(),
+        nativeAudioService: NativeAudioChannelService(appConfig: config),
+      );
+      final signals = repo.generateDemoSignals(
+        sampleRate: sr,
+        durationS: 3.5,
+        delayMs: 25.0,
+      );
+
+      final resWiener = repo.runDspPipeline(
+        signals: signals,
+        config: const AecConfig(
+          sampleRate: sr,
+          engine: AecEngineType.pbfdaf,
+          filterLength: 1024,
+          stepSize: 0.30,
+          postFilterMode: PostFilterMode.wienerStft,
+        ),
+      );
+      final resNeural = repo.runDspPipeline(
+        signals: signals,
+        config: const AecConfig(
+          sampleRate: sr,
+          engine: AecEngineType.pbfdaf,
+          filterLength: 1024,
+          stepSize: 0.30,
+          postFilterMode: PostFilterMode.neuralTflite,
+        ),
+      );
+
+      expect(resNeural.postFilterBackend, startsWith('Neural TFLite'));
+      expect(
+        resNeural.erleDb,
+        greaterThan(13.0),
+        reason: 'Neural-Hybrid AEC ERLE quá thấp: ${resNeural.erleDb.toStringAsFixed(2)} dB',
+      );
+      expect(
+        resNeural.erleDb,
+        greaterThan(resWiener.erleDb),
+        reason:
+            'Neural RES (${resNeural.erleDb.toStringAsFixed(2)} dB) phải vượt trội hơn Wiener STFT (${resWiener.erleDb.toStringAsFixed(2)} dB)',
+      );
+
+      // Đo ERLE thuần trên đoạn chỉ có tiếng vang (0.4s..1.75s, trước khi nói đè)
+      final stStart = (0.4 * sr).round();
+      final stEnd = (1.75 * sr).round();
+      var stInPow = 0.0;
+      var stOutPow = 0.0;
+      for (var i = stStart; i < stEnd; i++) {
+        stInPow += resNeural.dMic[i] * resNeural.dMic[i];
+        stOutPow += resNeural.eOut[i] * resNeural.eOut[i];
+      }
+      final pureSingleTalkErle = 10.0 * (stInPow > 0 && stOutPow > 0 ? (stInPow / stOutPow) : 1.0);
+      expect(
+        stInPow / (stOutPow + 1e-12),
+        greaterThan(100.0), // > 20 dB suy giảm vang thuần
+        reason: 'Suy giảm vang thuần của Neural RES phải > 20 dB (ratio=${pureSingleTalkErle.toStringAsFixed(1)})',
+      );
+
+      final dtStart = (1.9 * sr).round();
+      final dtEnd = (2.7 * sr).round();
+      var nearPow = 0.0;
+      var outPow = 0.0;
+      for (var i = dtStart; i < dtEnd; i++) {
+        nearPow += signals.sNear[i] * signals.sNear[i];
+        outPow += resNeural.eOut[i] * resNeural.eOut[i];
+      }
+      expect(
+        outPow,
+        greaterThan(0.25 * nearPow),
+        reason: 'Neural RES làm mất giọng người nói gần trong đoạn Double-Talk!',
+      );
+      dspService.dispose();
     });
   });
 

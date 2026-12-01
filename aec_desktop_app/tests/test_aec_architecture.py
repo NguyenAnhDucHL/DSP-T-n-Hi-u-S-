@@ -92,8 +92,25 @@ def test_aec_service_both_engines() -> None:
 
         print(
             f"[PASS] AECService [{engine}]: delay={res.delay_samples} samp, "
-            f"ERLE={res.erle_db:.2f} dB, DTD={res.dtd_ratio_pct:.1f}%, time={res.elapsed_ms:.1f} ms"
+            f"ERLE={res.erle_db:.2f} dB, DTD={res.dtd_ratio_pct:.1f}%, "
+            f"backend={res.postfilter_backend}, time={res.elapsed_ms:.1f} ms"
         )
+
+    # Kiểm thử cụ thể Neural-Hybrid AEC (PBFDAF + Neural RES TFLite)
+    cfg_neural = AECConfig(
+        sample_rate=sr,
+        engine="PBFDAF",
+        filter_length=1024,
+        step_size=0.30,
+        enable_postfilter=True,
+        postfilter_mode="neural_tflite",
+    )
+    res_neural = aec_service.process(x_far, d_mic, cfg_neural)
+    assert "Neural TFLite" in res_neural.postfilter_backend
+    assert res_neural.erle_db > 15.0, f"Neural-Hybrid ERLE quá thấp: {res_neural.erle_db:.2f} dB"
+    dt_slice = slice(int(1.9 * sr), int(2.8 * sr))
+    assert float(np.mean(res_neural.e_out[dt_slice] ** 2)) > 0.25 * float(np.mean(s_near[dt_slice] ** 2))
+    print(f"[PASS] Neural-Hybrid AEC (Desktop TFLite): ERLE={res_neural.erle_db:+.2f} dB ({res_neural.postfilter_backend})")
 
 
 def test_audio_io_service_wav_roundtrip() -> None:

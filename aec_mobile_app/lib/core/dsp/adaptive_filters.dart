@@ -39,8 +39,8 @@ class NlmsFilter extends BaseAdaptiveFilter {
     super.filterLength = 1024,
     super.stepSize = 0.25,
     this.eps = 1e-6,
-  })  : _w = Float64List(filterLength),
-        _xBuf = Float64List(filterLength);
+  }) : _w = Float64List(filterLength),
+       _xBuf = Float64List(filterLength);
 
   final double eps;
   final Float64List _w;
@@ -110,8 +110,8 @@ class PbfdafFilter extends BaseAdaptiveFilter {
     super.stepSize = 0.30,
     this.blockSize = 256,
     this.eps = 1e-5,
-  })  : fftSize = 2 * blockSize,
-        nParts = math.max(1, (filterLength / blockSize).ceil()) {
+  }) : fftSize = 2 * blockSize,
+       nParts = math.max(1, (filterLength / blockSize).ceil()) {
     _wRe = List.generate(nParts, (_) => Float64List(fftSize));
     _wIm = List.generate(nParts, (_) => Float64List(fftSize));
     _xFdlRe = List.generate(nParts, (_) => Float64List(fftSize));

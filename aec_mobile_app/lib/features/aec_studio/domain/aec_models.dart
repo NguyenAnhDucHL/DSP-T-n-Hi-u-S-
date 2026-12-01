@@ -12,6 +12,16 @@ enum AecEngineType {
   final String label;
 }
 
+enum PostFilterMode {
+  neuralTflite('Neural TFLite', 'Neural RES (TFLite NPU)'),
+  wienerStft('Wiener STFT', 'Wiener STFT (Cổ điển)'),
+  off('Tắt', 'Tắt hậu lọc');
+
+  const PostFilterMode(this.shortLabel, this.label);
+  final String shortLabel;
+  final String label;
+}
+
 enum AudioRouteType {
   speakerphone('speakerphone', 'Loa ngoài (Vang mạnh)'),
   earpiece('earpiece', 'Loa trong'),
@@ -32,7 +42,7 @@ class AecConfig {
     this.enableHighPass = true,
     this.enableDelayAlign = true,
     this.enableDtd = true,
-    this.enablePostFilter = true,
+    this.postFilterMode = PostFilterMode.neuralTflite,
     this.dtdThreshold = 0.85,
     this.maxDelayMs = 150.0,
   });
@@ -45,9 +55,11 @@ class AecConfig {
   final bool enableHighPass;
   final bool enableDelayAlign;
   final bool enableDtd;
-  final bool enablePostFilter;
+  final PostFilterMode postFilterMode;
   final double dtdThreshold;
   final double maxDelayMs;
+
+  bool get enablePostFilter => postFilterMode != PostFilterMode.off;
 
   AecConfig copyWith({
     int? sampleRate,
@@ -58,10 +70,19 @@ class AecConfig {
     bool? enableHighPass,
     bool? enableDelayAlign,
     bool? enableDtd,
+    PostFilterMode? postFilterMode,
     bool? enablePostFilter,
     double? dtdThreshold,
     double? maxDelayMs,
   }) {
+    final nextPostFilter = postFilterMode ??
+        (enablePostFilter == null
+            ? this.postFilterMode
+            : (enablePostFilter
+                ? (this.postFilterMode == PostFilterMode.off
+                    ? PostFilterMode.neuralTflite
+                    : this.postFilterMode)
+                : PostFilterMode.off));
     return AecConfig(
       sampleRate: sampleRate ?? this.sampleRate,
       engine: engine ?? this.engine,
@@ -71,7 +92,7 @@ class AecConfig {
       enableHighPass: enableHighPass ?? this.enableHighPass,
       enableDelayAlign: enableDelayAlign ?? this.enableDelayAlign,
       enableDtd: enableDtd ?? this.enableDtd,
-      enablePostFilter: enablePostFilter ?? this.enablePostFilter,
+      postFilterMode: nextPostFilter,
       dtdThreshold: dtdThreshold ?? this.dtdThreshold,
       maxDelayMs: maxDelayMs ?? this.maxDelayMs,
     );
@@ -89,6 +110,8 @@ class AecResult {
     required this.erleDb,
     required this.dtdRatioPct,
     required this.elapsedMs,
+    this.postFilterBackend = 'Tắt hậu lọc',
+    this.postFilterMs = 0.0,
   });
 
   final Float64List xFar;
@@ -100,6 +123,8 @@ class AecResult {
   final double erleDb;
   final double dtdRatioPct;
   final double elapsedMs;
+  final String postFilterBackend;
+  final double postFilterMs;
 }
 
 class DemoAudioSignals {

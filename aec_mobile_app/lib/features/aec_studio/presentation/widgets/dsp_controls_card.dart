@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 
 import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
+import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/features/aec_studio/application/aec_studio_state.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
-/// 1. Thanh Cấu hình Thuật toán DSP gọn gàng có nút Ẩn / Hiện (đặt trên cùng màn hình).
+/// 1. Thanh Cấu hình Thuật toán Neural-Hybrid AEC gọn gàng có nút Ẩn / Hiện (đặt trên cùng màn hình).
 class DspConfigAccordion extends StatefulWidget {
   const DspConfigAccordion({
     super.key,
     required this.config,
+    required this.neuralRuntimeInfo,
     required this.isBusy,
     required this.isRecordingLive,
     required this.onConfigChanged,
@@ -17,6 +19,7 @@ class DspConfigAccordion extends StatefulWidget {
   });
 
   final AecConfig config;
+  final NeuralResRuntimeInfo neuralRuntimeInfo;
   final bool isBusy;
   final bool isRecordingLive;
   final void Function(AecConfig nextConfig, {bool autoRun}) onConfigChanged;
@@ -68,8 +71,11 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Cấu hình Thuật toán DSP',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                          'Cấu hình Neural-Hybrid AEC',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
                         ),
                         const SizedBox(height: 3),
                         Wrap(
@@ -77,18 +83,30 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                           runSpacing: 4,
                           children: [
                             _miniTag(cfg.engine.code, AppColors.brandAccent),
-                            _miniTag('μ = ${cfg.stepSize.toStringAsFixed(2)}', AppColors.brandBlue),
                             _miniTag(
-                              cfg.enableAec ? 'AEC: BẬT' : 'AEC: TẮT',
-                              cfg.enableAec ? AppColors.brandTeal : AppColors.stateDanger,
+                              'μ = ${cfg.stepSize.toStringAsFixed(2)}',
+                              AppColors.brandBlue,
                             ),
+                            _miniTag(
+                              cfg.postFilterMode.shortLabel,
+                              cfg.postFilterMode == PostFilterMode.neuralTflite
+                                  ? AppColors.brandTeal
+                                  : (cfg.postFilterMode == PostFilterMode.wienerStft
+                                      ? AppColors.brandPrimary
+                                      : AppColors.textMuted),
+                            ),
+                            if (!cfg.enableAec)
+                              _miniTag('AEC: TẮT', AppColors.stateDanger),
                           ],
                         ),
                       ],
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.surfaceSoft,
                       borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -107,7 +125,9 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                         ),
                         const SizedBox(width: 2),
                         Icon(
-                          _expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                          _expanded
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down,
                           size: 16,
                           color: AppColors.textSecondary,
                         ),
@@ -122,7 +142,9 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
           // Phần cấu hình chi tiết trượt mở mượt mà
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 200),
-            crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            crossFadeState: _expanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
             firstChild: const SizedBox.shrink(),
             secondChild: Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
@@ -150,12 +172,21 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                           style: ButtonStyle(
                             visualDensity: VisualDensity.compact,
                             textStyle: WidgetStateProperty.all(
-                              const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                              const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           segments: const [
-                            ButtonSegment(value: AecEngineType.pbfdaf, label: Text('PBFDAF (FFT)')),
-                            ButtonSegment(value: AecEngineType.nlms, label: Text('NLMS')),
+                            ButtonSegment(
+                              value: AecEngineType.pbfdaf,
+                              label: Text('PBFDAF (FFT)'),
+                            ),
+                            ButtonSegment(
+                              value: AecEngineType.nlms,
+                              label: Text('NLMS'),
+                            ),
                           ],
                           selected: {
                             cfg.engine == AecEngineType.nlms
@@ -165,9 +196,9 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                           onSelectionChanged: disabled
                               ? null
                               : (set) => widget.onConfigChanged(
-                                    cfg.copyWith(engine: set.first),
-                                    autoRun: true,
-                                  ),
+                                  cfg.copyWith(engine: set.first),
+                                  autoRun: true,
+                                ),
                         ),
                       ),
                     ],
@@ -189,7 +220,9 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                         child: SliderTheme(
                           data: SliderTheme.of(context).copyWith(
                             trackHeight: 4,
-                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 7,
+                            ),
                           ),
                           child: Slider(
                             value: cfg.stepSize.clamp(0.05, 0.80),
@@ -199,13 +232,15 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                             label: cfg.stepSize.toStringAsFixed(2),
                             onChanged: disabled
                                 ? null
-                                : (v) => widget.onConfigChanged(cfg.copyWith(stepSize: v)),
+                                : (v) => widget.onConfigChanged(
+                                    cfg.copyWith(stepSize: v),
+                                  ),
                             onChangeEnd: disabled
                                 ? null
                                 : (v) => widget.onConfigChanged(
-                                      cfg.copyWith(stepSize: v),
-                                      autoRun: true,
-                                    ),
+                                    cfg.copyWith(stepSize: v),
+                                    autoRun: true,
+                                  ),
                           ),
                         ),
                       ),
@@ -214,7 +249,10 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                         child: Text(
                           cfg.stepSize.toStringAsFixed(2),
                           textAlign: TextAlign.right,
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
                     ],
@@ -265,18 +303,62 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                           autoRun: true,
                         ),
                       ),
-                      _moduleChip(
-                        label: 'Wiener STFT',
-                        selected: cfg.enablePostFilter,
-                        color: AppColors.brandPrimary,
-                        disabled: disabled,
-                        onSelected: (v) => widget.onConfigChanged(
-                          cfg.copyWith(enablePostFilter: v),
-                          autoRun: true,
-                        ),
-                      ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+
+                  // Tầng 2: Hậu lọc phi tuyến — Neural RES (TFLite NPU) / Wiener STFT / Tắt
+                  const Text(
+                    'Tầng 2 · Hậu lọc vang dư:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<PostFilterMode>(
+                      showSelectedIcon: false,
+                      style: ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        textStyle: WidgetStateProperty.all(
+                          const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      segments: const [
+                        ButtonSegment(
+                          value: PostFilterMode.neuralTflite,
+                          label: Text('Neural TFLite'),
+                        ),
+                        ButtonSegment(
+                          value: PostFilterMode.wienerStft,
+                          label: Text('Wiener STFT'),
+                        ),
+                        ButtonSegment(
+                          value: PostFilterMode.off,
+                          label: Text('Tắt'),
+                        ),
+                      ],
+                      selected: {cfg.postFilterMode},
+                      onSelectionChanged: disabled
+                          ? null
+                          : (set) => widget.onConfigChanged(
+                                cfg.copyWith(postFilterMode: set.first),
+                                autoRun: true,
+                              ),
+                    ),
+                  ),
+
+                  // Nhãn phần cứng thực tế (NPU / GPU / CPU XNNPACK) của mô hình TFLite
+                  if (cfg.postFilterMode == PostFilterMode.neuralTflite) ...[
+                    const SizedBox(height: 8),
+                    _buildNeuralRuntimeBadge(widget.neuralRuntimeInfo),
+                  ],
                   const SizedBox(height: 10),
 
                   SizedBox(
@@ -285,12 +367,58 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                       onPressed: disabled ? null : widget.onRunPressed,
                       icon: const Icon(Icons.refresh_rounded, size: 17),
                       label: const Text(
-                        'Áp dụng & Chạy lại DSP',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                        'Áp dụng & Chạy lại Neural-Hybrid AEC',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                        ),
                       ),
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNeuralRuntimeBadge(NeuralResRuntimeInfo info) {
+    final color = info.isNpuActive
+        ? AppColors.brandTeal
+        : (info.isHardwareAccelerated
+            ? AppColors.brandBlue
+            : AppColors.brandAccent);
+    final kbStr = info.modelSizeBytes > 0
+        ? ' · ${(info.modelSizeBytes / 1024.0).toStringAsFixed(0)} KB'
+        : '';
+    final devStr = info.verificationDeviationPct != null
+        ? ' · Δ ${info.verificationDeviationPct!.toStringAsFixed(2)}%'
+        : '';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            info.isNpuActive ? Icons.memory_rounded : Icons.auto_awesome_rounded,
+            size: 15,
+            color: color,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              'TFLite Runtime: ${info.backendLabel}$kbStr$devStr',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: color,
               ),
             ),
           ),
@@ -308,7 +436,11 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color),
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
       ),
     );
   }
@@ -417,7 +549,9 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: isRecordingLive
                         ? AppColors.stateDanger
-                        : (isRealMic ? AppColors.brandTeal : AppColors.brandAccent),
+                        : (isRealMic
+                              ? AppColors.brandTeal
+                              : AppColors.brandAccent),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -426,7 +560,10 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                     isRecordingLive
                         ? 'Đang thu Micro thật...'
                         : '${inputSource.label} · ${totalDurationSec.toStringAsFixed(1)}s',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
                   ),
                 ),
                 if (isRealMic && !isRecordingLive)
@@ -436,7 +573,10 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                     onPressed: isBusy ? null : onUseDemoPressed,
-                    child: const Text('Dùng Demo', style: TextStyle(fontSize: 12)),
+                    child: const Text(
+                      'Dùng Demo',
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ),
               ],
             ),
@@ -447,19 +587,27 @@ class StudioRecorderPlayerCard extends StatelessWidget {
               width: double.infinity,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: isRecordingLive ? AppColors.stateDanger : AppColors.brandTeal,
+                  backgroundColor: isRecordingLive
+                      ? AppColors.stateDanger
+                      : AppColors.brandTeal,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
                 ),
                 onPressed: isBusy ? null : onToggleLiveMicPressed,
-                icon: Icon(isRecordingLive ? Icons.stop_rounded : Icons.mic_rounded, size: 20),
+                icon: Icon(
+                  isRecordingLive ? Icons.stop_rounded : Icons.mic_rounded,
+                  size: 20,
+                ),
                 label: Text(
                   isRecordingLive
                       ? 'Dừng Thu & Xử Lý AEC (${_formatSeconds(recordingSeconds)})'
                       : 'Phát Loa & Thu Micro Thật',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
                 ),
               ),
             ),
@@ -469,7 +617,11 @@ class StudioRecorderPlayerCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const Icon(Icons.graphic_eq, size: 15, color: AppColors.stateDanger),
+                  const Icon(
+                    Icons.graphic_eq,
+                    size: 15,
+                    color: AppColors.stateDanger,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: ClipRRect(
@@ -478,14 +630,19 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                         value: micProgress,
                         minHeight: 7,
                         backgroundColor: AppColors.canvas,
-                        valueColor: const AlwaysStoppedAnimation<Color>(AppColors.stateDanger),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.stateDanger,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     '${liveMicDb.toStringAsFixed(0)} dB',
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ],
               ),
@@ -511,7 +668,9 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                             active: isMicPlaying,
                             activeColor: AppColors.stateDanger,
                             disabled: isBusy,
-                            onPressed: isMicPlaying ? onStopPlayback : () => onPlaySignal('mic'),
+                            onPressed: isMicPlaying
+                                ? onStopPlayback
+                                : () => onPlaySignal('mic'),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -521,14 +680,18 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                             active: isOutPlaying,
                             activeColor: AppColors.brandTeal,
                             disabled: isBusy,
-                            onPressed: isOutPlaying ? onStopPlayback : () => onPlaySignal('out'),
+                            onPressed: isOutPlaying
+                                ? onStopPlayback
+                                : () => onPlaySignal('out'),
                           ),
                         ),
                         const SizedBox(width: 4),
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           tooltip: 'Dừng phát',
-                          onPressed: playingTrack != null ? onStopPlayback : null,
+                          onPressed: playingTrack != null
+                              ? onStopPlayback
+                              : null,
                           icon: Icon(
                             Icons.stop_circle_rounded,
                             size: 22,
@@ -554,8 +717,12 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                           child: SliderTheme(
                             data: SliderTheme.of(context).copyWith(
                               trackHeight: 3.5,
-                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6,
+                              ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 12,
+                              ),
                             ),
                             child: Slider(
                               value: posVal,
@@ -563,7 +730,9 @@ class StudioRecorderPlayerCard extends StatelessWidget {
                               max: maxDur,
                               activeColor: isMicPlaying
                                   ? AppColors.stateDanger
-                                  : (isOutPlaying ? AppColors.brandTeal : AppColors.brandAccent),
+                                  : (isOutPlaying
+                                        ? AppColors.brandTeal
+                                        : AppColors.brandAccent),
                               onChanged: isBusy ? null : onSeekPlayback,
                             ),
                           ),
@@ -605,7 +774,10 @@ class StudioRecorderPlayerCard extends StatelessWidget {
         ),
         onPressed: onPressed,
         icon: const Icon(Icons.volume_up_rounded, size: 15),
-        label: Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+        label: Text(
+          label,
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+        ),
       );
     }
     return OutlinedButton.icon(
@@ -618,7 +790,10 @@ class StudioRecorderPlayerCard extends StatelessWidget {
       ),
       onPressed: disabled ? null : onPressed,
       icon: const Icon(Icons.play_arrow_rounded, size: 16),
-      label: Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+      label: Text(
+        label,
+        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+      ),
     );
   }
 }

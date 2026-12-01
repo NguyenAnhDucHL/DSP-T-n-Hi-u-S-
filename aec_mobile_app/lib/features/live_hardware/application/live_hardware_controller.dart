@@ -11,7 +11,7 @@ import 'package:aec_mobile_app/shared/models/screen_status.dart';
 /// Application Controller cho Feature 2: Quản lý Live Hardware AEC, Audio Routing & Sóng âm thật.
 class LiveHardwareController extends ChangeNotifier {
   LiveHardwareController({required AecRepository repository})
-      : _repository = repository;
+    : _repository = repository;
 
   final AecRepository _repository;
   LiveHardwareState _state = const LiveHardwareState.initial();

@@ -18,6 +18,7 @@ from services.adaptive_filters import BaseAdaptiveFilter, NLMSFilter, PBFDAFFilt
 from services.dsp_modules import (
     ButterworthHighPass,
     DelayEstimator,
+    NeuralResidualEchoSuppressor,
     WienerResidualSuppressor,
     align_reference,
     compute_erle_db,
@@ -25,7 +26,15 @@ from services.dsp_modules import (
 
 
 class AECService:
-    """Service thực thi toàn bộ pipeline khử tiếng vang (không phụ thuộc GUI)."""
+    """Service thực thi toàn bộ pipeline Neural-Hybrid AEC (không phụ thuộc GUI)."""
+
+    def __init__(self, neural_postfilter: NeuralResidualEchoSuppressor | None = None) -> None:
+        self._neural_postfilter = neural_postfilter
+
+    def _get_neural_postfilter(self) -> NeuralResidualEchoSuppressor:
+        if self._neural_postfilter is None:
+            self._neural_postfilter = NeuralResidualEchoSuppressor()
+        return self._neural_postfilter
 
     def create_filter(self, config: AECConfig) -> BaseAdaptiveFilter:
         """Khởi tạo bộ lọc thích nghi tương ứng theo tên engine trong cấu hình."""
@@ -97,10 +106,21 @@ class AECService:
             dtd_threshold=config.dtd_threshold,
         )
 
-        # 4. Hậu xử lý vang dư bằng bộ lọc Wiener miền STFT
-        if config.enable_postfilter:
-            postfilter = WienerResidualSuppressor(sample_rate=config.sample_rate)
-            e_out = postfilter.suppress(e_out, y_hat)
+        # 4. Hậu xử lý vang dư: Neural RES (TFLite) hoặc Wiener STFT cổ điển
+        post_backend = "Tắt hậu lọc"
+        mode = (config.postfilter_mode or "neural_tflite").lower()
+        if config.enable_postfilter and mode != "off":
+            if mode == "neural_tflite":
+                neural = self._get_neural_postfilter()
+                if neural.is_ready:
+                    e_out = neural.suppress(e_out, y_hat, x_aligned)
+                    post_backend = neural.backend_label
+                else:
+                    e_out = WienerResidualSuppressor(sample_rate=config.sample_rate).suppress(e_out, y_hat)
+                    post_backend = "Wiener STFT (Dự phòng)"
+            else:
+                e_out = WienerResidualSuppressor(sample_rate=config.sample_rate).suppress(e_out, y_hat)
+                post_backend = "Wiener STFT (Cổ điển)"
 
         # 5. Đánh giá chỉ số ERLE (bỏ qua 0.3s đầu đang hội tụ và các khung nói đè)
         skip = min(n // 4, int(0.3 * config.sample_rate))
@@ -121,4 +141,5 @@ class AECService:
             erle_db=erle_db,
             dtd_ratio_pct=dtd_pct,
             elapsed_ms=elapsed,
+            postfilter_backend=post_backend,
         )

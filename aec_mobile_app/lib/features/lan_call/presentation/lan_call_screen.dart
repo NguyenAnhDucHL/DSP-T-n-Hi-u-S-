@@ -25,7 +25,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
   void initState() {
     super.initState();
     _hostController = TextEditingController(text: widget.controller.state.host);
-    _portController = TextEditingController(text: '${widget.controller.state.port}');
+    _portController = TextEditingController(
+      text: '${widget.controller.state.port}',
+    );
   }
 
   @override
@@ -102,7 +104,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        s.isConnected ? Icons.videocam_outlined : Icons.wifi_tethering,
+                        s.isConnected
+                            ? Icons.videocam_outlined
+                            : Icons.wifi_tethering,
                         color: const Color(0xFF94A3B8),
                         size: 42,
                       ),
@@ -112,7 +116,10 @@ class _LanCallScreenState extends State<LanCallScreen> {
                             ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ Webcam Desktop)'
                             : 'Gọi Video & Thoại qua Wi-Fi LAN\nDesktop Python ↔ Mobile Android/iOS',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 13),
+                        style: const TextStyle(
+                          color: Color(0xFFCBD5E1),
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
@@ -124,10 +131,14 @@ class _LanCallScreenState extends State<LanCallScreen> {
               top: 10,
               left: 10,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
-                  color: (aecOn ? AppColors.stateSuccess : AppColors.stateDanger)
-                      .withValues(alpha: 0.90),
+                  color:
+                      (aecOn ? AppColors.stateSuccess : AppColors.stateDanger)
+                          .withValues(alpha: 0.90),
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Row(
@@ -158,7 +169,10 @@ class _LanCallScreenState extends State<LanCallScreen> {
                 bottom: 10,
                 left: 10,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.65),
                     borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -185,7 +199,10 @@ class _LanCallScreenState extends State<LanCallScreen> {
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E293B),
                   borderRadius: BorderRadius.circular(AppRadius.md),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.5),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    width: 1.5,
+                  ),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: s.localVideoFrame != null && s.videoEnabled
@@ -196,7 +213,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
                       )
                     : Center(
                         child: Icon(
-                          s.videoEnabled ? Icons.photo_camera_front : Icons.videocam_off,
+                          s.videoEnabled
+                              ? Icons.photo_camera_front
+                              : Icons.videocam_off,
                           color: const Color(0xFF94A3B8),
                           size: 24,
                         ),
@@ -227,7 +246,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
                 ),
                 StatusBadge(
                   label: s.isConnected ? 'ĐANG GỌI LAN' : 'CHỜ KẾT NỐI',
-                  color: s.isConnected ? AppColors.stateSuccess : AppColors.textMuted,
+                  color: s.isConnected
+                      ? AppColors.stateSuccess
+                      : AppColors.textMuted,
                   icon: s.isConnected ? Icons.call : Icons.call_end,
                 ),
               ],
@@ -237,7 +258,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
             // Công tắc lớn đổi màu Xanh / Đỏ để bấm thử ngay trước Hội đồng
             FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: aecOn ? AppColors.stateSuccess : AppColors.stateDanger,
+                backgroundColor: aecOn
+                    ? AppColors.stateSuccess
+                    : AppColors.stateDanger,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               onPressed: () => widget.controller.setAecEnabled(!aecOn),
@@ -247,7 +270,10 @@ class _LanCallScreenState extends State<LanCallScreen> {
                     ? 'AEC MOBILE ĐANG BẬT · CHẠM ĐỂ TẮT (NGHE VỌNG)'
                     : 'AEC MOBILE ĐANG TẮT · CHẠM ĐỂ BẬT KHỬ VỌNG',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -257,7 +283,8 @@ class _LanCallScreenState extends State<LanCallScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => widget.controller.setSpeakerphone(!s.speakerphone),
+                    onPressed: () =>
+                        widget.controller.setSpeakerphone(!s.speakerphone),
                     icon: Icon(
                       s.speakerphone ? Icons.volume_up : Icons.phone_in_talk,
                       size: 18,
@@ -271,7 +298,8 @@ class _LanCallScreenState extends State<LanCallScreen> {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => widget.controller.setVideoEnabled(!s.videoEnabled),
+                    onPressed: () =>
+                        widget.controller.setVideoEnabled(!s.videoEnabled),
                     icon: Icon(
                       s.videoEnabled ? Icons.videocam : Icons.videocam_off,
                       size: 18,
@@ -316,15 +344,26 @@ class _LanCallScreenState extends State<LanCallScreen> {
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: AppSpacing.sm),
-            _buildLevelRow('Mic Mobile gửi đi', s.localMicDb, AppColors.waveClean),
+            _buildLevelRow(
+              'Mic Mobile gửi đi',
+              s.localMicDb,
+              AppColors.waveClean,
+            ),
             const SizedBox(height: 6),
-            _buildLevelRow('Loa nhận từ Desktop', s.remoteAudioDb, AppColors.waveFar),
+            _buildLevelRow(
+              'Loa nhận từ Desktop',
+              s.remoteAudioDb,
+              AppColors.waveFar,
+            ),
             const SizedBox(height: AppSpacing.sm),
             Text(
               'Đầu Desktop: ${s.isConnected ? (s.peerTelemetry.platform.isEmpty ? "Desktop Python" : s.peerTelemetry.platform) : "Chưa kết nối"} '
               '· AEC: ${s.isConnected ? (s.peerTelemetry.aecEnabled ? "BẬT" : "TẮT") : "—"} '
               '· ERLE: ${s.isConnected ? "${s.peerTelemetry.erleDb.toStringAsFixed(1)} dB" : "—"}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
@@ -343,7 +382,13 @@ class _LanCallScreenState extends State<LanCallScreen> {
       children: [
         SizedBox(
           width: 132,
-          child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
         ),
         Expanded(
           child: ClipRRect(
@@ -385,7 +430,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: s.isConnected || s.isBusy ? null : widget.controller.discoverDesktops,
+                  onPressed: s.isConnected || s.isBusy
+                      ? null
+                      : widget.controller.discoverDesktops,
                   icon: const Icon(Icons.radar, size: 18),
                   label: const Text('Tìm máy tính LAN'),
                 ),
@@ -399,7 +446,10 @@ class _LanCallScreenState extends State<LanCallScreen> {
                     .map(
                       (d) => ActionChip(
                         avatar: const Icon(Icons.computer, size: 16),
-                        label: Text(d.displayLabel, style: const TextStyle(fontSize: 12)),
+                        label: Text(
+                          d.displayLabel,
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         onPressed: s.isConnected
                             ? null
                             : () {
@@ -453,7 +503,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
             const SizedBox(height: AppSpacing.sm),
             FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: s.isConnected ? AppColors.stateDanger : AppColors.brandBlue,
+                backgroundColor: s.isConnected
+                    ? AppColors.stateDanger
+                    : AppColors.brandBlue,
                 padding: const EdgeInsets.symmetric(vertical: 13),
               ),
               onPressed: s.isBusy
@@ -462,7 +514,8 @@ class _LanCallScreenState extends State<LanCallScreen> {
                       if (s.isConnected) {
                         widget.controller.disconnectCall();
                       } else {
-                        final port = int.tryParse(_portController.text.trim()) ?? s.port;
+                        final port =
+                            int.tryParse(_portController.text.trim()) ?? s.port;
                         widget.controller.connectAndStartCall(
                           hostOverride: _hostController.text.trim(),
                           portOverride: port,
@@ -473,13 +526,18 @@ class _LanCallScreenState extends State<LanCallScreen> {
               label: Text(
                 s.isConnected
                     ? 'Ngắt Cuộc Gọi LAN'
-                    : (s.isBusy ? 'Đang kết nối...' : 'Kết nối & Gọi Video / Thoại LAN'),
+                    : (s.isBusy
+                          ? 'Đang kết nối...'
+                          : 'Kết nối & Gọi Video / Thoại LAN'),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(
               s.statusMessage,
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
           ],
         ),

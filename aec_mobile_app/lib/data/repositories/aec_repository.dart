@@ -1,11 +1,16 @@
 import 'dart:typed_data';
 
+import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
 /// Repository Interface (theo đúng Repository Pattern của SourceCodeLeos:
 /// `lib/data/repositories/*_repository.dart` + `*_repository_impl.dart`).
 abstract class AecRepository {
+  NeuralResRuntimeInfo get neuralRuntimeInfo;
+
+  Future<NeuralResRuntimeInfo> initializeNeuralPostFilter();
+
   DemoAudioSignals generateDemoSignals({
     int sampleRate = 16000,
     double durationS = 3.5,

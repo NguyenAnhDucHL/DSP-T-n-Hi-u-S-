@@ -1,10 +1,6 @@
 /// Lớp lỗi chuẩn hóa toàn ứng dụng (theo chuẩn `lib/core/errors/` của SourceCodeLeos).
 class AppFailure {
-  const AppFailure({
-    required this.code,
-    required this.message,
-    this.cause,
-  });
+  const AppFailure({required this.code, required this.message, this.cause});
 
   final String code;
   final String message;

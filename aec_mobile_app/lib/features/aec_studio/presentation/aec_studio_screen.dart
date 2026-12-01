@@ -30,16 +30,22 @@ class AecStudioScreen extends StatelessWidget {
         final res = st.result;
 
         return ListView(
-          padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.xl),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.md,
+            AppSpacing.md,
+            AppSpacing.xl,
+          ),
           children: [
             if (st.errorMessage != null) ...[
               AppErrorBanner(message: st.errorMessage!),
               const SizedBox(height: AppSpacing.sm),
             ],
 
-            // 1. Thanh Cấu hình Thuật toán DSP (thu gọn / mở rộng ngay trên đầu)
+            // 1. Thanh Cấu hình Thuật toán Neural-Hybrid AEC (thu gọn / mở rộng ngay trên đầu)
             DspConfigAccordion(
               config: st.config,
+              neuralRuntimeInfo: st.neuralRuntimeInfo,
               isBusy: st.isBusy,
               isRecordingLive: st.isRecordingLive,
               onConfigChanged: controller.updateConfig,
@@ -67,6 +73,8 @@ class AecStudioScreen extends StatelessWidget {
 
             // 3. Chỉ số đo lường & Đồ thị sóng âm
             if (res != null) ...[
+              _buildPostFilterPill(res),
+              const SizedBox(height: AppSpacing.sm),
               _buildMetricsGrid(res, st.config.sampleRate),
               const SizedBox(height: AppSpacing.sm),
               WaveformPanel(result: res),
@@ -74,6 +82,47 @@ class AecStudioScreen extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildPostFilterPill(AecResult res) {
+    final isNeural = res.postFilterBackend.startsWith('Neural TFLite');
+    final isNpu = res.postFilterBackend.contains('NPU');
+    final color = isNpu
+        ? AppColors.brandTeal
+        : (isNeural ? AppColors.brandBlue : AppColors.brandPrimary);
+    final msNote = res.postFilterMs > 0
+        ? ' (${res.postFilterMs.toStringAsFixed(1)} ms)'
+        : '';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isNpu ? Icons.memory_rounded : Icons.hub_outlined,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Hậu lọc: ${res.postFilterBackend}$msNote',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -91,7 +140,9 @@ class AecStudioScreen extends StatelessWidget {
         MetricCard(
           title: 'ERLE (giảm vang)',
           value: '$sign${res.erleDb.toStringAsFixed(2)} dB',
-          accentColor: res.erleDb >= 6.0 ? AppColors.brandTeal : AppColors.stateDanger,
+          accentColor: res.erleDb >= 6.0
+              ? AppColors.brandTeal
+              : AppColors.stateDanger,
           icon: Icons.trending_up,
         ),
         MetricCard(

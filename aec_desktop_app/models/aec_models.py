@@ -47,7 +47,8 @@ class AECConfig:
     enable_highpass: bool = True
     enable_delay_align: bool = True
     enable_dtd: bool = True
-    enable_postfilter: bool = False
+    enable_postfilter: bool = True
+    postfilter_mode: str = "neural_tflite"
     dtd_threshold: float = 0.85
     max_delay_ms: float = 150.0
 
@@ -90,6 +91,7 @@ class AECResult:
     erle_db: float
     dtd_ratio_pct: float
     elapsed_ms: float
+    postfilter_backend: str = "Tắt hậu lọc"
 
 
 @dataclass(frozen=True)

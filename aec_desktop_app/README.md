@@ -79,9 +79,10 @@ pytest
 
 Hệ thống sở hữu ứng dụng di động hoàn chỉnh viết bằng **Flutter (`aec_mobile_app/`)** hỗ trợ đa nền tảng (**iOS & Android**), kết nối và đồng bộ trực tiếp với Desktop App qua mạng LAN:
 
-1. **Lõi thuật toán DSP trên Mobile (Dart DSP Engine)**:
-   * Toàn bộ thuật toán lọc thích nghi (**NLMS, PBFDAF Overlap-Save FFT**), tiền lọc **Butterworth High-pass**, bộ phát hiện nói đè **Geigel DTD** và hậu lọc phi tuyến **Wiener STFT** được hiện thực thuần túy bằng **Dart** (`lib/core/dsp/`).
-   * Đảm bảo tính toán độc lập, nhất quán 100% về mặt toán học và tham số kỹ thuật so với bản Python Desktop.
+1. **Lõi Neural-Hybrid AEC trên Mobile (Dart DSP + LiteRT / TFLite NPU)**:
+   * Tầng 1: Toàn bộ thuật toán lọc thích nghi tuyến tính (**NLMS, PBFDAF Overlap-Save FFT**), tiền lọc **Butterworth High-pass**, và bộ phát hiện nói đè **Geigel DTD** được hiện thực thuần túy bằng **Dart** (`lib/core/dsp/`).
+   * Tầng 2: Hậu lọc phi tuyến **Neural Residual Echo Suppressor (`neural_res_aec.tflite`, ~305 KB)** chạy qua **`flutter_litert` (CoreML Apple Neural Engine NPU trên iOS/macOS, GPU/NPU trên Android)** — đồng thời giữ tùy chọn so sánh trực tiếp với **Wiener STFT cổ điển**.
+   * Đồng bộ 100% mô hình `.tflite` và công thức toán học giữa bản Flutter Mobile và bản Python Desktop.
 
 2. **Tầng phần cứng âm thanh Native (Flutter Platform Channel)**:
    * **iOS (Swift)**: Tích hợp `AVAudioEngine` và `VoiceProcessingIO` (`setVoiceProcessingEnabled(true)`) kích hoạt bộ khử vang phần cứng Apple ở 16 kHz, cùng camera `AVCaptureSession` gửi ảnh JPEG.
