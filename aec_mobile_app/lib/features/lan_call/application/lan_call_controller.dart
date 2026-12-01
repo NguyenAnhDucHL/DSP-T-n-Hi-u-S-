@@ -21,7 +21,10 @@ class LanCallController extends ChangeNotifier {
         _socket = socketService,
         _config = appConfig,
         _enableNativeMedia = enableNativeMedia,
-        _state = LanCallState(port: appConfig.defaultLanPort) {
+        _state = LanCallState(
+          port: appConfig.defaultLanPort,
+          cloudServerUrl: appConfig.initialDspEndpoint,
+        ) {
     _bindSocketStreams();
   }
 
@@ -52,7 +55,7 @@ class LanCallController extends ChangeNotifier {
     _remoteAudioSub = _socket.onAudioReceived.listen((pcmBytes) {
       _rxAudioCount++;
       _lastRemoteAudioDb = computePcm16RmsDb(pcmBytes);
-      if (_enableNativeMedia) {
+      if (_enableNativeMedia && _state.isConnected) {
         _nativeAudio.writeRemoteAudio(pcmBytes);
       }
     });
@@ -67,14 +70,50 @@ class LanCallController extends ChangeNotifier {
     });
 
     _controlSub = _socket.onControlReceived.listen((jsonMap) {
-      if (jsonMap['type'] == 'bye') {
+      final msgType = jsonMap['type']?.toString() ?? '';
+      if (msgType == 'bye' || msgType == 'relay_peer_left') {
         _stopLocalMediaAndTimers();
         unawaited(_socket.disconnect(notify: false));
         _state = _state.copyWith(
           connectionStatus: LanCallConnectionStatus.idle,
-          statusMessage: 'Desktop đã kết thúc cuộc gọi LAN.',
+          statusMessage: _state.isCloudRelayMode
+              ? 'Desktop đã kết thúc cuộc gọi Cloud.'
+              : 'Desktop đã kết thúc cuộc gọi LAN.',
           clearRemoteVideo: true,
           clearLocalVideo: true,
+        );
+        notifyListeners();
+        return;
+      }
+      if (msgType == 'room_full') {
+        _stopLocalMediaAndTimers();
+        unawaited(_socket.disconnect(notify: false));
+        final detail =
+            jsonMap['detail']?.toString() ?? 'Phòng gọi Cloud đã đủ 2 thiết bị.';
+        _state = _state.copyWith(
+          connectionStatus: LanCallConnectionStatus.idle,
+          statusMessage: detail,
+          errorMessage: detail,
+          clearRemoteVideo: true,
+          clearLocalVideo: true,
+        );
+        notifyListeners();
+        return;
+      }
+      if (msgType == 'relay_status') {
+        final room = jsonMap['room_id']?.toString() ?? _state.roomId;
+        _state = _state.copyWith(
+          statusMessage:
+              'Đã vào phòng Cloud #$room — chờ Desktop mở cùng mã phòng...',
+        );
+        notifyListeners();
+        return;
+      }
+      if (msgType == 'relay_peer_joined') {
+        final room = jsonMap['room_id']?.toString() ?? _state.roomId;
+        _sendTelemetryNow();
+        _state = _state.copyWith(
+          statusMessage: 'Đã ghép cặp Video & Thoại với Desktop trong phòng Cloud #$room!',
         );
         notifyListeners();
         return;
@@ -95,6 +134,28 @@ class LanCallController extends ChangeNotifier {
       );
       notifyListeners();
     });
+  }
+
+  void setTransportMode(CallTransportMode mode) {
+    if (_state.isConnected || _state.isBusy) return;
+    _state = _state.copyWith(
+      transportMode: mode,
+      statusMessage: mode == CallTransportMode.cloudRelay
+          ? 'Nhập cùng Mã phòng với Desktop (VD: ${_state.roomId}) rồi bấm Kết nối — gọi được cả 4G/5G ↔ Wi-Fi.'
+          : 'Bấm "Tìm máy tính LAN" hoặc nhập IP máy tính cùng Wi-Fi rồi bấm Kết nối.',
+      clearError: true,
+    );
+    notifyListeners();
+  }
+
+  void setRoomId(String roomId) {
+    _state = _state.copyWith(roomId: roomId.trim().toUpperCase(), clearError: true);
+    notifyListeners();
+  }
+
+  void setCloudServerUrl(String url) {
+    _state = _state.copyWith(cloudServerUrl: url.trim(), clearError: true);
+    notifyListeners();
   }
 
   void setHost(String host) {
@@ -150,38 +211,96 @@ class LanCallController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> connectAndStartCall({String? hostOverride, int? portOverride}) async {
-    final targetHost = (hostOverride ?? _state.host).trim();
-    final targetPort = portOverride ?? _state.port;
+  Future<void> connectAndStartCall({
+    String? hostOverride,
+    int? portOverride,
+    String? roomIdOverride,
+  }) async {
+    final isCloud = _state.isCloudRelayMode;
+    var connectedTargetLabel = '';
 
-    if (targetHost.isEmpty) {
+    if (isCloud) {
+      final cleanRoom = normalizeCloudRoomId(roomIdOverride ?? _state.roomId);
+      if (cleanRoom == null) {
+        _state = _state.copyWith(
+          errorMessage:
+              'Mã phòng không hợp lệ (dùng 2–32 ký tự chữ không dấu, số, "-" hoặc "_").',
+        );
+        notifyListeners();
+        return;
+      }
+      final serverUrl = _state.cloudServerUrl.trim().isNotEmpty
+          ? _state.cloudServerUrl.trim()
+          : _config.initialDspEndpoint.trim();
+      if (serverUrl.isEmpty) {
+        _state = _state.copyWith(
+          errorMessage: 'Chưa cấu hình địa chỉ máy chủ Cloud DSP Backend.',
+        );
+        notifyListeners();
+        return;
+      }
+
       _state = _state.copyWith(
-        errorMessage: 'Vui lòng nhập địa chỉ IP của máy tính hoặc bấm "Tìm máy tính LAN".',
+        roomId: cleanRoom,
+        cloudServerUrl: serverUrl,
+        connectionStatus: LanCallConnectionStatus.connecting,
+        statusMessage: 'Đang vào phòng gọi Cloud #$cleanRoom...',
+        clearError: true,
       );
       notifyListeners();
-      return;
-    }
 
-    _state = _state.copyWith(
-      host: targetHost,
-      port: targetPort,
-      connectionStatus: LanCallConnectionStatus.connecting,
-      statusMessage: 'Đang kết nối tới Desktop tại $targetHost:$targetPort...',
-      clearError: true,
-    );
-    notifyListeners();
+      try {
+        await _socket.connectCloudRelay(
+          serverUrl: serverUrl,
+          serverPort: _config.defaultDspApiPort,
+          roomId: cleanRoom,
+          apiKey: _config.dspApiKey,
+        );
+        connectedTargetLabel = 'phòng Cloud #$cleanRoom';
+      } catch (exc) {
+        _state = _state.copyWith(
+          connectionStatus: LanCallConnectionStatus.idle,
+          statusMessage: 'Không kết nối được phòng gọi Cloud #$cleanRoom.',
+          errorMessage:
+              'Lỗi kết nối Cloud Relay ($exc). Kiểm tra mạng 4G/Wi-Fi và máy chủ aec_dsp_backend.',
+        );
+        notifyListeners();
+        return;
+      }
+    } else {
+      final targetHost = (hostOverride ?? _state.host).trim();
+      final targetPort = portOverride ?? _state.port;
 
-    try {
-      await _socket.connect(targetHost, targetPort);
-    } catch (exc) {
+      if (targetHost.isEmpty) {
+        _state = _state.copyWith(
+          errorMessage: 'Vui lòng nhập địa chỉ IP của máy tính hoặc bấm "Tìm máy tính LAN".',
+        );
+        notifyListeners();
+        return;
+      }
+
       _state = _state.copyWith(
-        connectionStatus: LanCallConnectionStatus.idle,
-        statusMessage: 'Kết nối thất bại tới $targetHost:$targetPort.',
-        errorMessage:
-            'Không kết nối được ($exc). Kiểm tra: Desktop đã bấm "Mở Phòng Gọi LAN" chưa và 2 máy có chung Wi-Fi không.',
+        host: targetHost,
+        port: targetPort,
+        connectionStatus: LanCallConnectionStatus.connecting,
+        statusMessage: 'Đang kết nối tới Desktop tại $targetHost:$targetPort...',
+        clearError: true,
       );
       notifyListeners();
-      return;
+
+      try {
+        await _socket.connect(targetHost, targetPort);
+        connectedTargetLabel = '$targetHost:$targetPort';
+      } catch (exc) {
+        _state = _state.copyWith(
+          connectionStatus: LanCallConnectionStatus.idle,
+          statusMessage: 'Kết nối thất bại tới $targetHost:$targetPort.',
+          errorMessage:
+              'Không kết nối được ($exc). Kiểm tra: Desktop đã bấm "Mở Phòng Gọi LAN" chưa và 2 máy có chung Wi-Fi không.',
+        );
+        notifyListeners();
+        return;
+      }
     }
 
     _txAudioCount = 0;
@@ -216,12 +335,19 @@ class LanCallController extends ChangeNotifier {
       }
     }
 
+    if (!_socket.isConnected) {
+      _stopLocalMediaAndTimers();
+      return;
+    }
+
     _startTelemetryTimer();
     _sendTelemetryNow();
 
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.connected,
-      statusMessage: 'Đã kết nối Video & Thoại với $targetHost:$targetPort!',
+      statusMessage: isCloud
+          ? 'Đã vào $connectedTargetLabel — chờ hoặc đang gọi với Desktop!'
+          : 'Đã kết nối Video & Thoại với $connectedTargetLabel!',
       errorMessage: mediaWarning,
       clearError: mediaWarning == null,
     );

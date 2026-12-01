@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:aec_mobile_app/core/network/http_api_client.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 
 /// Giao thức đóng gói nhị phân đồng nhất 100% với Desktop Python (`lan_call_service.py`):
@@ -88,10 +89,12 @@ class LanPacketDecoder {
   }
 }
 
-/// Dịch vụ kết nối TCP + UDP Discovery để gọi Video/Thoại LAN với Desktop Python.
+/// Dịch vụ kết nối 2 chế độ cho gọi Video/Thoại: TCP/UDP LAN nội bộ & WebSocket Cloud Relay khác mạng.
 class LanCallSocketService {
   Socket? _socket;
   StreamSubscription<Uint8List>? _socketSub;
+  WebSocket? _ws;
+  StreamSubscription<dynamic>? _wsSub;
   final LanPacketDecoder _decoder = LanPacketDecoder();
 
   final _audioController = StreamController<Uint8List>.broadcast();
@@ -104,7 +107,8 @@ class LanCallSocketService {
   Stream<Map<String, dynamic>> get onControlReceived => _controlController.stream;
   Stream<String> get onDisconnected => _disconnectController.stream;
 
-  bool get isConnected => _socket != null;
+  bool get isConnected =>
+      _socket != null || (_ws != null && _ws!.readyState == WebSocket.open);
 
   /// Quét tự động các máy tính đang mở phòng gọi Desktop AEC trong cùng mạng Wi-Fi LAN.
   Future<List<DiscoveredDesktop>> discoverDesktops({
@@ -151,6 +155,90 @@ class LanCallSocketService {
     return found.values.toList();
   }
 
+  void _dispatchDecodedPacket(LanDecodedPacket pkt) {
+    if (pkt.msgType == LanPacketCodec.msgAudioPcm) {
+      _audioController.add(pkt.payload);
+    } else if (pkt.msgType == LanPacketCodec.msgVideoJpeg) {
+      _videoController.add(pkt.payload);
+    } else if (pkt.msgType == LanPacketCodec.msgControlJson) {
+      try {
+        final decoded = jsonDecode(utf8.decode(pkt.payload));
+        if (decoded is Map<String, dynamic>) {
+          _controlController.add(decoded);
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Kết nối WebSocket tới phòng gọi Cloud Relay (`/api/v1/ws/call/{room_id}?role=mobile`).
+  Future<Uri> connectCloudRelay({
+    required String serverUrl,
+    required int serverPort,
+    required String roomId,
+    String apiKey = '',
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    await disconnect(notify: false);
+    _decoder.clear();
+
+    final cleanRoom = normalizeCloudRoomId(roomId);
+    if (cleanRoom == null) {
+      throw const FormatException(
+        'Mã phòng không hợp lệ (dùng 2–32 ký tự chữ không dấu, số, "-" hoặc "_").',
+      );
+    }
+
+    final baseUri = HttpApiClient.buildWebSocketUri(
+      hostOrUrl: serverUrl,
+      port: serverPort,
+      path: '/api/v1/ws/call/$cleanRoom',
+    );
+    final wsUri = baseUri.replace(
+      queryParameters: const <String, String>{'role': 'mobile'},
+    );
+
+    final headers = <String, dynamic>{};
+    if (apiKey.trim().isNotEmpty) {
+      headers['Token'] = apiKey.trim();
+    }
+
+    final ws = await WebSocket.connect(
+      wsUri.toString(),
+      headers: headers.isEmpty ? null : headers,
+    ).timeout(timeout);
+    _ws = ws;
+
+    _wsSub = ws.listen(
+      (dynamic event) {
+        if (event is! List<int>) return;
+        final bytes = event is Uint8List ? event : Uint8List.fromList(event);
+        if (bytes.length < LanPacketCodec.headerSize) return;
+        final header = ByteData.sublistView(bytes, 0, LanPacketCodec.headerSize);
+        final msgType = header.getUint8(0);
+        final payloadLen = header.getUint32(1, Endian.big);
+        if (payloadLen > LanPacketCodec.maxPacketSize ||
+            bytes.length < LanPacketCodec.headerSize + payloadLen) {
+          return;
+        }
+        final payload = Uint8List.sublistView(
+          bytes,
+          LanPacketCodec.headerSize,
+          LanPacketCodec.headerSize + payloadLen,
+        );
+        _dispatchDecodedPacket(LanDecodedPacket(msgType: msgType, payload: payload));
+      },
+      onError: (Object error) {
+        _handleRemoteClose('Mất kết nối Cloud Relay: $error');
+      },
+      onDone: () {
+        _handleRemoteClose('Đã ngắt kết nối phòng gọi Cloud Relay.');
+      },
+      cancelOnError: true,
+    );
+
+    return wsUri;
+  }
+
   /// Kết nối TCP tới máy chủ Desktop App (`host:port`) với `TCP_NODELAY`.
   Future<void> connect(
     String host,
@@ -167,23 +255,22 @@ class LanCallSocketService {
       // Một số nền tảng không cần set option này
     }
     _socket = sock;
+    unawaited(
+      sock.done.then<void>(
+        (_) {},
+        onError: (Object error) {
+          if (_socket == sock) {
+            _handleRemoteClose('Lỗi ghi TCP tới Desktop: $error');
+          }
+        },
+      ),
+    );
 
     _socketSub = sock.listen(
       (Uint8List chunk) {
         final packets = _decoder.addChunk(chunk);
         for (final pkt in packets) {
-          if (pkt.msgType == LanPacketCodec.msgAudioPcm) {
-            _audioController.add(pkt.payload);
-          } else if (pkt.msgType == LanPacketCodec.msgVideoJpeg) {
-            _videoController.add(pkt.payload);
-          } else if (pkt.msgType == LanPacketCodec.msgControlJson) {
-            try {
-              final decoded = jsonDecode(utf8.decode(pkt.payload));
-              if (decoded is Map<String, dynamic>) {
-                _controlController.add(decoded);
-              }
-            } catch (_) {}
-          }
+          _dispatchDecodedPacket(pkt);
         }
       },
       onError: (Object error) {
@@ -196,73 +283,117 @@ class LanCallSocketService {
     );
   }
 
-  void sendAudioPcm(Uint8List pcmBytes) {
+  void _sendEncoded(Uint8List frame, {required bool reportError}) {
     final sock = _socket;
-    if (sock == null || pcmBytes.isEmpty) return;
-    try {
-      sock.add(LanPacketCodec.encode(LanPacketCodec.msgAudioPcm, pcmBytes));
-    } catch (_) {
-      _handleRemoteClose('Không gửi được gói âm thanh tới Desktop.');
+    if (sock != null) {
+      try {
+        sock.add(frame);
+      } catch (_) {
+        if (reportError) {
+          _handleRemoteClose('Không gửi được gói âm thanh tới Desktop.');
+        }
+      }
+      return;
     }
+    final ws = _ws;
+    if (ws != null && ws.readyState == WebSocket.open) {
+      try {
+        ws.add(frame);
+      } catch (_) {
+        if (reportError) {
+          _handleRemoteClose('Không gửi được gói dữ liệu lên Cloud Relay.');
+        }
+      }
+    }
+  }
+
+  void sendAudioPcm(Uint8List pcmBytes) {
+    if (pcmBytes.isEmpty || !isConnected) return;
+    _sendEncoded(
+      LanPacketCodec.encode(LanPacketCodec.msgAudioPcm, pcmBytes),
+      reportError: true,
+    );
   }
 
   void sendVideoJpeg(Uint8List jpegBytes) {
-    final sock = _socket;
-    if (sock == null || jpegBytes.isEmpty) return;
-    try {
-      sock.add(LanPacketCodec.encode(LanPacketCodec.msgVideoJpeg, jpegBytes));
-    } catch (_) {
-      // Bỏ qua frame video lỗi
-    }
+    if (jpegBytes.isEmpty || !isConnected) return;
+    _sendEncoded(
+      LanPacketCodec.encode(LanPacketCodec.msgVideoJpeg, jpegBytes),
+      reportError: false,
+    );
   }
 
   void sendControlJson(Map<String, dynamic> map) {
-    final sock = _socket;
-    if (sock == null) return;
-    try {
-      sock.add(LanPacketCodec.encodeControlJson(map));
-    } catch (_) {}
+    if (!isConnected) return;
+    _sendEncoded(
+      LanPacketCodec.encodeControlJson(map),
+      reportError: false,
+    );
   }
 
   Future<void> disconnect({bool notify = false, bool sendBye = false}) async {
     final sub = _socketSub;
     final sock = _socket;
+    final wsSub = _wsSub;
+    final ws = _ws;
     _socketSub = null;
     _socket = null;
+    _wsSub = null;
+    _ws = null;
     _decoder.clear();
 
-    if (sendBye && sock != null) {
-      try {
-        sock.add(
-          LanPacketCodec.encodeControlJson(const <String, dynamic>{
+    final byeFrame = sendBye
+        ? LanPacketCodec.encodeControlJson(const <String, dynamic>{
             'type': 'bye',
             'reason': 'user_hangup',
-          }),
-        );
+          })
+        : null;
+
+    if (byeFrame != null && sock != null) {
+      try {
+        sock.add(byeFrame);
         await sock.flush().timeout(const Duration(milliseconds: 120));
+      } catch (_) {}
+    }
+    if (byeFrame != null && ws != null && ws.readyState == WebSocket.open) {
+      try {
+        ws.add(byeFrame);
       } catch (_) {}
     }
 
     await sub?.cancel();
+    await wsSub?.cancel();
     try {
       sock?.destroy();
     } catch (_) {}
+    if (ws != null) {
+      try {
+        await ws.close().timeout(const Duration(milliseconds: 200));
+      } catch (_) {}
+    }
 
     if (notify) {
-      _disconnectController.add('Đã ngắt cuộc gọi LAN.');
+      _disconnectController.add('Đã ngắt cuộc gọi.');
     }
   }
 
   void _handleRemoteClose(String reason) {
-    if (_socket == null) return;
+    if (_socket == null && _ws == null) return;
     final sock = _socket;
+    final ws = _ws;
     _socket = null;
     _socketSub?.cancel();
     _socketSub = null;
+    _ws = null;
+    _wsSub?.cancel();
+    _wsSub = null;
     _decoder.clear();
     try {
       sock?.destroy();
     } catch (_) {}
+    if (ws != null) {
+      unawaited(ws.close().catchError((Object _) {}));
+    }
     _disconnectController.add(reason);
   }
 

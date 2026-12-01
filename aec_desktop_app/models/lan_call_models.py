@@ -27,6 +27,10 @@ class LanCallConfig:
     mute_mic: bool = False
     in_device: int | None = None
     out_device: int | None = None
+    transport_mode: str = "lan"  # "lan" (TCP/UDP nội bộ) hoặc "cloud_relay" (WS khác mạng)
+    cloud_server_url: str = ""
+    cloud_room_id: str = "DGT501"
+    cloud_api_key: str = ""
 
 
 @dataclass
@@ -46,6 +50,7 @@ class LanCallMetrics:
     mic_rms_db: float = -60.0
     out_rms_db: float = -60.0
     dtd_active: bool = False
+    estimated_delay_ms: float = 0.0
     tx_audio_frames: int = 0
     rx_audio_frames: int = 0
     tx_video_frames: int = 0

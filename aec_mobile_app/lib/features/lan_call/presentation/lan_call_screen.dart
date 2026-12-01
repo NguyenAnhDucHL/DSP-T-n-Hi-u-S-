@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
+import 'package:aec_mobile_app/core/network/http_api_client.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
+import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_controls_and_telemetry_cards.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_video_stage.dart';
 import 'package:aec_mobile_app/shared/widgets/app_error_banner.dart';
@@ -21,6 +23,7 @@ class LanCallScreen extends StatefulWidget {
 class _LanCallScreenState extends State<LanCallScreen> {
   late final TextEditingController _hostController;
   late final TextEditingController _portController;
+  late final TextEditingController _roomController;
 
   @override
   void initState() {
@@ -29,12 +32,14 @@ class _LanCallScreenState extends State<LanCallScreen> {
     _portController = TextEditingController(
       text: '${widget.controller.state.port}',
     );
+    _roomController = TextEditingController(text: widget.controller.state.roomId);
   }
 
   @override
   void dispose() {
     _hostController.dispose();
     _portController.dispose();
+    _roomController.dispose();
     super.dispose();
   }
 
@@ -69,97 +74,147 @@ class _LanCallScreenState extends State<LanCallScreen> {
   }
 
   Widget _buildConnectionCard(LanCallState s) {
+    final isCloud = s.isCloudRelayMode;
+    final cloudLabel = s.cloudServerUrl.trim().isNotEmpty
+        ? HttpApiClient.formatEndpointLabel(s.cloudServerUrl, 8780)
+        : 'Chưa cấu hình máy chủ Cloud';
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Kết nối Desktop App qua mạng LAN',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
+            const Text(
+              'Kết nối Desktop App (LAN / Cloud Relay)',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SegmentedButton<CallTransportMode>(
+              segments: const [
+                ButtonSegment<CallTransportMode>(
+                  value: CallTransportMode.lan,
+                  icon: Icon(Icons.wifi, size: 16),
+                  label: Text('Wi-Fi LAN'),
                 ),
-                TextButton.icon(
+                ButtonSegment<CallTransportMode>(
+                  value: CallTransportMode.cloudRelay,
+                  icon: Icon(Icons.cloud_outlined, size: 16),
+                  label: Text('Cloud (Khác mạng)'),
+                ),
+              ],
+              selected: <CallTransportMode>{s.transportMode},
+              onSelectionChanged: s.isConnected || s.isBusy
+                  ? null
+                  : (Set<CallTransportMode> next) {
+                      if (next.isNotEmpty) {
+                        widget.controller.setTransportMode(next.first);
+                      }
+                    },
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (isCloud) ...[
+              TextField(
+                controller: _roomController,
+                enabled: !s.isConnected && !s.isBusy,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Mã phòng Cloud (nhập giống Desktop)',
+                  hintText: 'VD: DGT501',
+                  prefixIcon: Icon(Icons.meeting_room_outlined, size: 18),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: widget.controller.setRoomId,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Trạm Cloud Relay: $cloudLabel',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ] else ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
                   onPressed: s.isConnected || s.isBusy
                       ? null
                       : widget.controller.discoverDesktops,
                   icon: const Icon(Icons.radar, size: 18),
                   label: const Text('Tìm máy tính LAN'),
                 ),
-              ],
-            ),
-            if (s.discoveredDesktops.isNotEmpty) ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: s.discoveredDesktops
-                    .map(
-                      (d) => ActionChip(
-                        avatar: const Icon(Icons.computer, size: 16),
-                        label: Text(
-                          d.displayLabel,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        onPressed: s.isConnected
-                            ? null
-                            : () {
-                                widget.controller.selectDiscoveredDesktop(d);
-                                _hostController.text = d.host;
-                                _portController.text = '${d.port}';
-                              },
-                      ),
-                    )
-                    .toList(),
               ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _hostController,
-                    enabled: !s.isConnected && !s.isBusy,
-                    decoration: const InputDecoration(
-                      labelText: 'IP máy tính (LAN)',
-                      hintText: 'VD: 192.168.1.10',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    keyboardType: TextInputType.url,
-                    onChanged: widget.controller.setHost,
-                  ),
+              if (s.discoveredDesktops.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: s.discoveredDesktops
+                      .map(
+                        (d) => ActionChip(
+                          avatar: const Icon(Icons.computer, size: 16),
+                          label: Text(
+                            d.displayLabel,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: s.isConnected
+                              ? null
+                              : () {
+                                  widget.controller.selectDiscoveredDesktop(d);
+                                  _hostController.text = d.host;
+                                  _portController.text = '${d.port}';
+                                },
+                        ),
+                      )
+                      .toList(),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  flex: 1,
-                  child: TextField(
-                    controller: _portController,
-                    enabled: !s.isConnected && !s.isBusy,
-                    decoration: const InputDecoration(
-                      labelText: 'Cổng',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    keyboardType: TextInputType.number,
-                    onChanged: (val) {
-                      final parsed = int.tryParse(val);
-                      if (parsed != null) widget.controller.setPort(parsed);
-                    },
-                  ),
-                ),
+                const SizedBox(height: AppSpacing.sm),
               ],
-            ),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _hostController,
+                      enabled: !s.isConnected && !s.isBusy,
+                      decoration: const InputDecoration(
+                        labelText: 'IP máy tính (LAN)',
+                        hintText: 'VD: 192.168.1.10',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      keyboardType: TextInputType.url,
+                      onChanged: widget.controller.setHost,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    flex: 1,
+                    child: TextField(
+                      controller: _portController,
+                      enabled: !s.isConnected && !s.isBusy,
+                      decoration: const InputDecoration(
+                        labelText: 'Cổng',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      keyboardType: TextInputType.number,
+                      onChanged: (val) {
+                        final parsed = int.tryParse(val);
+                        if (parsed != null) widget.controller.setPort(parsed);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: s.isConnected
                     ? AppColors.stateDanger
-                    : AppColors.brandBlue,
+                    : (isCloud ? AppColors.brandPrimary : AppColors.brandBlue),
                 padding: const EdgeInsets.symmetric(vertical: 13),
               ),
               onPressed: s.isBusy
@@ -167,6 +222,10 @@ class _LanCallScreenState extends State<LanCallScreen> {
                   : () {
                       if (s.isConnected) {
                         widget.controller.disconnectCall();
+                      } else if (isCloud) {
+                        widget.controller.connectAndStartCall(
+                          roomIdOverride: _roomController.text.trim(),
+                        );
                       } else {
                         final port =
                             int.tryParse(_portController.text.trim()) ?? s.port;
@@ -176,13 +235,19 @@ class _LanCallScreenState extends State<LanCallScreen> {
                         );
                       }
                     },
-              icon: Icon(s.isConnected ? Icons.call_end : Icons.video_call),
+              icon: Icon(
+                s.isConnected
+                    ? Icons.call_end
+                    : (isCloud ? Icons.cloud_done_outlined : Icons.video_call),
+              ),
               label: Text(
                 s.isConnected
-                    ? 'Ngắt Cuộc Gọi LAN'
+                    ? (isCloud ? 'Rời Phòng Gọi Cloud' : 'Ngắt Cuộc Gọi LAN')
                     : (s.isBusy
                           ? 'Đang kết nối...'
-                          : 'Kết nối & Gọi Video / Thoại LAN'),
+                          : (isCloud
+                                ? 'Vào phòng & Gọi qua Cloud'
+                                : 'Kết nối & Gọi Video / Thoại LAN')),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),

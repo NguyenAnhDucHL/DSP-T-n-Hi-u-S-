@@ -238,3 +238,144 @@ def test_lan_call_view_and_controller_offscreen() -> None:
     assert "Cuộc gọi LAN đã kết thúc" in lan_view.remote_video_lbl.text()
 
     view.close()
+
+
+def test_lan_call_survives_temporary_wifi_stall_over_half_second() -> None:
+    """Cuộc gọi LAN không bị ngắt oan khi đầu nhận tạm khựng > 0.5s (lỗi sendall timeout cũ)."""
+    service = LanCallService(enable_hardware_io=False)
+    _, port = service.start(LanCallConfig(port=0, discovery_port=0, enable_video=False))
+    try:
+        client = socket.create_connection(("127.0.0.1", port), timeout=3.0)
+        try:
+            # Thu nhỏ bộ đệm nhận TCP phía client để ép tạo backpressure thật khi Desktop đẩy khung lớn
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and not service.get_metrics().connected:
+                time.sleep(0.02)
+            assert service.get_metrics().connected is True
+
+            # Đẩy liên tục khung lớn trong khi client tạm dừng đọc 0.8s (vượt mốc timeout 0.5s cũ)
+            big_frame = b"\xff\xd8\xff\xe0" + (b"\x42" * 65536) + b"\xff\xd9"
+            for _ in range(10):
+                service._transport.send_frame(MSG_VIDEO_JPEG, big_frame)
+            time.sleep(0.8)
+
+            # Desktop vẫn giữ kết nối sống để tiếp tục truyền khi mạng thông trở lại
+            assert service.get_metrics().connected is True
+
+            # Client đọc gói ra bình thường mà không bị vỡ framing
+            pkt = read_packet(client)
+            assert pkt is not None
+            mtype, _payload = pkt
+            assert mtype in (MSG_AUDIO_PCM, MSG_VIDEO_JPEG, MSG_CONTROL_JSON)
+        finally:
+            client.close()
+    finally:
+        service.stop()
+
+
+def test_desktop_cloud_relay_call_end_to_end_over_real_backend() -> None:
+    """Kiểm thử end-to-end Desktop `LanCallService` gọi qua Cloud Relay WebSocket trên `aec_dsp_backend` thật."""
+    import uvicorn
+    from services.cloud_call_transport import build_call_relay_ws_url
+    from websockets.sync.client import connect as ws_connect
+
+    from aec_dsp_backend.config import BackendSettings
+    from aec_dsp_backend.config import create_application as create_backend_app
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        http_port = int(s.getsockname()[1])
+
+    backend_app = create_backend_app(
+        BackendSettings(enable_udp_discovery=False, api_key="cloud-call-key")
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(backend_app, host="127.0.0.1", port=http_port, log_level="error")
+    )
+    srv_thread = threading.Thread(target=server.run, daemon=True)
+    srv_thread.start()
+    deadline = time.monotonic() + 5.0
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started
+
+    base_url = f"http://127.0.0.1:{http_port}"
+    received_video: list[bytes] = []
+    video_event = threading.Event()
+    clear_event = threading.Event()
+
+    def on_remote_video(data: bytes) -> None:
+        if data:
+            received_video.append(data)
+            video_event.set()
+        else:
+            clear_event.set()
+
+    service = LanCallService(on_remote_video=on_remote_video, enable_hardware_io=False)
+    try:
+        labels, bound_port = service.start(
+            LanCallConfig(
+                transport_mode="cloud_relay",
+                cloud_server_url=base_url,
+                cloud_room_id="dgt501",
+                cloud_api_key="cloud-call-key",
+                enable_video=False,
+            )
+        )
+        assert bound_port == 0
+        assert labels == ["Cloud #DGT501"]
+
+        mobile_ws_url = build_call_relay_ws_url(base_url, "DGT501", role="mobile")
+        with ws_connect(
+            mobile_ws_url,
+            additional_headers={"Token": "cloud-call-key"},
+            open_timeout=4.0,
+        ) as mobile_ws:
+            # Mobile nhận relay_peer_joined và gửi telemetry + video JPEG lên Desktop
+            first = mobile_ws.recv(timeout=2.0)
+            assert isinstance(first, bytes) and first[0] == MSG_CONTROL_JSON
+
+            mobile_tel = json.dumps(
+                {
+                    "type": "telemetry",
+                    "platform": "iOS (VoiceProcessingIO)",
+                    "aec_enabled": True,
+                    "aec_mode": "hardware",
+                    "erle_db": 0.0,
+                }
+            ).encode("utf-8")
+            mobile_ws.send(encode_packet(MSG_CONTROL_JSON, mobile_tel))
+
+            fake_jpeg = b"\xff\xd8\xff\xe0CLOUD_FRAME\xff\xd9"
+            mobile_ws.send(encode_packet(MSG_VIDEO_JPEG, fake_jpeg))
+            assert video_event.wait(timeout=2.0)
+            assert received_video[-1] == fake_jpeg
+
+            # Chờ Desktop cập nhật connected & platform
+            t_end = time.monotonic() + 2.0
+            while time.monotonic() < t_end and service.get_metrics().peer_platform == "":
+                time.sleep(0.02)
+            m = service.get_metrics()
+            assert m.connected is True
+            assert m.peer_platform == "iOS (VoiceProcessingIO)"
+            assert m.peer_address == "Cloud #DGT501"
+
+            # Desktop gửi 1 khung audio về Mobile qua Cloud Relay
+            service.send_audio_pcm_frame(np.zeros(256, dtype=np.float64))
+            got_audio = False
+            for _ in range(10):
+                pkt = mobile_ws.recv(timeout=2.0)
+                if isinstance(pkt, bytes) and pkt and pkt[0] == MSG_AUDIO_PCM:
+                    got_audio = True
+                    break
+            assert got_audio
+
+        # Khi Mobile rời phòng Cloud -> Desktop xóa khung video & reset connected ngay
+        assert clear_event.wait(timeout=2.0)
+        after = service.get_metrics()
+        assert after.connected is False
+    finally:
+        service.stop()
+        server.should_exit = True
+        srv_thread.join(timeout=3.0)

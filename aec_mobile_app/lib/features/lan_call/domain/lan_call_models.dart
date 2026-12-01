@@ -1,6 +1,28 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+/// Chế độ kết nối cuộc gọi: mạng LAN nội bộ hoặc Cloud Relay khác mạng.
+enum CallTransportMode {
+  lan('lan', 'Wi-Fi LAN'),
+  cloudRelay('cloud_relay', 'Cloud (Khác mạng)');
+
+  const CallTransportMode(this.code, this.label);
+
+  final String code;
+  final String label;
+}
+
+final RegExp _cloudRoomIdPattern = RegExp(r'^[A-Z0-9_-]{2,32}$');
+
+/// Chuẩn hóa & kiểm tra mã phòng Cloud (`2..32` ký tự chữ không dấu, số, `-`, `_`).
+String? normalizeCloudRoomId(String raw) {
+  final cleaned = raw.trim().toUpperCase();
+  if (!_cloudRoomIdPattern.hasMatch(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
 /// Thiết bị Desktop AEC tìm thấy trong cùng mạng Wi-Fi LAN qua UDP Discovery.
 class DiscoveredDesktop {
   const DiscoveredDesktop({

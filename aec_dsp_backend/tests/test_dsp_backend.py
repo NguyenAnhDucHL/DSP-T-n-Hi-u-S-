@@ -214,3 +214,47 @@ def test_udp_discovery_responder() -> None:
         assert payload["neural_ready"] is True
     finally:
         responder.stop()
+
+
+def test_websocket_call_relay_room_two_peers_and_leave() -> None:
+    """Kiểm thử Cloud Call Relay `/api/v1/ws/call/{room_id}`: ghép cặp 2 đầu, chuyển tiếp nhị phân, báo rời phòng & chặn người thứ 3."""
+    from aec_dsp_backend.streaming.call_relay import PACKET_HEADER
+
+    app = create_application(BackendSettings(enable_udp_discovery=False))
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/v1/ws/call/dgt501?role=desktop") as ws_desktop:
+            # Peer 1 vào phòng rỗng -> nhận trạng thái chờ
+            pkt1 = ws_desktop.receive_bytes()
+            mtype1, plen1 = PACKET_HEADER.unpack(pkt1[:5])
+            assert mtype1 == 0x03
+            msg1 = json.loads(pkt1[5 : 5 + plen1].decode("utf-8"))
+            assert msg1["type"] == "relay_status"
+            assert msg1["room_id"] == "DGT501"
+            assert msg1["peer_connected"] is False
+
+            with client.websocket_connect("/api/v1/ws/call/DGT501?role=mobile") as ws_mobile:
+                # Cả 2 đầu nhận relay_peer_joined
+                joined_m = ws_mobile.receive_bytes()
+                joined_d = ws_desktop.receive_bytes()
+                assert json.loads(joined_m[5:].decode("utf-8"))["type"] == "relay_peer_joined"
+                assert json.loads(joined_d[5:].decode("utf-8"))["type"] == "relay_peer_joined"
+
+                # Chuyển tiếp khung âm thanh nhị phân 2 chiều nguyên vẹn từng byte
+                fake_audio = PACKET_HEADER.pack(0x01, 4) + b"\x01\x02\x03\x04"
+                ws_desktop.send_bytes(fake_audio)
+                assert ws_mobile.receive_bytes() == fake_audio
+
+                fake_video = PACKET_HEADER.pack(0x02, 4) + b"\xff\xd8\xff\xd9"
+                ws_mobile.send_bytes(fake_video)
+                assert ws_desktop.receive_bytes() == fake_video
+
+                # Người thứ 3 cùng mã phòng bị báo room_full và đóng kết nối
+                with client.websocket_connect("/api/v1/ws/call/DGT501?role=peer") as ws_third:
+                    full_pkt = ws_third.receive_bytes()
+                    assert json.loads(full_pkt[5:].decode("utf-8"))["type"] == "room_full"
+
+            # Khi Mobile ngắt -> Desktop nhận ngay relay_peer_left
+            left_pkt = ws_desktop.receive_bytes()
+            left_msg = json.loads(left_pkt[5:].decode("utf-8"))
+            assert left_msg["type"] == "relay_peer_left"
+            assert left_msg["room_id"] == "DGT501"

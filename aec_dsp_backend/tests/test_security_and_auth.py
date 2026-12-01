@@ -152,3 +152,38 @@ def test_structured_logging_request_id_and_rate_limiting() -> None:
         # 3. Probe /healthz/ luôn được miễn trừ rate limit
         r_hz = client.get("/healthz/")
         assert r_hz.status_code == 200
+
+
+def test_api_key_paired_positive_and_negative_on_call_relay() -> None:
+    """Cặp kiểm thử bảo mật Positive & Negative cho Cloud Call Relay WebSocket."""
+    from starlette.websockets import WebSocketDisconnect
+
+    from aec_dsp_backend.config.asgi import create_application
+    from aec_dsp_backend.config.settings import BackendSettings
+
+    settings = BackendSettings(
+        enable_udp_discovery=False,
+        api_key="relay-secret-2026",
+        dsp_worker_pool_size=2,
+    )
+    with TestClient(create_application(settings)) as client:
+        # Negative 1: Thiếu khóa -> bị từ chối (1008)
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/api/v1/ws/call/DGT501?role=desktop"):
+                pass
+
+        # Negative 2: Mã phòng không hợp lệ (chứa ký tự lạ) -> bị từ chối
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(
+                "/api/v1/ws/call/bad room!?role=desktop",
+                headers={"Token": "relay-secret-2026"},
+            ):
+                pass
+
+        # Positive: Đúng khóa và mã phòng hợp lệ -> kết nối thành công
+        with client.websocket_connect(
+            "/api/v1/ws/call/ROOM_01?role=desktop",
+            headers={"Token": "relay-secret-2026"},
+        ) as ws:
+            first_pkt = ws.receive_bytes()
+            assert first_pkt[0] == 0x03

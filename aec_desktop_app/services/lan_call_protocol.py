@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
+import select
 import socket
 import struct
 import threading
+import time
 
 MSG_AUDIO_PCM = 0x01
 MSG_VIDEO_JPEG = 0x02
@@ -24,6 +26,77 @@ def encode_packet(msg_type: int, payload: bytes) -> bytes:
     return HEADER_STRUCT.pack(msg_type & 0xFF, len(payload)) + payload
 
 
+def send_all_packet(
+    sock: socket.socket,
+    data: bytes,
+    *,
+    stop_event: threading.Event | None = None,
+    timeout_s: float = 8.0,
+) -> tuple[bool, str]:
+    """Gửi trọn vẹn 1 gói nhị phân qua TCP non-blocking/blocking bằng `select` (không ngắt oan khi Wi-Fi giật 0.5s)."""
+    view = memoryview(data)
+    total = len(data)
+    sent = 0
+    last_progress = time.monotonic()
+
+    while sent < total:
+        if stop_event is not None and stop_event.is_set():
+            return False, "stopped"
+        try:
+            _, writable, _ = select.select([], [sock], [], 0.25)
+        except (OSError, ValueError) as exc:
+            return False, f"Lỗi select gửi TCP: {exc}"
+        if not writable:
+            if time.monotonic() - last_progress >= timeout_s:
+                return False, f"Gửi TCP quá hạn ({timeout_s:.0f}s)"
+            continue
+        try:
+            n = sock.send(view[sent:])
+        except (BlockingIOError, InterruptedError, socket.timeout):
+            if time.monotonic() - last_progress >= timeout_s:
+                return False, f"Gửi TCP quá hạn ({timeout_s:.0f}s)"
+            continue
+        except OSError as exc:
+            return False, f"Lỗi gửi TCP: {exc}"
+        if n <= 0:
+            return False, "Kết nối gửi đã đóng"
+        sent += n
+        last_progress = time.monotonic()
+
+    return True, ""
+
+
+def _recv_exact_with_reason(
+    sock: socket.socket,
+    n_bytes: int,
+    *,
+    stop_event: threading.Event | None = None,
+) -> tuple[bytes | None, str]:
+    """Đọc đúng `n_bytes` từ TCP socket bằng `select`; trả kèm lý do nếu dừng/lỗi."""
+    chunks: list[bytes] = []
+    remaining = n_bytes
+    while remaining > 0:
+        if stop_event is not None and stop_event.is_set():
+            return None, "stopped"
+        try:
+            readable, _, _ = select.select([sock], [], [], 0.25)
+        except (OSError, ValueError) as exc:
+            return None, f"Lỗi select đọc TCP: {exc}"
+        if not readable:
+            continue
+        try:
+            chunk = sock.recv(remaining)
+        except (BlockingIOError, InterruptedError, socket.timeout):
+            continue
+        except OSError as exc:
+            return None, f"Lỗi đọc TCP: {exc}"
+        if not chunk:
+            return None, "Mobile đã đóng kết nối TCP"
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks), ""
+
+
 def recv_exact(
     sock: socket.socket,
     n_bytes: int,
@@ -31,22 +104,32 @@ def recv_exact(
     stop_event: threading.Event | None = None,
 ) -> bytes | None:
     """Đọc đúng `n_bytes` từ TCP socket; trả về `None` nếu kết nối đã đóng hoặc dừng."""
-    chunks: list[bytes] = []
-    remaining = n_bytes
-    while remaining > 0:
-        if stop_event is not None and stop_event.is_set():
-            return None
-        try:
-            chunk = sock.recv(remaining)
-        except socket.timeout:
-            continue
-        except OSError:
-            return None
-        if not chunk:
-            return None
-        chunks.append(chunk)
-        remaining -= len(chunk)
-    return b"".join(chunks)
+    data, _ = _recv_exact_with_reason(sock, n_bytes, stop_event=stop_event)
+    return data
+
+
+def read_packet_with_reason(
+    sock: socket.socket,
+    *,
+    stop_event: threading.Event | None = None,
+) -> tuple[tuple[int, bytes] | None, str]:
+    """Đọc trọn vẹn 1 bản tin nhị phân từ TCP socket kèm lý do nếu kết nối đóng."""
+    header, reason = _recv_exact_with_reason(
+        sock, HEADER_STRUCT.size, stop_event=stop_event
+    )
+    if header is None:
+        return None, reason
+    msg_type, payload_len = HEADER_STRUCT.unpack(header)
+    if payload_len > MAX_PACKET_SIZE:
+        return None, f"Gói tin sai kích thước ({payload_len} B)"
+    if payload_len == 0:
+        return (msg_type, b""), ""
+    payload, reason = _recv_exact_with_reason(
+        sock, payload_len, stop_event=stop_event
+    )
+    if payload is None:
+        return None, reason
+    return (msg_type, payload), ""
 
 
 def read_packet(
@@ -55,18 +138,8 @@ def read_packet(
     stop_event: threading.Event | None = None,
 ) -> tuple[int, bytes] | None:
     """Đọc trọn vẹn 1 bản tin nhị phân từ TCP socket."""
-    header = recv_exact(sock, HEADER_STRUCT.size, stop_event=stop_event)
-    if header is None:
-        return None
-    msg_type, payload_len = HEADER_STRUCT.unpack(header)
-    if payload_len > MAX_PACKET_SIZE:
-        return None
-    if payload_len == 0:
-        return msg_type, b""
-    payload = recv_exact(sock, payload_len, stop_event=stop_event)
-    if payload is None:
-        return None
-    return msg_type, payload
+    pkt, _ = read_packet_with_reason(sock, stop_event=stop_event)
+    return pkt
 
 
 def get_local_lan_ips() -> list[str]:

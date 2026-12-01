@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -83,10 +84,26 @@ class LanCallView(QWidget):
         )
         side_layout.addWidget(header)
 
-        # 1. Kết nối LAN
-        net_group = QGroupBox("1. Phòng gọi mạng LAN (Wi-Fi nội bộ)")
-        net_form = QFormLayout(net_group)
-        configure_responsive_form(net_form)
+        # 1. Kết nối phòng gọi (LAN nội bộ / Cloud Relay khác mạng)
+        net_group = QGroupBox("1. Phòng gọi (LAN nội bộ / Cloud Relay)")
+        net_layout = QVBoxLayout(net_group)
+        net_layout.setSpacing(6)
+
+        mode_form = QFormLayout()
+        configure_responsive_form(mode_form)
+        self.transport_mode_combo = QComboBox()
+        configure_responsive_combo(self.transport_mode_combo, min_chars=12)
+        self.transport_mode_combo.addItem("Mạng LAN nội bộ (Cùng Wi-Fi)", "lan")
+        self.transport_mode_combo.addItem("Cloud Relay (Khác mạng · 4G/5G ↔ Wi-Fi)", "cloud_relay")
+        self.transport_mode_combo.currentIndexChanged.connect(self._on_transport_mode_changed)
+        mode_form.addRow("Chế độ gọi:", self.transport_mode_combo)
+        net_layout.addLayout(mode_form)
+
+        # Panel chế độ LAN (Địa chỉ LAN + Cổng TCP)
+        self.lan_addr_panel = QWidget()
+        lan_form = QFormLayout(self.lan_addr_panel)
+        configure_responsive_form(lan_form)
+        lan_form.setContentsMargins(0, 0, 0, 0)
 
         self.lbl_lan_addr = QLabel("Đang dò IP LAN...")
         configure_wrapping_label(self.lbl_lan_addr, selectable=True)
@@ -94,13 +111,37 @@ class LanCallView(QWidget):
             "font-size: 14px; font-weight: 700; color: #1E3A8A; background: #EFF6FF;"
             "padding: 6px 8px; border-radius: 6px;"
         )
-        net_form.addRow("Địa chỉ LAN:", self.lbl_lan_addr)
+        lan_form.addRow("Địa chỉ LAN:", self.lbl_lan_addr)
 
         self.port_spin = QSpinBox()
         self.port_spin.setRange(1024, 65535)
         self.port_spin.setValue(8765)
-        net_form.addRow("Cổng TCP:", self.port_spin)
+        lan_form.addRow("Cổng TCP:", self.port_spin)
+        net_layout.addWidget(self.lan_addr_panel)
 
+        # Panel chế độ Cloud Relay (Mã phòng + Máy chủ Cloud đồng bộ từ Tab 1)
+        self.cloud_relay_panel = QWidget()
+        cloud_form = QFormLayout(self.cloud_relay_panel)
+        configure_responsive_form(cloud_form)
+        cloud_form.setContentsMargins(0, 0, 0, 0)
+
+        self.room_id_edit = QLineEdit("DGT501")
+        self.room_id_edit.setPlaceholderText("VD: DGT501")
+        self.room_id_edit.setMaxLength(32)
+        self.room_id_edit.setStyleSheet(
+            "font-size: 14px; font-weight: 700; color: #5B21B6; padding: 4px 8px;"
+        )
+        cloud_form.addRow("Mã phòng Cloud:", self.room_id_edit)
+
+        self.lbl_cloud_server = QLabel("Đồng bộ từ Tab 1")
+        configure_wrapping_label(self.lbl_cloud_server, selectable=True)
+        self.lbl_cloud_server.setStyleSheet("font-size: 11px; color: #475569;")
+        cloud_form.addRow("Máy chủ Cloud:", self.lbl_cloud_server)
+        self.cloud_relay_panel.setVisible(False)
+        net_layout.addWidget(self.cloud_relay_panel)
+
+        net_form = QFormLayout()
+        configure_responsive_form(net_form)
         self.in_dev_combo = QComboBox()
         self.out_dev_combo = QComboBox()
         configure_responsive_combo(self.in_dev_combo, min_chars=12)
@@ -120,6 +161,7 @@ class LanCallView(QWidget):
         configure_wrapping_label(self.lbl_conn_status)
         self.lbl_conn_status.setStyleSheet("color: #334155; font-size: 11px;")
         net_form.addRow(self.lbl_conn_status)
+        net_layout.addLayout(net_form)
         side_layout.addWidget(net_group)
 
         # 2. Điều khiển AEC nóng (Điểm nhấn khi trình diễn trước giảng viên)
@@ -324,6 +366,23 @@ class LanCallView(QWidget):
         )
         return bar
 
+    def _on_transport_mode_changed(self, _index: int) -> None:
+        is_cloud = self.is_cloud_relay_mode()
+        self.lan_addr_panel.setVisible(not is_cloud)
+        self.cloud_relay_panel.setVisible(is_cloud)
+        if not self._server_running:
+            self.btn_server.setText(
+                "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
+            )
+
+    def is_cloud_relay_mode(self) -> bool:
+        return str(self.transport_mode_combo.currentData() or "lan") == "cloud_relay"
+
+    def set_cloud_server_url(self, url: str) -> None:
+        cleaned = url.strip() or "Chưa cấu hình (kiểm tra Tab 1)"
+        self.lbl_cloud_server.setText(cleaned)
+        self.lbl_cloud_server.setToolTip(cleaned)
+
     def _on_aec_clicked(self, checked: bool) -> None:
         self._aec_enabled = checked
         self._apply_aec_button_style(checked)
@@ -379,7 +438,8 @@ class LanCallView(QWidget):
         extra = f"\nIP khác: {', '.join(ips[1:])}" if len(ips) > 1 else ""
         self.lbl_lan_addr.setText(f"{primary}:{port}{extra}")
 
-    def get_lan_call_config(self) -> LanCallConfig:
+    def get_lan_call_config(self, *, cloud_server_url: str = "") -> LanCallConfig:
+        mode = str(self.transport_mode_combo.currentData() or "lan")
         return LanCallConfig(
             port=int(self.port_spin.value()),
             filter_length=int(self.len_combo.currentText()),
@@ -392,6 +452,9 @@ class LanCallView(QWidget):
             mute_mic=self.btn_mute_toggle.isChecked(),
             in_device=self.in_dev_combo.currentData(),
             out_device=self.out_dev_combo.currentData(),
+            transport_mode=mode,
+            cloud_server_url=cloud_server_url.strip(),
+            cloud_room_id=self.room_id_edit.text().strip().upper() or "DGT501",
         )
 
     @staticmethod
@@ -423,35 +486,58 @@ class LanCallView(QWidget):
 
     def set_server_running(self, running: bool) -> None:
         self._server_running = running
+        self.transport_mode_combo.setEnabled(not running)
+        self.room_id_edit.setEnabled(not running)
         self.port_spin.setEnabled(not running)
         self.in_dev_combo.setEnabled(not running)
         self.out_dev_combo.setEnabled(not running)
+        is_cloud = self.is_cloud_relay_mode()
+        room_code = self.room_id_edit.text().strip().upper() or "DGT501"
         if running:
             self._peer_connected = False
             self._call_started_at = None
-            self.btn_server.setText("Ngắt Phòng Gọi LAN")
+            self.btn_server.setText(
+                "Đóng Phòng Cloud Relay" if is_cloud else "Ngắt Phòng Gọi LAN"
+            )
             self.btn_server.setStyleSheet(
                 "background: #B91C1C; color: white; font-size: 13px; font-weight: 700;"
                 "padding: 9px; border-radius: 6px;"
             )
-            self._set_call_banner("● Phòng đã mở — Đang chờ Mobile Flutter kết nối...", "#1D4ED8")
-            self.remote_video_lbl.setPixmap(QPixmap())
-            self.remote_video_lbl.setText(
-                "Phòng gọi LAN đã sẵn sàng\n\n"
-                "Mở tab 'Gọi LAN' trên điện thoại Mobile Flutter cùng mạng Wi-Fi để kết nối."
-            )
+            if is_cloud:
+                self._set_call_banner(
+                    f"● Phòng Cloud #{room_code} đã mở — Chờ Mobile Flutter nhập mã phòng...",
+                    "#6D28D9",
+                )
+                self.remote_video_lbl.setPixmap(QPixmap())
+                self.remote_video_lbl.setText(
+                    f"Phòng gọi Cloud Relay #{room_code} đã sẵn sàng\n\n"
+                    "Trên điện thoại Mobile Flutter (có thể dùng 4G/5G hoặc Wi-Fi khác):\n"
+                    f"Chọn tab 'Gọi LAN' → chuyển sang 'Cloud (Khác mạng)' → nhập mã '{room_code}' → Kết nối."
+                )
+            else:
+                self._set_call_banner(
+                    "● Phòng đã mở — Đang chờ Mobile Flutter kết nối...",
+                    "#1D4ED8",
+                )
+                self.remote_video_lbl.setPixmap(QPixmap())
+                self.remote_video_lbl.setText(
+                    "Phòng gọi LAN đã sẵn sàng\n\n"
+                    "Mở tab 'Gọi LAN' trên điện thoại Mobile Flutter cùng mạng Wi-Fi để kết nối."
+                )
         else:
             self._peer_connected = False
             self._call_started_at = None
-            self.btn_server.setText("Mở Phòng Gọi LAN")
+            self.btn_server.setText(
+                "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
+            )
             self.btn_server.setStyleSheet(
                 "background: #2563EB; color: white; font-size: 13px; font-weight: 700;"
                 "padding: 9px; border-radius: 6px;"
             )
-            self._set_call_banner("● Phòng gọi LAN đang đóng", "#334155")
+            self._set_call_banner("● Phòng gọi đang đóng", "#334155")
             self.remote_video_lbl.setPixmap(QPixmap())
             self.remote_video_lbl.setText(
-                "Phòng gọi đã đóng.\nBấm 'Mở Phòng Gọi LAN' để sẵn sàng nhận kết nối từ Mobile Flutter."
+                "Phòng gọi đã đóng.\nBấm mở phòng (LAN hoặc Cloud Relay) để nhận kết nối từ Mobile Flutter."
             )
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText("Camera đang tắt")
@@ -467,9 +553,13 @@ class LanCallView(QWidget):
             self.lbl_live_erle.setText("0.00 dB (AEC TẮT)")
             self.lbl_live_erle.setStyleSheet("font-size: 15px; font-weight: 800; color: #DC2626;")
 
-        self.lbl_dtd_state.setText(
-            "ĐANG NÓI ĐÈ (Khóa trọng số)" if metrics.dtd_active else "Đang học đáp ứng phòng"
-        )
+        if metrics.dtd_active:
+            dtd_text = "ĐANG NÓI ĐÈ (Khóa trọng số)"
+        elif metrics.estimated_delay_ms > 0.5:
+            dtd_text = f"Đang học đáp ứng phòng (căn trễ {metrics.estimated_delay_ms:.0f} ms)"
+        else:
+            dtd_text = "Đang học đáp ứng phòng"
+        self.lbl_dtd_state.setText(dtd_text)
 
         self.bar_far.setValue(_db_to_meter(metrics.far_rms_db))
         self.bar_far.setFormat(f"{metrics.far_rms_db:.0f} dB")

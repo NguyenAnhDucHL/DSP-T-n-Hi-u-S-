@@ -2,6 +2,7 @@ import AVFoundation
 import Flutter
 import UIKit
 import XCTest
+@testable import Runner
 
 class RunnerTests: XCTestCase {
 
@@ -61,6 +62,63 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(player.isPlaying)
 
     player.stop()
+    inputNode.removeTap(onBus: 0)
+    engine.stop()
+  }
+
+  func testLanAudioRingBufferAndSourceNodeResampling() throws {
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker])
+    try session.setActive(true)
+
+    let ring = LanAudioRingBuffer(capacity: 4800)
+    var pcm = Data(capacity: 256 * 2)
+    for i in 0..<256 {
+      let s = Int16(sin(2.0 * Double.pi * 440.0 * Double(i) / 16000.0) * 16000.0)
+      var le = s.littleEndian
+      pcm.append(Data(bytes: &le, count: 2))
+    }
+    ring.writeInt16LE(pcm)
+
+    var out48k = [Float](repeating: 0.0, count: 768)
+    out48k.withUnsafeMutableBufferPointer { ptr in
+      ring.readResampled(into: ptr.baseAddress!, frameCount: 768, outputSampleRate: 48000.0)
+    }
+    let energy = out48k.reduce(0.0) { $0 + Double($1 * $1) } / Double(out48k.count)
+    XCTAssertGreaterThan(energy, 0.05, "Ring buffer must output non-silent resampled audio")
+
+    // Đảm bảo AVAudioSourceNode + AVAudioEngine khởi chạy sạch cùng input tap
+    let engine = AVAudioEngine()
+    let inputNode = engine.inputNode
+    let outputNode = engine.outputNode
+    let mainMixer = engine.mainMixerNode
+    let outRate = max(16000.0, outputNode.inputFormat(forBus: 0).sampleRate)
+    let srcFmt = AVAudioFormat(
+      commonFormat: .pcmFormatFloat32,
+      sampleRate: outRate,
+      channels: 1,
+      interleaved: false
+    )!
+    let srcNode = AVAudioSourceNode(format: srcFmt) { _, _, frameCount, ablPtr -> OSStatus in
+      let abl = UnsafeMutableAudioBufferListPointer(ablPtr)
+      if let data = abl.first?.mData {
+        ring.readResampled(
+          into: data.assumingMemoryBound(to: Float.self),
+          frameCount: Int(frameCount),
+          outputSampleRate: outRate
+        )
+      }
+      return noErr
+    }
+    engine.attach(srcNode)
+    engine.connect(srcNode, to: mainMixer, format: srcFmt)
+    engine.connect(mainMixer, to: outputNode, format: nil)
+    let inFmt = inputNode.outputFormat(forBus: 0)
+    inputNode.installTap(onBus: 0, bufferSize: 512, format: inFmt) { _, _ in }
+    engine.prepare()
+    try engine.start()
+    XCTAssertTrue(engine.isRunning)
+
     inputNode.removeTap(onBus: 0)
     engine.stop()
   }

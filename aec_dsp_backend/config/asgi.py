@@ -15,6 +15,7 @@ from aec_dsp_backend.common.security_middleware import SecurityHeadersMiddleware
 from aec_dsp_backend.config.settings import BackendSettings
 from aec_dsp_backend.config.urls import register_urlpatterns
 from aec_dsp_backend.discovery.responder import DspBackendDiscoveryResponder
+from aec_dsp_backend.streaming.call_relay import CallRelayHub
 from aec_dsp_backend.studio.services import StudioExecutionService
 
 
@@ -58,6 +59,7 @@ def create_application(settings: BackendSettings | None = None) -> FastAPI:
     application.state.api_key = cfg.api_key
     application.state.studio_service = studio_service
     application.state.discovery_responder = discovery_responder
+    application.state.call_relay_hub = CallRelayHub()
 
     # Thứ tự middleware (lớp đăng ký sau bọc ngoài lớp trước):
     # StructuredLogging -> SecurityHeaders -> RateLimit -> CORS -> Router

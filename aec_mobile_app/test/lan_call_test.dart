@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:aec_mobile_app/app/app.dart';
 import 'package:aec_mobile_app/app/bootstrap.dart';
 import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
+import 'package:aec_mobile_app/features/lan_call/presentation/lan_call_screen.dart';
 
 void main() {
   group('LAN Call Binary Framing & TCP Socket Service', () {
@@ -110,10 +112,69 @@ void main() {
         await server.close();
       }
     });
+
+    test('LanCallSocketService kết nối Cloud Relay WebSocket truyền nhận nhị phân + Token',
+        () async {
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      String? capturedPath;
+      String? capturedRole;
+      String? capturedToken;
+      final serverGotAudio = Completer<Uint8List>();
+
+      httpServer.listen((HttpRequest req) async {
+        capturedPath = req.uri.path;
+        capturedRole = req.uri.queryParameters['role'];
+        capturedToken = req.headers.value('token');
+        final ws = await WebSocketTransformer.upgrade(req);
+        ws.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_joined',
+            'room_id': 'DGT501',
+            'peer_role': 'desktop',
+            'peers': 2,
+          }),
+        );
+        ws.listen((dynamic event) {
+          if (event is List<int> && !serverGotAudio.isCompleted) {
+            serverGotAudio.complete(Uint8List.fromList(event));
+          }
+        });
+      });
+
+      final socketService = LanCallSocketService();
+      final gotJoined = Completer<Map<String, dynamic>>();
+      socketService.onControlReceived.listen((map) {
+        if (!gotJoined.isCompleted) gotJoined.complete(map);
+      });
+
+      try {
+        await socketService.connectCloudRelay(
+          serverUrl: 'http://127.0.0.1:${httpServer.port}',
+          serverPort: httpServer.port,
+          roomId: 'dgt501',
+          apiKey: 'secret-relay',
+        );
+        expect(socketService.isConnected, isTrue);
+
+        final joined = await gotJoined.future.timeout(const Duration(seconds: 3));
+        expect(joined['type'], 'relay_peer_joined');
+        expect(capturedPath, '/api/v1/ws/call/DGT501');
+        expect(capturedRole, 'mobile');
+        expect(capturedToken, 'secret-relay');
+
+        socketService.sendAudioPcm(Uint8List.fromList([10, 20, 30, 40]));
+        final rawAudio = await serverGotAudio.future.timeout(const Duration(seconds: 3));
+        expect(rawAudio[0], LanPacketCodec.msgAudioPcm);
+      } finally {
+        await socketService.dispose();
+        await httpServer.close(force: true);
+      }
+    });
   });
 
   group('LAN Call UI — AppShell Tab 3 & Nút Bật/Tắt AEC nóng', () {
-    testWidgets('Chuyển sang tab Gọi LAN và bấm đảo công tắc Bật/Tắt AEC nóng', (tester) async {
+    testWidgets('Chuyển sang tab Gọi LAN, đảo công tắc AEC nóng và chuyển sang Cloud Relay',
+        (tester) async {
       final deps = await AppBootstrap.initialize(
         loadNativeCapabilities: false,
         autoConnectOnStart: false,
@@ -142,6 +203,24 @@ void main() {
 
       expect(deps.lanCallController.state.aecMode, MobileAecCallMode.hardware);
       expect(find.text('Mobile AEC: BẬT'), findsOneWidget);
+
+      // Chuyển sang chế độ Cloud (Khác mạng) -> hiện ô Mã phòng Cloud
+      final lanScrollable = find.descendant(
+        of: find.byType(LanCallScreen),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Cloud (Khác mạng)'),
+        250,
+        scrollable: lanScrollable,
+      );
+      await tester.ensureVisible(find.text('Cloud (Khác mạng)'));
+      await tester.pump();
+      await tester.tap(find.text('Cloud (Khác mạng)'));
+      await tester.pump();
+
+      expect(deps.lanCallController.state.transportMode, CallTransportMode.cloudRelay);
+      expect(find.text('Vào phòng & Gọi qua Cloud'), findsOneWidget);
     });
   });
 }

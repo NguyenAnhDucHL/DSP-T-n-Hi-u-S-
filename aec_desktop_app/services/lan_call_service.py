@@ -19,6 +19,8 @@ if _REPO_ROOT not in sys.path:
 from models.lan_call_models import LanCallConfig, LanCallMetrics  # noqa: E402
 
 from aec_dsp_core.services.streaming_service import StreamingPBFDAFAEC  # noqa: E402
+from services.cloud_call_transport import CloudRelayPeerTransport  # noqa: E402
+from services.http_api_client import DEFAULT_CLOUD_API_KEY, DEFAULT_CLOUD_DSP_URL  # noqa: E402
 from services.lan_call_media import FullDuplexAudioDriver, run_webcam_jpeg_loop  # noqa: E402
 from services.lan_call_protocol import (  # noqa: E402
     DISCOVERY_PROBE,
@@ -60,13 +62,22 @@ class LanCallService:
             on_tx_audio=self._on_driver_tx_audio,
             on_status=self._emit_status,
         )
-        self._transport = LanTcpPeerTransport(
+        self._lan_transport = LanTcpPeerTransport(
             on_peer_connected=self._on_peer_connected,
             on_peer_disconnected=self._on_peer_disconnected,
             on_rx_audio_pcm=self._on_rx_audio_pcm,
             on_rx_video_jpeg=self._on_rx_video_jpeg,
             on_rx_control_json=self._handle_control_json,
         )
+        self._cloud_transport = CloudRelayPeerTransport(
+            on_peer_connected=self._on_peer_connected,
+            on_peer_disconnected=self._on_peer_disconnected,
+            on_rx_audio_pcm=self._on_rx_audio_pcm,
+            on_rx_video_jpeg=self._on_rx_video_jpeg,
+            on_rx_control_json=self._handle_control_json,
+            on_status=self._emit_status,
+        )
+        self._transport: LanTcpPeerTransport | CloudRelayPeerTransport = self._lan_transport
 
         self._stop_event = threading.Event()
         self._state_lock = threading.Lock()
@@ -111,10 +122,24 @@ class LanCallService:
             on_tx_audio=self._on_driver_tx_audio,
             on_status=self._emit_status,
         )
-        self._bound_port = self._transport.start(
-            tcp_port=config.port,
-            discovery_port=config.discovery_port,
-        )
+
+        is_cloud = config.transport_mode == "cloud_relay"
+        if is_cloud:
+            self._transport = self._cloud_transport
+            server_url = config.cloud_server_url.strip() or DEFAULT_CLOUD_DSP_URL
+            api_key = config.cloud_api_key.strip() or DEFAULT_CLOUD_API_KEY
+            self._cloud_transport.start(
+                server_url=server_url,
+                room_id=config.cloud_room_id,
+                api_key=api_key,
+            )
+            self._bound_port = 0
+        else:
+            self._transport = self._lan_transport
+            self._bound_port = self._lan_transport.start(
+                tcp_port=config.port,
+                discovery_port=config.discovery_port,
+            )
 
         with self._state_lock:
             self._metrics = LanCallMetrics(
@@ -130,6 +155,14 @@ class LanCallService:
             self._audio_driver.start(config)
             if config.enable_video:
                 self._start_video_thread()
+
+        if is_cloud:
+            room_label = f"Cloud #{self._cloud_transport.room_id}"
+            self._emit_status(
+                f"Đã mở phòng Cloud Relay {room_label} — chờ Mobile Flutter nhập cùng mã phòng..."
+            )
+            self._emit_metrics()
+            return [room_label], 0
 
         ips = get_local_lan_ips()
         self._emit_status(
@@ -160,7 +193,8 @@ class LanCallService:
             self._transport.send_immediate(MSG_CONTROL_JSON, bye_payload)
         self._stop_event.set()
         self._audio_driver.stop()
-        self._transport.stop()
+        self._lan_transport.stop()
+        self._cloud_transport.stop()
         for t in self._aux_threads:
             t.join(timeout=0.8)
         self._aux_threads.clear()
@@ -243,7 +277,7 @@ class LanCallService:
             self._metrics.tx_audio_frames += 1
 
     def send_video_jpeg_frame(self, jpeg_bytes: bytes) -> None:
-        if not self._transport.has_peer or not jpeg_bytes or self._transport.tx_queue_size > 12:
+        if not self._transport.has_peer or not jpeg_bytes or self._transport.tx_queue_size > 8:
             return
         self._transport.send_frame(MSG_VIDEO_JPEG, jpeg_bytes)
         with self._state_lock:
@@ -266,6 +300,7 @@ class LanCallService:
             self._metrics.out_rms_db = out_db
             self._metrics.local_erle_db = erle_db
             self._metrics.dtd_active = dtd_active
+            self._metrics.estimated_delay_ms = self._aec.estimated_delay_ms
         self.send_audio_pcm_frame(tx_signal)
 
     def _on_local_webcam_jpeg(self, jpeg_bytes: bytes) -> None:
@@ -278,7 +313,7 @@ class LanCallService:
         self._audio_driver.clear_buffer()
         with self._state_lock:
             self._metrics.connected = True
-            self._metrics.peer_address = f"{peer_ip}:{peer_port}"
+            self._metrics.peer_address = f"{peer_ip}:{peer_port}" if peer_port > 0 else peer_ip
             self._metrics.rx_audio_frames = 0
             self._metrics.tx_audio_frames = 0
             self._metrics.rx_video_frames = 0
@@ -305,9 +340,14 @@ class LanCallService:
             self._metrics.out_rms_db = -60.0
             self._metrics.local_erle_db = 0.0
             self._metrics.dtd_active = False
+            self._metrics.estimated_delay_ms = 0.0
         if self._on_remote_video is not None:
             self._on_remote_video(b"")
-        self._emit_status(f"Cuộc gọi với Mobile ({peer_ip}) đã kết thúc — đang chờ kết nối mới...")
+        reason = self._transport.last_disconnect_reason
+        reason_note = f" ({reason})" if reason and reason != "stopped" else ""
+        self._emit_status(
+            f"Cuộc gọi với Mobile ({peer_ip}) đã kết thúc{reason_note} — đang chờ kết nối mới..."
+        )
         self._emit_metrics()
 
     def _on_rx_audio_pcm(self, payload: bytes) -> None:
@@ -331,7 +371,7 @@ class LanCallService:
         if not isinstance(msg, dict):
             return
         if msg.get("type") == "bye":
-            self._transport.close_peer(notify=True)
+            self._transport.close_peer(notify=True, reason="Mobile bấm kết thúc")
             return
         with self._state_lock:
             if "platform" in msg:

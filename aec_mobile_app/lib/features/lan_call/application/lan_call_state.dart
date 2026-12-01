@@ -14,8 +14,11 @@ enum LanCallConnectionStatus {
 class LanCallState {
   const LanCallState({
     this.connectionStatus = LanCallConnectionStatus.idle,
+    this.transportMode = CallTransportMode.lan,
     this.host = '',
     this.port = 8765,
+    this.roomId = 'DGT501',
+    this.cloudServerUrl = '',
     this.discoveredDesktops = const [],
     this.aecMode = MobileAecCallMode.hardware,
     this.speakerphone = true,
@@ -31,13 +34,16 @@ class LanCallState {
     this.txVideoFrames = 0,
     this.rxVideoFrames = 0,
     this.statusMessage =
-        'Bấm "Tìm máy tính trong LAN" hoặc nhập IP từ Desktop App rồi bấm Kết nối.',
+        'Chọn Wi-Fi LAN (cùng mạng) hoặc Cloud (khác mạng 4G/5G ↔ Wi-Fi) rồi bấm Kết nối.',
     this.errorMessage,
   });
 
   final LanCallConnectionStatus connectionStatus;
+  final CallTransportMode transportMode;
   final String host;
   final int port;
+  final String roomId;
+  final String cloudServerUrl;
   final List<DiscoveredDesktop> discoveredDesktops;
   final MobileAecCallMode aecMode;
   final bool speakerphone;
@@ -56,14 +62,18 @@ class LanCallState {
   final String? errorMessage;
 
   bool get isConnected => connectionStatus == LanCallConnectionStatus.connected;
+  bool get isCloudRelayMode => transportMode == CallTransportMode.cloudRelay;
   bool get isBusy =>
       connectionStatus == LanCallConnectionStatus.discovering ||
       connectionStatus == LanCallConnectionStatus.connecting;
 
   LanCallState copyWith({
     LanCallConnectionStatus? connectionStatus,
+    CallTransportMode? transportMode,
     String? host,
     int? port,
+    String? roomId,
+    String? cloudServerUrl,
     List<DiscoveredDesktop>? discoveredDesktops,
     MobileAecCallMode? aecMode,
     bool? speakerphone,
@@ -86,8 +96,11 @@ class LanCallState {
   }) {
     return LanCallState(
       connectionStatus: connectionStatus ?? this.connectionStatus,
+      transportMode: transportMode ?? this.transportMode,
       host: host ?? this.host,
       port: port ?? this.port,
+      roomId: roomId ?? this.roomId,
+      cloudServerUrl: cloudServerUrl ?? this.cloudServerUrl,
       discoveredDesktops: discoveredDesktops ?? this.discoveredDesktops,
       aecMode: aecMode ?? this.aecMode,
       speakerphone: speakerphone ?? this.speakerphone,

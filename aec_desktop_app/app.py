@@ -64,6 +64,7 @@ def create_application(
     lan_controller = LanCallController(
         view=view.lan_call_view,
         audio_service=audio_service,
+        server_panel=view.server_panel,
     )
     controller.lan_call_controller = lan_controller
     view.window_closing.connect(lan_controller.shutdown)

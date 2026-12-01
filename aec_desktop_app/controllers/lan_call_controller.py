@@ -5,7 +5,9 @@ from __future__ import annotations
 from models.lan_call_models import LanCallMetrics
 from PyQt5.QtCore import QObject, pyqtSignal
 from services.audio_io_service import AudioIOService
+from services.http_api_client import DEFAULT_CLOUD_DSP_URL
 from services.lan_call_service import LanCallService, get_local_lan_ips
+from views.backend_server_panel import BackendServerPanel
 from views.lan_call_view import LanCallView
 
 
@@ -23,10 +25,12 @@ class LanCallController(QObject):
         view: LanCallView,
         audio_service: AudioIOService | None = None,
         lan_service: LanCallService | None = None,
+        server_panel: BackendServerPanel | None = None,
         enable_hardware_io: bool = True,
     ) -> None:
         super().__init__()
         self.view = view
+        self.server_panel = server_panel
         self.audio_service = audio_service or AudioIOService()
         self.service = lan_service or LanCallService(
             on_metrics=self._metrics_signal.emit,
@@ -37,6 +41,13 @@ class LanCallController(QObject):
         )
 
         self._connect_signals()
+
+    def _resolve_cloud_url(self) -> str:
+        if self.server_panel is not None:
+            url = self.server_panel.get_server_url()
+            if url:
+                return url
+        return DEFAULT_CLOUD_DSP_URL
 
     def _connect_signals(self) -> None:
         self._metrics_signal.connect(self.view.update_metrics)
@@ -50,29 +61,42 @@ class LanCallController(QObject):
         self.view.reset_filter_requested.connect(self.handle_reset_filter)
         self.view.video_toggled.connect(self.handle_video_toggled)
         self.view.mute_toggled.connect(self.handle_mute_toggled)
+        if self.server_panel is not None:
+            self.server_panel.server_url_edit.textChanged.connect(
+                lambda _txt: self.view.set_cloud_server_url(self._resolve_cloud_url())
+            )
 
     def initialize(self) -> None:
-        """Hiển thị IP LAN hiện tại và danh sách thiết bị âm thanh."""
+        """Hiển thị IP LAN hiện tại, địa chỉ Cloud Relay và danh sách thiết bị âm thanh."""
         inputs, outputs = self.audio_service.list_devices()
         self.view.set_audio_devices(inputs, outputs)
-        cfg = self.view.get_lan_call_config()
+        self.view.set_cloud_server_url(self._resolve_cloud_url())
+        cfg = self.view.get_lan_call_config(cloud_server_url=self._resolve_cloud_url())
         self.view.set_lan_addresses(get_local_lan_ips(), cfg.port)
 
     def handle_toggle_server(self) -> None:
         if self.service.is_running:
             self.service.stop()
             self.view.set_server_running(False)
-            self.view.set_status("Đã đóng phòng gọi LAN.")
+            self.view.set_status("Đã đóng phòng gọi.")
             return
 
-        cfg = self.view.get_lan_call_config()
+        cloud_url = self._resolve_cloud_url()
+        self.view.set_cloud_server_url(cloud_url)
+        cfg = self.view.get_lan_call_config(cloud_server_url=cloud_url)
         try:
             ips, bound_port = self.service.start(cfg)
-            self.view.set_lan_addresses(ips, bound_port)
+            if cfg.transport_mode != "cloud_relay":
+                self.view.set_lan_addresses(ips, bound_port)
             self.view.set_server_running(True)
-        except OSError as exc:
+        except Exception as exc:
             self.view.set_server_running(False)
-            self.view.set_status(f"Không mở được cổng {cfg.port}: {exc}")
+            target = (
+                f"Cloud Relay #{cfg.cloud_room_id} ({cloud_url})"
+                if cfg.transport_mode == "cloud_relay"
+                else f"cổng {cfg.port}"
+            )
+            self.view.set_status(f"Không mở được phòng tại {target}: {exc}")
 
     def handle_aec_toggled(self, enabled: bool) -> None:
         self.service.update_live_config(enable_aec=enabled)

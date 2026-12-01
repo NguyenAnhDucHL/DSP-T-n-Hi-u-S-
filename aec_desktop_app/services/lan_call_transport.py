@@ -12,8 +12,9 @@ from services.lan_call_protocol import (
     MSG_CONTROL_JSON,
     MSG_VIDEO_JPEG,
     encode_packet,
-    read_packet,
+    read_packet_with_reason,
     run_udp_discovery_loop,
+    send_all_packet,
 )
 
 
@@ -40,10 +41,16 @@ class LanTcpPeerTransport:
         self._client_sock: socket.socket | None = None
         self._client_ip: str = ""
         self._client_lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._last_disconnect_reason: str = ""
         self._tx_queue: queue.Queue[bytes] = queue.Queue(maxsize=48)
         self._stop_event = threading.Event()
         self._threads: list[threading.Thread] = []
         self._bound_port: int = 0
+
+    @property
+    def last_disconnect_reason(self) -> str:
+        return self._last_disconnect_reason
 
     @property
     def bound_port(self) -> int:
@@ -133,12 +140,14 @@ class LanTcpPeerTransport:
             except (queue.Empty, queue.Full):
                 pass
 
-    def close_peer(self, *, notify: bool = False) -> None:
+    def close_peer(self, *, notify: bool = False, reason: str = "") -> None:
         with self._client_lock:
             sock = self._client_sock
             peer_ip = self._client_ip
             self._client_sock = None
             self._client_ip = ""
+            if reason:
+                self._last_disconnect_reason = reason
         self.clear_queue()
         if sock is not None:
             for fn in (lambda s: s.shutdown(socket.SHUT_RDWR), lambda s: s.close()):
@@ -149,13 +158,14 @@ class LanTcpPeerTransport:
             if notify and peer_ip and not self._stop_event.is_set():
                 self._on_peer_disconnected(peer_ip)
 
-    def _disconnect_if_current(self, conn: socket.socket) -> None:
+    def _disconnect_if_current(self, conn: socket.socket, *, reason: str = "") -> None:
         with self._client_lock:
             if self._client_sock is not conn:
                 return
             peer_ip = self._client_ip
             self._client_sock = None
             self._client_ip = ""
+            self._last_disconnect_reason = reason
         self.clear_queue()
         for fn in (lambda s: s.shutdown(socket.SHUT_RDWR), lambda s: s.close()):
             try:
@@ -171,10 +181,12 @@ class LanTcpPeerTransport:
             sock = self._client_sock
         if sock is None:
             return
-        try:
-            sock.sendall(encode_packet(msg_type, payload))
-        except OSError:
-            pass
+        with self._send_lock:
+            send_all_packet(
+                sock,
+                encode_packet(msg_type, payload),
+                timeout_s=0.35,
+            )
 
     def _accept_loop(self) -> None:
         srv = self._server_sock
@@ -189,7 +201,8 @@ class LanTcpPeerTransport:
                 break
             try:
                 conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                conn.settimeout(0.5)
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                conn.setblocking(False)
             except OSError:
                 pass
 
@@ -198,13 +211,16 @@ class LanTcpPeerTransport:
             with self._client_lock:
                 self._client_sock = conn
                 self._client_ip = peer_ip
+                self._last_disconnect_reason = ""
             self._on_peer_connected(peer_ip, int(addr[1]))
             self._recv_loop(conn)
 
     def _recv_loop(self, conn: socket.socket) -> None:
+        disconnect_reason = ""
         while not self._stop_event.is_set():
-            pkt = read_packet(conn, stop_event=self._stop_event)
+            pkt, reason = read_packet_with_reason(conn, stop_event=self._stop_event)
             if pkt is None:
+                disconnect_reason = reason
                 break
             msg_type, payload = pkt
             if msg_type == MSG_AUDIO_PCM and len(payload) >= 2:
@@ -214,7 +230,7 @@ class LanTcpPeerTransport:
             elif msg_type == MSG_CONTROL_JSON and payload:
                 self._on_rx_control_json(payload)
 
-        self._disconnect_if_current(conn)
+        self._disconnect_if_current(conn, reason=disconnect_reason)
 
     def _tx_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -226,7 +242,12 @@ class LanTcpPeerTransport:
                 sock = self._client_sock
             if sock is None:
                 continue
-            try:
-                sock.sendall(packet)
-            except OSError:
-                self._disconnect_if_current(sock)
+            with self._send_lock:
+                ok, err_reason = send_all_packet(
+                    sock,
+                    packet,
+                    stop_event=self._stop_event,
+                    timeout_s=8.0,
+                )
+            if not ok and not self._stop_event.is_set():
+                self._disconnect_if_current(sock, reason=err_reason)
