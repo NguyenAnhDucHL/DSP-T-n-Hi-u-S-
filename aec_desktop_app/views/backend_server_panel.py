@@ -19,7 +19,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from views.responsive_helpers import configure_responsive_combo, configure_wrapping_label
+from views.responsive_helpers import (
+    configure_responsive_combo,
+    configure_wrapping_label,
+)
 
 
 class BackendServerPanel(QGroupBox):

@@ -3,7 +3,7 @@
 Hội tụ toàn bộ URL của các miền chức năng:
 - `discovery.urls`: `/healthz/`, `/api/v1/health`
 - `studio.urls`   : `/api/v1/demo/generate`, `/api/v1/aec/process`, `/api/v1/aec/demo-and-process`
-- `streaming.urls`: `WS /api/v1/ws/stream-aec`
+- `streaming.urls`: `WS /api/v1/ws/stream-aec`, `WS /api/v1/ws/call/{room_id}`
 - OpenAPI Schema & Docs chuẩn `django-crm`: `/schema/`, `/swagger-ui/`, `/api/schema/redoc/`
 """
 
