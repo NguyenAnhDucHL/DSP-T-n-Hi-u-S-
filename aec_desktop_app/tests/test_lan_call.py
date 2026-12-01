@@ -520,3 +520,24 @@ def test_lan_call_view_clears_frozen_pixmap_when_peer_video_off() -> None:
     view.update_remote_video(valid_jpeg)
     assert view.remote_video_lbl.pixmap() is not None
     assert not view.remote_video_lbl.pixmap().isNull()
+
+    # Kiểm tra nút Tắt/Bật ngay trong khung Camera Desktop đồng bộ 1-1 với nút cột trái
+    emitted_states: list[bool] = []
+    view.video_toggled.connect(emitted_states.append)
+    view.update_local_video(valid_jpeg)
+    assert view.local_video_lbl.pixmap() is not None
+    assert not view.local_video_lbl.pixmap().isNull()
+
+    view.btn_local_cam_toggle.click()
+    assert emitted_states == [False]
+    assert view.btn_video_toggle.isChecked() is False
+    assert view.btn_local_cam_toggle.isChecked() is False
+    assert "Bật lại Camera Desktop" in view.btn_local_cam_toggle.text()
+    assert view.local_video_lbl.pixmap() is None or view.local_video_lbl.pixmap().isNull()
+    assert "Camera Desktop đang TẮT" in view.local_video_lbl.text()
+
+    view.btn_local_cam_toggle.click()
+    assert emitted_states == [False, True]
+    assert view.btn_video_toggle.isChecked() is True
+    assert view.btn_local_cam_toggle.isChecked() is True
+    assert "Tắt Camera Desktop" in view.btn_local_cam_toggle.text()

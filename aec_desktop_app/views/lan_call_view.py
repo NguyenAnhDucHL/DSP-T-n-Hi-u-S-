@@ -306,20 +306,28 @@ class LanCallView(QWidget):
         bottom_row.setSpacing(10)
 
         local_box = QGroupBox("Camera Desktop (Của bạn)")
-        local_box.setMinimumHeight(160)
+        local_box.setMinimumHeight(170)
         local_v = QVBoxLayout(local_box)
+        local_v.setSpacing(6)
         self.local_video_lbl = QLabel("Camera đang chờ mở phòng gọi")
         self.local_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.local_video_lbl.setWordWrap(True)
-        self.local_video_lbl.setMinimumSize(200, 140)
-        self.local_video_lbl.setMaximumSize(360, 240)
+        self.local_video_lbl.setMinimumSize(200, 120)
+        self.local_video_lbl.setMaximumSize(360, 220)
         self.local_video_lbl.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
         )
         self.local_video_lbl.setStyleSheet(
             "background: #1E293B; color: #94A3B8; font-size: 12px; border-radius: 6px; padding: 8px;"
         )
-        local_v.addWidget(self.local_video_lbl)
+        local_v.addWidget(self.local_video_lbl, stretch=1)
+
+        self.btn_local_cam_toggle = QPushButton()
+        self.btn_local_cam_toggle.setCheckable(True)
+        self.btn_local_cam_toggle.setChecked(True)
+        self.btn_local_cam_toggle.clicked.connect(self._on_video_clicked)
+        local_v.addWidget(self.btn_local_cam_toggle)
+        self._apply_video_buttons_style(True)
         bottom_row.addWidget(local_box)
 
         guide_box = QGroupBox("Kịch bản Demo AEC trực tiếp")
@@ -389,12 +397,39 @@ class LanCallView(QWidget):
         self._apply_aec_button_style(checked)
         self.aec_toggled.emit(checked)
 
+    def _apply_video_buttons_style(self, enabled: bool) -> None:
+        self.btn_video_toggle.blockSignals(True)
+        self.btn_video_toggle.setChecked(enabled)
+        self.btn_video_toggle.setText("Camera: BẬT" if enabled else "Camera: TẮT")
+        self.btn_video_toggle.setStyleSheet(
+            "background: #0F766E; color: white; font-weight: 700; padding: 6px 8px; border-radius: 5px;"
+            if enabled
+            else "background: #DC2626; color: white; font-weight: 700; padding: 6px 8px; border-radius: 5px;"
+        )
+        self.btn_video_toggle.blockSignals(False)
+
+        self.btn_local_cam_toggle.blockSignals(True)
+        self.btn_local_cam_toggle.setChecked(enabled)
+        self.btn_local_cam_toggle.setText(
+            "Tắt Camera Desktop" if enabled else "Bật lại Camera Desktop"
+        )
+        self.btn_local_cam_toggle.setStyleSheet(
+            "background: #475569; color: white; font-size: 12px; font-weight: 700;"
+            "padding: 6px 10px; border-radius: 5px;"
+            if enabled
+            else "background: #059669; color: white; font-size: 12px; font-weight: 700;"
+            "padding: 6px 10px; border-radius: 5px;"
+        )
+        self.btn_local_cam_toggle.blockSignals(False)
+
     def _on_video_clicked(self, checked: bool) -> None:
         self._video_enabled = checked
-        self.btn_video_toggle.setText("Camera: BẬT" if checked else "Camera: TẮT")
+        self._apply_video_buttons_style(checked)
         if not checked:
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText("Camera Desktop đang TẮT")
+        elif self._server_running:
+            self.local_video_lbl.setText("Đang mở lại Webcam Desktop...")
         self.video_toggled.emit(checked)
 
     def _on_mute_clicked(self, checked: bool) -> None:
@@ -474,15 +509,18 @@ class LanCallView(QWidget):
     def _show_call_ended_screen(self, peer_label: str, duration_sec: float) -> None:
         ended_at = datetime.now().strftime("%H:%M:%S")
         dur_str = self._format_call_duration(duration_sec)
+        is_cloud = self.is_cloud_relay_mode()
+        call_kind = "Cloud Relay" if is_cloud else "LAN"
+        close_btn_label = "Đóng Phòng Cloud Relay" if is_cloud else "Ngắt Phòng Gọi LAN"
         self._set_call_banner(
             f"● CUỘC GỌI ĐÃ KẾT THÚC · {ended_at} (Thời lượng {dur_str})",
             "#B45309",
         )
         self.remote_video_lbl.setPixmap(QPixmap())
         self.remote_video_lbl.setText(
-            "Cuộc gọi LAN đã kết thúc\n\n"
+            f"Cuộc gọi {call_kind} đã kết thúc\n\n"
             f"{peer_label} đã ngắt kết nối lúc {ended_at} · Thời lượng: {dur_str}\n"
-            "Phòng gọi vẫn mở — sẵn sàng nhận cuộc gọi mới hoặc bấm 'Ngắt Phòng Gọi LAN'."
+            f"Phòng gọi vẫn mở — sẵn sàng nhận cuộc gọi mới hoặc bấm '{close_btn_label}'."
         )
 
     def set_server_running(self, running: bool) -> None:
@@ -498,6 +536,10 @@ class LanCallView(QWidget):
             self._peer_connected = False
             self._peer_video_enabled = True
             self._call_started_at = None
+            self.local_video_lbl.setPixmap(QPixmap())
+            self.local_video_lbl.setText(
+                "Đang mở Webcam Desktop..." if self._video_enabled else "Camera Desktop đang TẮT"
+            )
             self.btn_server.setText(
                 "Đóng Phòng Cloud Relay" if is_cloud else "Ngắt Phòng Gọi LAN"
             )
