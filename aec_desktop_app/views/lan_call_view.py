@@ -60,7 +60,10 @@ class LanCallView(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setFixedWidth(385)
+        # Nội dung cột trái tự xuống dòng / co lại theo chiều ngang -> không bao giờ tràn & bị cắt
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setMinimumWidth(380)
+        scroll.setMaximumWidth(440)
 
         sidebar = QWidget()
         side_layout = QVBoxLayout(sidebar)
@@ -68,6 +71,7 @@ class LanCallView(QWidget):
         side_layout.setSpacing(10)
 
         header = QLabel("Gọi Video & Thoại LAN\nDemo AEC Trực Tiếp (Desktop ↔ Mobile Flutter)")
+        header.setWordWrap(True)
         header.setStyleSheet(
             "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #0F766E;"
             "padding: 12px; border-radius: 8px;"
@@ -80,6 +84,7 @@ class LanCallView(QWidget):
 
         self.lbl_lan_addr = QLabel("Đang dò IP LAN...")
         self.lbl_lan_addr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_lan_addr.setWordWrap(True)
         self.lbl_lan_addr.setStyleSheet(
             "font-size: 14px; font-weight: 700; color: #1E3A8A; background: #EFF6FF;"
             "padding: 6px 8px; border-radius: 6px;"
@@ -93,6 +98,12 @@ class LanCallView(QWidget):
 
         self.in_dev_combo = QComboBox()
         self.out_dev_combo = QComboBox()
+        for combo in (self.in_dev_combo, self.out_dev_combo):
+            # Tên thiết bị Windows rất dài: không để combo kéo giãn cả cột trái
+            combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            combo.setMinimumContentsLength(14)
         net_form.addRow("Micro vào:", self.in_dev_combo)
         net_form.addRow("Loa phát:", self.out_dev_combo)
 
@@ -302,13 +313,13 @@ class LanCallView(QWidget):
 
     def _apply_aec_button_style(self, enabled: bool) -> None:
         if enabled:
-            self.btn_aec_toggle.setText("AEC ĐANG BẬT · KHỬ TIẾNG VỌNG")
+            self.btn_aec_toggle.setText("AEC ĐANG BẬT\nKhử tiếng vọng")
             self.btn_aec_toggle.setStyleSheet(
                 "background: #059669; color: white; font-size: 13px; font-weight: 800;"
                 "padding: 11px; border-radius: 7px;"
             )
         else:
-            self.btn_aec_toggle.setText("AEC ĐANG TẮT · NGHE TIẾNG VỌNG GỐC")
+            self.btn_aec_toggle.setText("AEC ĐANG TẮT\nNghe tiếng vọng gốc")
             self.btn_aec_toggle.setStyleSheet(
                 "background: #DC2626; color: white; font-size: 13px; font-weight: 800;"
                 "padding: 11px; border-radius: 7px;"
@@ -330,7 +341,7 @@ class LanCallView(QWidget):
 
     def set_lan_addresses(self, ips: list[str], port: int) -> None:
         primary = ips[0] if ips else "127.0.0.1"
-        extra = f" (khác: {', '.join(ips[1:])})" if len(ips) > 1 else ""
+        extra = f"\nIP khác: {', '.join(ips[1:])}" if len(ips) > 1 else ""
         self.lbl_lan_addr.setText(f"{primary}:{port}{extra}")
 
     def get_lan_call_config(self) -> LanCallConfig:

@@ -559,7 +559,8 @@ Desktop hiện có 3 tab:
 | 5 | `fd59069` | feat | Model + Service + View + Controller | Tách "Nơi thực thi" và "Hậu lọc + thời gian hậu lọc" |
 | 6 | `2b2136f` | feat | Cả 4 tầng (tab mới) | Tab 3 Live Streaming 16 ms: WebSocket lên Server, tự dự phòng cục bộ |
 | 7 | `a509245` | fix | Entry `app.py` + `tflite_preload.py` + tests | Nạp LiteRT trước PyQt5, tránh crash trên Windows |
-| 8 | *(commit ghi mục 9–10)* | docs | Tài liệu | Thêm nhật ký commit và bảng đối chiếu Desktop – Mobile |
+| 8 | `00a6022` | docs | Tài liệu | Thêm nhật ký commit và bảng đối chiếu Desktop – Mobile |
+| 9 | *(commit sửa giao diện Tab 2)* | fix | View: `views/lan_call_view.py` | Cột trái Tab 2 (Gọi LAN) không còn bị tràn và cắt chữ |
 
 ### 9.3. Chi tiết từng commit
 
@@ -625,6 +626,18 @@ Desktop hiện có 3 tab:
   - `app.py` gọi `preload_tflite_runtime()` trước mọi lệnh import PyQt5.
   - File mới `tests/conftest.py` làm tương tự cho bộ test.
 - **Kiểm chứng:** `tests/test_tflite_qt_preload.py` chạy trong tiến trình con, đúng thứ tự import của app, và xử lý Neural trong `QThread`. Có bản sửa thì pass; bỏ bản sửa thì tiến trình con chết với mã `0xC0000005`. Smoke test `app.py` khi Server tắt: tự dự phòng, Neural chạy được, ERLE +15,46 dB. Desktop 22/22 pass.
+
+#### Commit 9 — fix(desktop): cột trái Tab 2 Gọi LAN bị tràn, cắt chữ
+
+- **Vấn đề:** cột điều khiển bên trái bị khóa cứng 385 px. Ba thành phần rộng hơn mức đó: dòng "Địa chỉ LAN" (in mọi IP trên một dòng), nút "AEC ĐANG BẬT · KHỬ TIẾNG VỌNG" và ô chọn Micro/Loa (tên thiết bị Windows rất dài). Kết quả là toàn bộ nội dung rộng tới 564 px, bị đẩy sang phải và cắt mất chữ; nút "Mở Phòng Gọi LAN" và "Reset" cũng bị lệch.
+- **Sửa ở đâu (chỉ tầng View):** `views/lan_call_view.py`
+  - Cột trái: bỏ chiều rộng cố định, cho co giãn trong khoảng 380–440 px và tắt thanh cuộn ngang.
+  - Địa chỉ LAN: IP chính ở dòng đầu, các IP khác xuống dòng "IP khác: ...", nhãn tự xuống dòng.
+  - Nút AEC: chia 2 dòng ("AEC ĐANG BẬT / Khử tiếng vọng", "AEC ĐANG TẮT / Nghe tiếng vọng gốc").
+  - Ô Micro/Loa: không tự kéo giãn theo tên thiết bị (`AdjustToMinimumContentsLengthWithIcon`); bấm vào vẫn xem đủ tên.
+  - Tiêu đề xanh tự xuống dòng, phòng khi Windows bật phóng to chữ 125–150%.
+- **Kiểm chứng:** dựng Tab 2 trên nền Windows thật với tên thiết bị dài và 4 IP: nội dung cột trái rộng 395 px, vừa khít khung 395 px (trước khi sửa là 564 px trong khung 385 px). Ruff sạch, desktop 22/22 pass, `test_dsp_aec.py` PASS.
+- **Ghi chú môi trường:** nếu `python app.py` báo `No module named 'httpx'` thì Python đang thiếu thư viện mà bản refactor của `main` mới thêm. Chạy `python -m pip install -e .` trong thư mục `aec_desktop_app`, hoặc `python -m pip install httpx websockets ai-edge-litert`.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 
