@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from models.aec_models import AECConfig, AECResult, AudioDeviceInfo
+from models.aec_models import AECConfig, AECResult, AECRunResult, AudioDeviceInfo
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QCloseEvent
 from PyQt5.QtWidgets import (
@@ -236,6 +236,8 @@ class MainWindowView(QMainWindow):
         self.lbl_delay = QLabel("—")
         self.lbl_dtd = QLabel("—")
         self.lbl_time = QLabel("—")
+        self.lbl_postfilter = QLabel("—")
+        self.lbl_postfilter.setWordWrap(True)
         self.lbl_backend = QLabel("—")
         self.lbl_backend.setWordWrap(True)
         self.lbl_backend.setStyleSheet("font-size: 11px; color: #475569;")
@@ -243,6 +245,7 @@ class MainWindowView(QMainWindow):
         met_form.addRow("Độ trễ ước lượng:", self.lbl_delay)
         met_form.addRow("Khung nói đè (DTD):", self.lbl_dtd)
         met_form.addRow("Thời gian chạy:", self.lbl_time)
+        met_form.addRow("Hậu lọc:", self.lbl_postfilter)
         met_form.addRow("Nơi thực thi DSP:", self.lbl_backend)
         side_layout.addWidget(met_group)
 
@@ -348,7 +351,9 @@ class MainWindowView(QMainWindow):
         self.lbl_delay.setText(f"{result.delay_samples} mẫu ({delay_ms:.1f} ms)")
         self.lbl_dtd.setText(f"{result.dtd_ratio_pct:.1f} %")
         self.lbl_time.setText(f"{result.elapsed_ms:.1f} ms")
-        self.lbl_backend.setText(result.postfilter_backend)
+        self.lbl_postfilter.setText(f"{result.postfilter_backend} · {result.postfilter_ms:.1f} ms")
+        origin = result.execution_origin if isinstance(result, AECRunResult) else "—"
+        self.lbl_backend.setText(origin)
         self.canvas.plot_result(result, sample_rate)
 
     def ask_open_wav_path(self) -> str:

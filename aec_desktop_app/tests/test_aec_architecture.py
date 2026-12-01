@@ -24,7 +24,12 @@ for _p in (_APP_DIR, _REPO_ROOT):
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import dsp_aec  # noqa: E402
-from models.aec_models import AECConfig, AudioSessionState  # noqa: E402
+from models.aec_models import (  # noqa: E402
+    OFFLINE_LOCAL_ORIGIN,
+    AECConfig,
+    AECRunResult,
+    AudioSessionState,
+)
 from services.audio_io_service import AudioIOService  # noqa: E402
 
 from aec_dsp_core import (  # noqa: E402
@@ -155,6 +160,10 @@ def test_mvc_controller_and_view() -> None:
     assert controller.state.last_result is not None
     assert controller.state.last_result.erle_db > 8.0
     assert "dB" in view.lbl_erle.text()
+    assert isinstance(controller.state.last_result, AECRunResult)
+    assert controller.state.last_result.execution_origin == OFFLINE_LOCAL_ORIGIN
+    assert view.lbl_backend.text() == OFFLINE_LOCAL_ORIGIN
+    assert view.lbl_postfilter.text().endswith(" ms")
 
     # Giả lập người dùng đổi thuật toán sang NLMS và bấm nút chạy
     view.engine_combo.setCurrentText("NLMS")
@@ -180,7 +189,14 @@ def test_mvc_controller_and_view() -> None:
         assert r_controller.remote_online is True
         assert r_controller.state.last_result is not None
         assert r_controller.state.last_result.erle_db > 12.0
-        assert "@" in r_controller.state.last_result.postfilter_backend
+        remote_result = r_controller.state.last_result
+        assert isinstance(remote_result, AECRunResult)
+        # Nguồn thực thi tách riêng khỏi nhãn hậu lọc (giống Mobile `executionOrigin`)
+        assert remote_result.execution_origin.startswith("Cloud DSP (")
+        assert "http://dsp.example.com/aec-dsp" in remote_result.execution_origin
+        assert "@" not in remote_result.postfilter_backend
+        assert r_view.lbl_backend.text() == remote_result.execution_origin
+        assert remote_result.postfilter_backend in r_view.lbl_postfilter.text()
         assert "Trực tuyến" in r_view.lbl_server_status.text()
 
         # Đổi sang Wiener STFT trên giao diện và chạy lại qua Backend API (bất đồng bộ QThread)

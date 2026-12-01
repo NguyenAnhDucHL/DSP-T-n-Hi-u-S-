@@ -20,7 +20,13 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from models.aec_models import AECConfig, AECResult, AudioSessionState  # noqa: E402
+from models.aec_models import (  # noqa: E402
+    OFFLINE_LOCAL_ORIGIN,
+    AECConfig,
+    AECResult,
+    AECRunResult,
+    AudioSessionState,
+)
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.dsp_api_client import DspApiClient  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
@@ -209,7 +215,9 @@ class AECController(QObject):
                 x_far, d_mic = existing_far, existing_mic
                 src_msg = None
 
-            result = self.aec_service.process(x_far, d_mic, config)
+            result = AECRunResult.from_core(
+                self.aec_service.process(x_far, d_mic, config), OFFLINE_LOCAL_ORIGIN
+            )
             return _PipelineTaskOutcome(
                 remote_online=False,
                 server_badge=fallback_badge,

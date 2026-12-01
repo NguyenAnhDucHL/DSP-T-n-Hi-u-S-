@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 import numpy as np
-from models.aec_models import AECConfig, AECResult, DiscoveredDspServer
+from models.aec_models import AECConfig, AECRunResult, DiscoveredDspServer
 
 from services.http_api_client import (
     DEFAULT_CLOUD_API_KEY,
@@ -158,7 +158,7 @@ class DspApiClient:
         x_far: np.ndarray,
         d_mic: np.ndarray,
         config: AECConfig,
-    ) -> AECResult:
+    ) -> AECRunResult:
         """`POST /api/v1/aec/process` — Gửi PCM16 lên Server chạy chuỗi Neural-Hybrid AEC."""
         postfilter_mode = self._normalize_postfilter_mode(config)
         data = self._http.post_json(
@@ -183,10 +183,8 @@ class DspApiClient:
         )
         num_samples = int(data["num_samples"])
         exec_host = str(data.get("execution_host", "remote"))
-        raw_backend = str(data.get("postfilter_backend", postfilter_mode))
-        annotated_backend = f"{raw_backend} @ {exec_host}"
 
-        return AECResult(
+        return AECRunResult(
             x_far=decode_pcm16_b64(str(data["x_far_pcm16_b64"])),
             d_mic=decode_pcm16_b64(str(data["d_mic_pcm16_b64"])),
             e_out=decode_pcm16_b64(str(data["e_out_pcm16_b64"])),
@@ -199,8 +197,9 @@ class DspApiClient:
             erle_db=float(data["erle_db"]),
             dtd_ratio_pct=float(data["dtd_ratio_pct"]),
             elapsed_ms=float(data["elapsed_ms"]),
-            postfilter_backend=annotated_backend,
+            postfilter_backend=str(data.get("postfilter_backend", postfilter_mode)),
             postfilter_ms=float(data.get("postfilter_ms", 0.0)),
+            execution_origin=f"Cloud DSP ({exec_host} · {self._http.base_url})",
         )
 
 

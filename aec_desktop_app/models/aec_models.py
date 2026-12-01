@@ -7,7 +7,7 @@ và bổ sung DTO phiên âm thanh riêng của Desktop (`AudioDeviceInfo`, `Aud
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,25 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from aec_dsp_core.models import AECConfig, AECResult  # noqa: E402
+
+OFFLINE_LOCAL_ORIGIN = "Offline Python Local (aec_dsp_core)"
+
+
+@dataclass
+class AECRunResult(AECResult):
+    """`AECResult` kèm nguồn thực thi thực tế (tương đương Dart `AecResult.executionOrigin`).
+
+    `execution_origin` ghi trung thực nơi chạy DSP: `Cloud DSP (<host> · <url>)` khi Server xử lý,
+    hoặc `Offline Python Local (aec_dsp_core)` khi chạy cục bộ / dự phòng.
+    """
+
+    execution_origin: str = OFFLINE_LOCAL_ORIGIN
+
+    @classmethod
+    def from_core(cls, result: AECResult, execution_origin: str) -> AECRunResult:
+        """Gắn nhãn nguồn thực thi cho 1 kết quả `AECResult` trả về từ `aec_dsp_core`."""
+        values = {f.name: getattr(result, f.name) for f in fields(AECResult)}
+        return cls(**values, execution_origin=execution_origin)
 
 
 @dataclass(frozen=True)
@@ -61,8 +80,10 @@ class DiscoveredDspServer:
 
 
 __all__ = [
+    "OFFLINE_LOCAL_ORIGIN",
     "AECConfig",
     "AECResult",
+    "AECRunResult",
     "AudioDeviceInfo",
     "AudioSessionState",
     "DiscoveredDspServer",
