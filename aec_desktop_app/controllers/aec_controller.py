@@ -22,7 +22,7 @@ if _REPO_ROOT not in sys.path:
 
 from models.aec_models import AECConfig, AECResult, AudioSessionState  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
-from services.dsp_api_client import DspApiClient, RemoteServerHealth  # noqa: E402
+from services.dsp_api_client import DspApiClient  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 
 from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
@@ -148,11 +148,6 @@ class AECController(QObject):
         self.view.set_backend_mode(self.use_remote_backend)
         self._schedule_pipeline(regenerate_demo=True)
 
-    @staticmethod
-    def _format_health_badge(health: RemoteServerHealth) -> str:
-        kb = max(1, round(health.neural_model_bytes / 1024))
-        return f"Trực tuyến · {health.hostname} · {health.neural_backend} ({kb} KB)"
-
     def _build_pipeline_job(
         self,
         *,
@@ -170,8 +165,7 @@ class AECController(QObject):
                 try:
                     if server_url:
                         self.remote_service.set_endpoint(server_url)
-                    health = self.remote_service.check_health()
-                    badge = self._format_health_badge(health)
+                    badge = self.remote_service.check_health().summary_label()
 
                     if regenerate_demo or existing_far is None or existing_mic is None:
                         x_far, d_mic, _ = self.remote_service.generate_demo(

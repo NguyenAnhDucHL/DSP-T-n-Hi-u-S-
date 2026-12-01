@@ -54,6 +54,20 @@ class RemoteServerHealth:
     engines: list[str]
     postfilter_modes: list[str]
     endpoint_url: str
+    round_trip_ms: float = 0.0  # Thời gian khứ hồi `GET /api/v1/health` đo phía Client (như Mobile)
+
+    def summary_label(self) -> str:
+        """Dòng trạng thái máy chủ: tên máy, hậu lọc Neural, engine hỗ trợ và RTT (như thẻ Mobile)."""
+        if self.neural_ready:
+            kb = max(1, round(self.neural_model_bytes / 1024))
+            neural = f"{self.neural_backend} ({kb} KB)"
+        else:
+            neural = f"Neural chưa sẵn sàng — {self.neural_backend or 'chỉ Wiener STFT'}"
+        engines = ", ".join(self.engines) or "?"
+        return (
+            f"Trực tuyến · {self.hostname} · {neural}\n"
+            f"Engine: {engines} · RTT {self.round_trip_ms:.0f} ms"
+        )
 
 
 class DspApiClient:
@@ -91,7 +105,9 @@ class DspApiClient:
 
     def check_health(self) -> RemoteServerHealth:
         """`GET /api/v1/health` — Kiểm tra trạng thái & năng lực phần cứng/LiteRT của Server."""
+        t0 = time.perf_counter()
         data = self._http.get_json("/api/v1/health", timeout_s=self._health_timeout_s)
+        round_trip_ms = (time.perf_counter() - t0) * 1000.0
         return RemoteServerHealth(
             status=str(data.get("status", "ok")),
             service=str(data.get("service", "")),
@@ -103,6 +119,7 @@ class DspApiClient:
             engines=[str(x) for x in data.get("engines", [])],
             postfilter_modes=[str(x) for x in data.get("postfilter_modes", [])],
             endpoint_url=self._http.base_url,
+            round_trip_ms=round_trip_ms,
         )
 
     def generate_demo(

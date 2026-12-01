@@ -32,7 +32,7 @@ aec_desktop_app/
 ├── models/                             # [TẦNG 4: MODEL] Dataclass trạng thái phiên & cấu hình UI (0% PyQt5)
 │   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer (+ AECConfig/AECResult từ core)
 │   └── lan_call_models.py              # LanCallConfig, LanCallMetrics
-└── tests/                              # test_aec_architecture.py, test_lan_call.py & test_backend_discovery.py
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py & test_backend_health.py
 ```
 
 ---
