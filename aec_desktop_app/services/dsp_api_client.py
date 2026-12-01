@@ -203,6 +203,11 @@ class DspApiClient:
         )
 
 
+def build_stream_ws_url(base_url: str) -> str:
+    """URL WebSocket `/api/v1/ws/stream-aec` cho 1 địa chỉ máy chủ (không đụng `DspApiClient` đang dùng)."""
+    return HttpApiClient(base_url=base_url).build_ws_url("/api/v1/ws/stream-aec")
+
+
 class RemoteStreamingAecClient:
     """Client Binary WebSocket kết nối `/api/v1/ws/stream-aec` cho xử lý khung 16 ms trên Server."""
 

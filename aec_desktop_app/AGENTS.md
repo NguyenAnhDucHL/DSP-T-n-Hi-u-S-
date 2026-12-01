@@ -12,14 +12,16 @@ aec_desktop_app/
 ├── dsp_aec.py                          # Facade tương thích ngược cho script kiểm thử CLI (test_dsp_aec.py)
 ├── pyproject.toml                      # Cấu hình phụ thuộc & pytest
 ├── views/                              # [TẦNG 1: VIEW] Thuần PyQt5 + Matplotlib — 0% DSP, 0% Network/Audio I/O
-│   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN)
+│   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN + Tab 3 Live)
 │   ├── backend_server_panel.py         # BackendServerPanel (Remote/Offline, URL, nút "Tìm LAN", trạng thái)
 │   ├── lan_call_view.py                # LanCallView (Video 2 chiều, công tắc AEC nóng & Telemetry)
+│   ├── live_stream_view.py             # LiveStreamView (Tab 3: stream 16 ms, công tắc nóng, ERLE/DTD/mức âm)
 │   └── plot_canvas.py                  # AECCanvas (4 đồ thị sóng âm & phổ STFT Spectrogram)
 ├── controllers/                        # [TẦNG 2: CONTROLLER] Điều phối qua QThread & pyqtSignal
 │   ├── aec_controller.py               # AECController + LiveCaptureWorker(QThread) + RemoteTaskWorker(QThread)
 │   ├── backend_discovery_controller.py # BackendDiscoveryController + DiscoveryWorker(QThread) dò UDP 8781
-│   └── lan_call_controller.py          # LanCallController (cầu nối thread-safe tới LanCallService)
+│   ├── lan_call_controller.py          # LanCallController (cầu nối thread-safe tới LanCallService)
+│   └── live_stream_controller.py       # LiveStreamController (cầu nối thread-safe tới LiveStreamService)
 ├── services/                           # [TẦNG 3: SERVICE] Mạng, Audio I/O & Gọi LAN — CẤM import PyQt5
 │   ├── http_api_client.py              # HttpApiClient: HTTP/HTTPS JSON wrapper, chuẩn hóa URL & header Token
 │   ├── pcm_audio_codec.py              # PcmAudioCodec: PCM16 LE Base64, Float32 Base64 & DTD bit-pack
@@ -28,11 +30,13 @@ aec_desktop_app/
 │   ├── lan_call_protocol.py            # Đóng/tách khung nhị phân (>BI) & UDP Discovery LAN Call
 │   ├── lan_call_media.py               # FullDuplexAudioDriver (sounddevice) & vòng lặp Webcam JPEG
 │   ├── lan_call_transport.py           # LanTcpPeerTransport (TCP Server Accept / RX / TX Queue)
-│   └── lan_call_service.py             # LanCallService: Nhạc trưởng điều phối phòng gọi LAN 2 chiều
+│   ├── lan_call_service.py             # LanCallService: Nhạc trưởng điều phối phòng gọi LAN 2 chiều
+│   └── live_stream_service.py          # LiveStreamService: khối 16 ms qua WebSocket Cloud / Local StreamingPBFDAFAEC
 ├── models/                             # [TẦNG 4: MODEL] Dataclass trạng thái phiên & cấu hình UI (0% PyQt5)
-│   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer (+ AECConfig/AECResult từ core)
-│   └── lan_call_models.py              # LanCallConfig, LanCallMetrics
-└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py & test_backend_health.py
+│   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer, AECRunResult (+ AECConfig/AECResult từ core)
+│   ├── lan_call_models.py              # LanCallConfig, LanCallMetrics
+│   └── live_stream_models.py           # LiveStreamConfig, LiveStreamMetrics
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py & test_live_stream.py
 ```
 
 ---

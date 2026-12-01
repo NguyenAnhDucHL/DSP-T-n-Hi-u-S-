@@ -35,6 +35,7 @@ from services.http_api_client import (  # noqa: E402
     HttpApiClient,
 )
 from services.lan_call_service import LanCallService, get_local_lan_ips  # noqa: E402
+from services.live_stream_service import LiveStreamService  # noqa: E402
 
 __all__ = [
     "AECService",
@@ -49,6 +50,7 @@ __all__ = [
     "GeigelDTD",
     "HttpApiClient",
     "LanCallService",
+    "LiveStreamService",
     "NLMSFilter",
     "PBFDAFFilter",
     "RemoteServerHealth",

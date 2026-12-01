@@ -23,10 +23,12 @@ for _p in (_APP_DIR, _REPO_ROOT):
 from controllers.aec_controller import AECController  # noqa: E402
 from controllers.backend_discovery_controller import BackendDiscoveryController  # noqa: E402
 from controllers.lan_call_controller import LanCallController  # noqa: E402
+from controllers.live_stream_controller import LiveStreamController  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.dsp_api_client import DspApiClient, DspLanDiscoveryService  # noqa: E402
 from services.http_api_client import HttpApiClient  # noqa: E402
+from services.live_stream_service import LiveStreamService  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 
 from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
@@ -38,6 +40,7 @@ def create_application(
     async_remote: bool = True,
     remote_service: DspApiClient | None = None,
     discovery_service: DspLanDiscoveryService | None = None,
+    live_stream_service: LiveStreamService | None = None,
 ) -> tuple[MainWindowView, AECController]:
     """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (HttpApiClient -> DspApiClient) và Model."""
     resolved_remote = remote_service or DspApiClient(api_client=HttpApiClient())
@@ -66,8 +69,18 @@ def create_application(
     controller.discovery_controller = discovery_controller
     view.window_closing.connect(discovery_controller.shutdown)
 
+    stream_controller = LiveStreamController(
+        view=view.live_stream_view,
+        server_panel=view.server_panel,
+        audio_service=audio_service,
+        stream_service=live_stream_service,
+    )
+    controller.live_stream_controller = stream_controller
+    view.window_closing.connect(stream_controller.shutdown)
+
     controller.initialize()
     lan_controller.initialize()
+    stream_controller.initialize()
     return view, controller
 
 

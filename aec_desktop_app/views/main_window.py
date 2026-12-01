@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
 
 from views.backend_server_panel import BackendServerPanel
 from views.lan_call_view import LanCallView
+from views.live_stream_view import LiveStreamView
 from views.plot_canvas import AECCanvas
 
 DEFAULT_UI_SERVER_URL = (
@@ -267,6 +268,10 @@ class MainWindowView(QMainWindow):
 
         self.tabs.addTab(dsp_tab, "1. Phòng thí nghiệm DSP & Biểu đồ")
         self.tabs.addTab(self.lan_call_view, "2. Gọi Video / Thoại LAN (Desktop ↔ Mobile Flutter)")
+
+        # Tab 3: Live Streaming AEC 16 ms (Cloud WebSocket / Local) — tương đương Mobile "Live Hardware"
+        self.live_stream_view = LiveStreamView()
+        self.tabs.addTab(self.live_stream_view, "3. Live Streaming 16 ms (Cloud / Local)")
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Phát tín hiệu trước khi đóng cửa sổ để Controller dừng sạch socket/camera/audio."""

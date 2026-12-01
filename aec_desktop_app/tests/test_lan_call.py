@@ -180,8 +180,9 @@ def test_lan_call_view_and_controller_offscreen() -> None:
     _qapp = QApplication.instance() or QApplication(sys.argv)
     view, controller = create_application()
 
-    assert view.tabs.count() == 2
-    assert hasattr(view, "lan_call_view")
+    # Tab 1 Studio · Tab 2 Gọi LAN · Tab 3 Live Streaming 16 ms
+    assert view.tabs.count() == 3
+    assert view.tabs.widget(1) is view.lan_call_view
     assert controller.lan_call_controller is not None
 
     # Kiểm tra công tắc AEC nóng trên LanCallView đổi trạng thái nút rõ ràng
