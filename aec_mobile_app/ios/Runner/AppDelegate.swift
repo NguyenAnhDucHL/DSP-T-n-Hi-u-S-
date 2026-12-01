@@ -245,7 +245,7 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       lanSpeakerphone = useSpeaker
       do {
         try configureAudioSession(
-          mode: lanAecEnabled ? .voiceChat : .default,
+          mode: .voiceChat,
           speakerphone: useSpeaker,
           allowBluetooth: !useSpeaker
         )
@@ -303,8 +303,10 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       let enableAec = args?["enableAec"] as? Bool ?? true
       let speakerphone = args?["speakerphone"] as? Bool ?? true
       if isLanAudioRunning {
-        startLanAudioEngine(enableAec: enableAec, speakerphone: speakerphone, result: result)
+        updateLanAecLive(enableAec: enableAec, speakerphone: speakerphone, result: result)
       } else {
+        lanAecEnabled = enableAec
+        lanSpeakerphone = speakerphone
         result(["running": false, "aecEnabled": enableAec, "nsEnabled": enableAec])
       }
 
@@ -730,6 +732,30 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     }
   }
 
+  /// Tách riêng kênh 0 (mono) khi VoiceProcessingIO trên iOS 17/18 trả về nhiều hơn 1 kênh đầu vào
+  /// để tránh AVAudioConverter gộp nhầm kênh phụ/tham chiếu vào luồng micro gửi đi.
+  static func extractMonoChannel0(
+    from buffer: AVAudioPCMBuffer,
+    monoFormat: AVAudioFormat
+  ) -> AVAudioPCMBuffer? {
+    if buffer.format.channelCount == 1 {
+      return buffer
+    }
+    guard buffer.format.commonFormat == .pcmFormatFloat32,
+          !buffer.format.isInterleaved,
+          let srcChannels = buffer.floatChannelData,
+          let monoBuf = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
+          let dstChannels = monoBuf.floatChannelData else {
+      return nil
+    }
+    let frames = Int(buffer.frameLength)
+    monoBuf.frameLength = buffer.frameLength
+    if frames > 0 {
+      memcpy(dstChannels[0], srcChannels[0], frames * MemoryLayout<Float>.size)
+    }
+    return monoBuf
+  }
+
   // MARK: - 1. Live Loopback (Tab 2) + Stream PCM để vẽ sóng giọng nói thật
 
   private func startVoiceProcessingLoopback(
@@ -739,8 +765,10 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
   ) {
     stopVoiceProcessingLoopback()
     do {
+      // Luôn dùng cùng chế độ .voiceChat + VoiceProcessingIO và bật/tắt bằng isVoiceProcessingBypassed
+      // để giữ nguyên mức loa & độ lợi micro công bằng khi đối chiếu Bật vs Tắt AEC.
       try configureAudioSession(
-        mode: enableAec ? .voiceChat : .default,
+        mode: .voiceChat,
         speakerphone: speakerphone,
         preferredSampleRate: 16000,
         preferredBufferDuration: 0.02
@@ -748,28 +776,44 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
 
       let engine = AVAudioEngine()
       let inputNode = engine.inputNode
+      let outputNode = engine.outputNode
       let mainMixer = engine.mainMixerNode
 
       if #available(iOS 13.0, *) {
-        try inputNode.setVoiceProcessingEnabled(enableAec)
-        if enableAec {
-          inputNode.isVoiceProcessingBypassed = false
+        if !inputNode.isVoiceProcessingEnabled {
+          try inputNode.setVoiceProcessingEnabled(true)
         }
+        if !outputNode.isVoiceProcessingEnabled {
+          try outputNode.setVoiceProcessingEnabled(true)
+        }
+        inputNode.isVoiceProcessingBypassed = !enableAec
+        inputNode.isVoiceProcessingAGCEnabled = false
       }
 
       let inputFormat = inputNode.outputFormat(forBus: 0)
       engine.connect(inputNode, to: mainMixer, format: inputFormat)
+
+      let tapMonoFormat: AVAudioFormat = {
+        if inputFormat.channelCount == 1 { return inputFormat }
+        return AVAudioFormat(
+          commonFormat: .pcmFormatFloat32,
+          sampleRate: inputFormat.sampleRate,
+          channels: 1,
+          interleaved: false
+        ) ?? inputFormat
+      }()
 
       if let targetInt16Format = AVAudioFormat(
         commonFormat: .pcmFormatInt16,
         sampleRate: 16000,
         channels: 1,
         interleaved: true
-      ), let converter = AVAudioConverter(from: inputFormat, to: targetInt16Format) {
+      ), let converter = AVAudioConverter(from: tapMonoFormat, to: targetInt16Format) {
         inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { [weak self] buffer, _ in
           guard let self = self, self.isLoopbackRunning else { return }
+          let sourceBuf = Self.extractMonoChannel0(from: buffer, monoFormat: tapMonoFormat) ?? buffer
           let ratio = 16000.0 / max(1.0, inputFormat.sampleRate)
-          let outFrames = AVAudioFrameCount(max(64, Int(Double(buffer.frameLength) * ratio) + 16))
+          let outFrames = AVAudioFrameCount(max(64, Int(Double(sourceBuf.frameLength) * ratio) + 16))
           guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetInt16Format, frameCapacity: outFrames) else {
             return
           }
@@ -782,7 +826,7 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
             }
             consumed = true
             outStatus.pointee = .haveData
-            return buffer
+            return sourceBuf
           }
           guard convError == nil, outBuf.frameLength > 0, let int16Ptr = outBuf.int16ChannelData else {
             return
@@ -815,6 +859,27 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
 
   // MARK: - 2. Full-Duplex LAN Audio (Tab 3)
 
+  private func updateLanAecLive(
+    enableAec: Bool,
+    speakerphone: Bool,
+    result: @escaping FlutterResult
+  ) {
+    if #available(iOS 13.0, *),
+       let engine = lanAudioEngine,
+       engine.isRunning,
+       speakerphone == lanSpeakerphone,
+       engine.inputNode.isVoiceProcessingEnabled {
+      // Bật/tắt AEC nóng trực tiếp qua isVoiceProcessingBypassed (0 ms, giữ nguyên âm lượng & tuyến loa)
+      lanAecEnabled = enableAec
+      engine.inputNode.isVoiceProcessingBypassed = !enableAec
+      engine.inputNode.isVoiceProcessingAGCEnabled = false
+      let active = !engine.inputNode.isVoiceProcessingBypassed
+      result(["running": true, "aecEnabled": active, "nsEnabled": active])
+      return
+    }
+    startLanAudioEngine(enableAec: enableAec, speakerphone: speakerphone, result: result)
+  }
+
   private func buildAndStartLanAudioEngine(
     enableAec: Bool,
     speakerphone: Bool,
@@ -822,8 +887,10 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
   ) throws {
     teardownLanAudioEngineOnly()
 
+    // Luôn chạy cùng AVAudioSession.mode = .voiceChat + VoiceProcessingIO để 2 trạng thái Bật/Tắt AEC
+    // có cùng thanh âm lượng phần cứng & cùng tuyến loa; chỉ bật/tắt khử vọng qua isVoiceProcessingBypassed.
     try configureAudioSession(
-      mode: enableAec ? .voiceChat : .default,
+      mode: .voiceChat,
       speakerphone: speakerphone,
       preferredSampleRate: nil,
       preferredBufferDuration: 0.02,
@@ -842,17 +909,26 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     let mainMixer = engine.mainMixerNode
 
     if #available(iOS 13.0, *) {
-      try inputNode.setVoiceProcessingEnabled(enableAec)
-      if enableAec {
-        inputNode.isVoiceProcessingBypassed = false
+      if !inputNode.isVoiceProcessingEnabled {
+        try inputNode.setVoiceProcessingEnabled(true)
       }
+      if !outputNode.isVoiceProcessingEnabled {
+        try outputNode.setVoiceProcessingEnabled(true)
+      }
+      // enableAec = true -> isVoiceProcessingBypassed = false (AEC phần cứng HOẠT ĐỘNG)
+      // enableAec = false -> isVoiceProcessingBypassed = true (bỏ qua AEC để đối chiếu tiếng vọng)
+      inputNode.isVoiceProcessingBypassed = !enableAec
+      // Tắt AGC để không tự khuếch đại micro +20..30 dB gây hút loa máy bên cạnh khi bật AEC
+      inputNode.isVoiceProcessingAGCEnabled = false
     }
 
     // Lấy tần số lấy mẫu phần cứng thực tế SAU khi bật VoiceProcessingIO để AVAudioSourceNode khớp 100%
-    let hwOutFormat = outputNode.inputFormat(forBus: 0)
+    let hwOutFormat = outputNode.outputFormat(forBus: 0)
+    let hwInFormat = outputNode.inputFormat(forBus: 0)
     let mixerFormat = mainMixer.outputFormat(forBus: 0)
     let outSampleRate: Double = {
       if hwOutFormat.sampleRate > 0 { return hwOutFormat.sampleRate }
+      if hwInFormat.sampleRate > 0 { return hwInFormat.sampleRate }
       if mixerFormat.sampleRate > 0 { return mixerFormat.sampleRate }
       let sr = AVAudioSession.sharedInstance().sampleRate
       return sr > 0 ? sr : 48000.0
@@ -899,6 +975,15 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
       throw NSError(domain: "AEC", code: -3, userInfo: [NSLocalizedDescriptionKey: "Invalid LAN mic input format"])
     }
+    let tapMonoFormat: AVAudioFormat = {
+      if inputFormat.channelCount == 1 { return inputFormat }
+      return AVAudioFormat(
+        commonFormat: .pcmFormatFloat32,
+        sampleRate: inputFormat.sampleRate,
+        channels: 1,
+        interleaved: false
+      ) ?? inputFormat
+    }()
     guard let targetInt16Format = AVAudioFormat(
       commonFormat: .pcmFormatInt16,
       sampleRate: 16000,
@@ -907,12 +992,13 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     ) else {
       throw NSError(domain: "AEC", code: -2, userInfo: [NSLocalizedDescriptionKey: "Cannot create capture format"])
     }
-    let converter = AVAudioConverter(from: inputFormat, to: targetInt16Format)
+    let converter = AVAudioConverter(from: tapMonoFormat, to: targetInt16Format)
 
     inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { [weak self] buffer, _ in
       guard let self = self, self.isLanAudioRunning, let conv = converter else { return }
+      let sourceBuf = Self.extractMonoChannel0(from: buffer, monoFormat: tapMonoFormat) ?? buffer
       let ratio = 16000.0 / max(1.0, inputFormat.sampleRate)
-      let outFrames = AVAudioFrameCount(max(64, Int(Double(buffer.frameLength) * ratio) + 16))
+      let outFrames = AVAudioFrameCount(max(64, Int(Double(sourceBuf.frameLength) * ratio) + 16))
       guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetInt16Format, frameCapacity: outFrames) else {
         return
       }
@@ -925,7 +1011,7 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
         }
         consumed = true
         outStatus.pointee = .haveData
-        return buffer
+        return sourceBuf
       }
       guard convError == nil, outBuf.frameLength > 0, let int16Ptr = outBuf.int16ChannelData else {
         return
@@ -940,19 +1026,19 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     engine.prepare()
     try engine.start()
 
-    // BẮT BUỘC sau engine.start(): VoiceProcessingIO thường đặt lại tuyến phát về loa thoại (earpiece)
+    lanAudioEngine = engine
+    lanSourceNode = sourceNode
+    isLanAudioRunning = true
+
+    // Chỉ gọi override sang loa ngoài nếu iOS thực sự tụt về loa thoại (không gọi ép thừa làm xáo trộn tham chiếu VPIO)
     let session = AVAudioSession.sharedInstance()
     if speakerphone {
-      try? session.overrideOutputAudioPort(.speaker)
+      enforceLanSpeakerRouteIfNeeded()
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
         guard let self = self, self.isLanAudioRunning, self.lanSpeakerphone else { return }
         self.enforceLanSpeakerRouteIfNeeded()
       }
     }
-
-    lanAudioEngine = engine
-    lanSourceNode = sourceNode
-    isLanAudioRunning = true
 
     lanConfigObserver = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange,

@@ -123,4 +123,31 @@ class RunnerTests: XCTestCase {
     engine.stop()
   }
 
+  func testExtractMonoChannel0DropsAuxiliaryEchoChannels() throws {
+    let stereoFmt = AVAudioFormat(
+      commonFormat: .pcmFormatFloat32,
+      sampleRate: 48000,
+      channels: 2,
+      interleaved: false
+    )!
+    let monoFmt = AVAudioFormat(
+      commonFormat: .pcmFormatFloat32,
+      sampleRate: 48000,
+      channels: 1,
+      interleaved: false
+    )!
+    let stereoBuf = AVAudioPCMBuffer(pcmFormat: stereoFmt, frameCapacity: 64)!
+    stereoBuf.frameLength = 64
+    for i in 0..<64 {
+      stereoBuf.floatChannelData![0][i] = 0.25
+      stereoBuf.floatChannelData![1][i] = -0.95
+    }
+
+    let extracted = try XCTUnwrap(AppDelegate.extractMonoChannel0(from: stereoBuf, monoFormat: monoFmt))
+    XCTAssertEqual(extracted.format.channelCount, 1)
+    XCTAssertEqual(extracted.frameLength, 64)
+    XCTAssertEqual(extracted.floatChannelData![0][0], 0.25, accuracy: 1e-6)
+    XCTAssertEqual(extracted.floatChannelData![0][63], 0.25, accuracy: 1e-6)
+  }
+
 }
