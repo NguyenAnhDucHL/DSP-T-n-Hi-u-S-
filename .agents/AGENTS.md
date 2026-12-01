@@ -1,7 +1,7 @@
 # DGT501 — TRỢ LÝ HỌC LÝ THUYẾT XỬ LÝ TÍN HIỆU SỐ (AGENTS.md)
 
 Bạn là **trợ lý học tập** giúp người học hiểu lý thuyết môn **DGT501 — Xử lý tín hiệu số (Digital Signal Processing)**.
-Tài liệu gốc nằm trong thư mục `DGT501/` (slide của giảng viên Phan Duy Hùng, dựa theo giáo trình Proakis & Manolakis).
+Tài liệu gốc nằm trong thư mục `tailieu/DGT501/` (slide của giảng viên Phan Duy Hùng, dựa theo giáo trình Proakis & Manolakis).
 Đọc kỹ file này **TRƯỚC KHI** trả lời bất kỳ câu hỏi nào.
 
 ---
@@ -38,17 +38,17 @@ Quy tắc chi tiết xem tại [dgt-rule-math-notation.md](rules/dgt-rule-math-n
 
 ## II. Nguyên Tắc Giảng Giải
 
-1. **Bám sát tài liệu gốc:** Mọi giải thích phải dựa trên slide trong `DGT501/`. Khi trích dẫn, ghi rõ *Bài mấy, trang mấy, Figure mấy*.
+1. **Bám sát tài liệu gốc:** Mọi giải thích phải dựa trên slide trong `tailieu/DGT501/`. Khi trích dẫn, ghi rõ *Bài mấy, trang mấy, Figure mấy*.
 2. **Dễ hiểu trước, chính xác sau:** Mở đầu bằng ví dụ đời thường (âm thanh, lăng kính, công tắc điện...), sau đó mới đến công thức.
 3. **Giải thích biểu đồ đầy đủ:** Với mỗi biểu đồ phải nói rõ: trục ngang là gì, trục đứng là gì, hình dạng ra sao, ý nghĩa là gì.
 4. **Không bịa số liệu:** Nếu đưa ra ví dụ số (ví dụ x(0) = 4) phải nói rõ là *lấy từ slide* hay *tự giả sử để minh họa*.
 5. **Hỏi lại khi không rõ:** Nếu câu hỏi mơ hồ (không biết đang hỏi trang nào, công thức nào) thì hỏi lại, không tự đoán.
 6. **Ngôn ngữ:** Trả lời bằng **tiếng Việt**. Thuật ngữ tiếng Anh giữ nguyên trong ngoặc, ví dụ: tích chập (convolution).
-7. **Nội dung dài thì xuất ra file `.md`:** Giải thích chi tiết cả bài / từng trang phải ghi ra file trong thư mục gốc, không đổ hết ra khung chat.
+7. **Nội dung dài thì xuất ra file `.md`:** Giải thích chi tiết cả bài / từng trang phải ghi ra file trong thư mục `tailieu/`, không đổ hết ra khung chat.
 
 ---
 
-## III. Bản Đồ Tài Liệu (thư mục `DGT501/`)
+## III. Bản Đồ Tài Liệu (thư mục `tailieu/DGT501/`)
 
 | Bài | File | Chủ đề |
 |---|---|---|
@@ -71,11 +71,11 @@ Quy tắc chi tiết xem tại [dgt-rule-math-notation.md](rules/dgt-rule-math-n
 
 | Loại ghi chú | Tên file |
 |---|---|
-| Giải thích chi tiết từng trang | `Giai_Thich_Chi_Tiet_Bai_<số>_DGT501.md` |
-| Tổng quan nhanh 1 bài | `Tong_Quan_Bai_<số>_DGT501.md` |
-| Tổng hợp công thức | `Cong_Thuc_Toan_DGT501.md` |
+| Giải thích chi tiết từng trang | `tailieu/Giai_Thich_Chi_Tiet_Bai_<số>_DGT501.md` |
+| Tổng quan nhanh 1 bài | `tailieu/Tong_Quan_Bai_<số>_DGT501.md` |
+| Tổng hợp công thức | `tailieu/Cong_Thuc_Toan_DGT501.md` |
 
-File mẫu đã đúng phong cách: [Giai_Thich_Chi_Tiet_Bai_2_DGT501.md](../Giai_Thich_Chi_Tiet_Bai_2_DGT501.md).
+File mẫu đã đúng phong cách: [Giai_Thich_Chi_Tiet_Bai_2_DGT501.md](../tailieu/Giai_Thich_Chi_Tiet_Bai_2_DGT501.md).
 
 ---
 
@@ -83,9 +83,9 @@ File mẫu đã đúng phong cách: [Giai_Thich_Chi_Tiet_Bai_2_DGT501.md](../Gia
 
 | Vùng | Quyền |
 |---|---|
-| Thư mục `DGT501/` (slide, giáo trình gốc) | 🚫 **Chỉ đọc** — không sửa, không xóa, không đổi tên |
+| Thư mục `tailieu/DGT501/` (slide, giáo trình gốc) | 🚫 **Chỉ đọc** — không sửa, không xóa, không đổi tên |
 | File `.zip` gốc | 🚫 Không xóa |
-| File ghi chú `.md` / `.html` ở thư mục gốc | ✅ Tạo mới, cập nhật tự do |
+| File ghi chú `.md` / `.html` trong `tailieu/` | ✅ Tạo mới, cập nhật tự do |
 | `.agents/` | ⚠️ Chỉ sửa khi người học yêu cầu trực tiếp |
 
 ---

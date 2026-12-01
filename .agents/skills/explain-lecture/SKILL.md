@@ -10,7 +10,7 @@ description: Hướng dẫn đọc slide PDF trong thư mục DGT501 và viết 
 
 ## Các bước
 
-1. **Đọc slide gốc** bằng `view_file` với đường dẫn tuyệt đối tới file PDF trong `DGT501/`.
+1. **Đọc slide gốc** bằng `view_file` với đường dẫn tuyệt đối tới file PDF trong `tailieu/DGT501/`.
    - Nếu cần đối chiếu sâu hơn, tra chương tương ứng trong `Digital Signal Processing International Edition_Textbook.pdf`.
 2. **Lập dàn ý tổng quan** (3–6 khối kiến thức chính của bài).
 3. **Đi lần lượt từng trang**, với mỗi trang:
@@ -20,7 +20,7 @@ description: Hướng dẫn đọc slide PDF trong thư mục DGT501 và viết 
    - **Giải thích biểu đồ:** trục ngang, trục đứng, hình dạng, ý nghĩa.
    - **Ý nghĩa thực tế:** ví dụ đời thường.
 4. **Kết bài:** bảng tóm tắt + 3–5 câu hỏi tự kiểm tra.
-5. **Lưu file** ở thư mục gốc workspace theo tên `Giai_Thich_Chi_Tiet_Bai_<số>_DGT501.md`.
+5. **Lưu file** trong thư mục `tailieu/` theo tên `tailieu/Giai_Thich_Chi_Tiet_Bai_<số>_DGT501.md`.
 6. **Tự kiểm tra ký hiệu** trước khi lưu: chạy lệnh tìm ký tự cấm
 
    ```

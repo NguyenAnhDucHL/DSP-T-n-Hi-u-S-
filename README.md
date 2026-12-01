@@ -26,23 +26,25 @@ DSP-T-n-Hi-u-S-/
 ├── aec_desktop_app/                          # Ứng dụng Desktop Client Python (Kiến trúc 4 tầng MVC)
 │   ├── app.py                                # Entry Point (đọc DSP_API_URL từ biến môi trường / .env cục bộ)
 │   ├── views/                                # [Tầng 1: View] Giao diện PyQt5, Panel Server Cloud & 4 đồ thị Spectrogram
-│   ├── controllers/                          # [Tầng 2: Controller] Điều phối RemoteDspBackendService <-> Local dự phòng
-│   ├── services/                             # [Tầng 3: Service] RemoteDspBackendService (HTTP/WS) + Audio I/O + aec_dsp_core
+│   ├── controllers/                          # [Tầng 2: Controller] RemoteTaskWorker (QThread) <-> Local dự phòng
+│   ├── services/                             # [Tầng 3: Service] HttpApiClient + DspApiClient + LAN Call + Audio I/O
 │   ├── models/                               # [Tầng 4: Model] AECConfig, AECResult, AudioSessionState
 │   └── tests/                                # Bộ kiểm thử tự động 4 tầng MVC (cả Remote Backend lẫn Offline)
 ├── aec_mobile_app/                           # Ứng dụng Mobile Flutter Pure Thin Client (Android & iOS <-> Python DSP Backend)
 │   ├── lib/app/                              # App, AppShell (3 tab), Bootstrap, Router & Design Tokens Theme
-│   ├── lib/core/                             # AppConfig, AppResult, core/network/ (HttpApiClient + PcmAudioCodec)
-│   ├── lib/data/                             # data/api/DspApiClient, DspLanDiscoveryService, AecRepositoryImpl, MethodChannel
-│   ├── lib/features/                         # Feature-First: aec_studio/ (PythonBackendCard), live_hardware/ & lan_call/
+│   ├── lib/core/                             # AppConfig, AppResult, core/network/ (HttpApiClient + PCM/WS Codecs)
+│   ├── lib/data/                             # DspApiClient, DspWsStreamingClient (16 ms), Discovery, MethodChannel
+│   ├── lib/features/                         # Feature-First: aec_studio/, live_hardware/ (WS Cloud) & lan_call/
 │   ├── lib/shared/                           # ScreenStatus & Shared Widgets (MetricCard, StatusBadge, AppErrorBanner)
 │   ├── android/ & ios/                       # Native Hardware AEC (Android AcousticEchoCanceler & iOS VoiceProcessingIO)
-│   └── test/                                 # Unit Test Thin Client HTTP/Codec & Widget Test Flutter
+│   └── test/                                 # Unit Test Thin Client HTTP/WS/Codec & Widget Test Flutter
 ├── scripts/train_neural_res_tflite.py        # Script huấn luyện, xuất `.tflite` và benchmark Neural-Hybrid AEC vs Wiener STFT
-├── DGT501/                                   # Bài giảng, slide gốc và tài liệu học tập DGT501
-├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chi tiết bài toán UAV (STFT/Spectrogram)
-├── tailieu/                                  # Toàn bộ tài liệu (.md, .docx), slide (.pptx), hình ảnh (.png), kế hoạch (.csv) & công thức (.html)
-├── thư viện/                                 # Các tài nguyên bổ trợ
+├── tailieu/                                  # Toàn bộ tài liệu học tập, bài giảng DGT501, kịch bản thuyết trình, slide & hình ảnh
+│   ├── DGT501/                               # Slide bài giảng gốc, giáo trình Proakis & Papers4Reading
+│   ├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chuyên đề UAV (STFT/Spectrogram)
+│   ├── thư viện/                             # Hình ảnh bảng & minh họa tín hiệu/hệ thống
+│   └── *.md, *.docx, *.pptx, *.csv, *.html   # Tài liệu giải thích chi tiết, báo cáo & slide thuyết trình
+├── AGENTS.md                                 # Quy tắc kiến trúc bắt buộc xuyên suốt 4 gói mã nguồn
 └── .gitignore                                # Cấu hình loại trừ file rác, file tạm và dữ liệu >100MB
 ```
 
