@@ -125,6 +125,7 @@ class AECController(QObject):
         self._api_workers: list[RemoteTaskWorker] = []
         self._task_seq: int = 0
         self.lan_call_controller: object | None = None
+        self.discovery_controller: object | None = None
 
         self._connect_signals()
 

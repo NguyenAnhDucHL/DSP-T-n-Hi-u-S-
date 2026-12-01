@@ -37,9 +37,33 @@ class AudioSessionState:
     last_result: AECResult | None = None
 
 
+@dataclass(frozen=True)
+class DiscoveredDspServer:
+    """Một máy chủ `aec_dsp_backend` tìm thấy qua UDP LAN Discovery (tương đương Dart `DiscoveredDspServer`)."""
+
+    host: str
+    port: int
+    hostname: str
+    neural_ready: bool = False
+    neural_backend: str = ""
+    neural_model_bytes: int = 0
+
+    @property
+    def base_url(self) -> str:
+        """Địa chỉ HTTP gốc để `DspApiClient` kết nối tới máy chủ này."""
+        return f"http://{self.host}:{self.port}"
+
+    @property
+    def display_label(self) -> str:
+        """Nhãn hiển thị trên giao diện: tên máy, địa chỉ và trạng thái mô hình Neural."""
+        neural = "Neural sẵn sàng" if self.neural_ready else "chỉ Wiener"
+        return f"{self.hostname} ({self.host}:{self.port}) · {neural}"
+
+
 __all__ = [
     "AECConfig",
     "AECResult",
     "AudioDeviceInfo",
     "AudioSessionState",
+    "DiscoveredDspServer",
 ]

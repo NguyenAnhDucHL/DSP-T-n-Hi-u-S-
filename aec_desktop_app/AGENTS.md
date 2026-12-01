@@ -13,10 +13,12 @@ aec_desktop_app/
 ├── pyproject.toml                      # Cấu hình phụ thuộc & pytest
 ├── views/                              # [TẦNG 1: VIEW] Thuần PyQt5 + Matplotlib — 0% DSP, 0% Network/Audio I/O
 │   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN)
+│   ├── backend_server_panel.py         # BackendServerPanel (Remote/Offline, URL, nút "Tìm LAN", trạng thái)
 │   ├── lan_call_view.py                # LanCallView (Video 2 chiều, công tắc AEC nóng & Telemetry)
 │   └── plot_canvas.py                  # AECCanvas (4 đồ thị sóng âm & phổ STFT Spectrogram)
 ├── controllers/                        # [TẦNG 2: CONTROLLER] Điều phối qua QThread & pyqtSignal
 │   ├── aec_controller.py               # AECController + LiveCaptureWorker(QThread) + RemoteTaskWorker(QThread)
+│   ├── backend_discovery_controller.py # BackendDiscoveryController + DiscoveryWorker(QThread) dò UDP 8781
 │   └── lan_call_controller.py          # LanCallController (cầu nối thread-safe tới LanCallService)
 ├── services/                           # [TẦNG 3: SERVICE] Mạng, Audio I/O & Gọi LAN — CẤM import PyQt5
 │   ├── http_api_client.py              # HttpApiClient: HTTP/HTTPS JSON wrapper, chuẩn hóa URL & header Token
@@ -28,9 +30,9 @@ aec_desktop_app/
 │   ├── lan_call_transport.py           # LanTcpPeerTransport (TCP Server Accept / RX / TX Queue)
 │   └── lan_call_service.py             # LanCallService: Nhạc trưởng điều phối phòng gọi LAN 2 chiều
 ├── models/                             # [TẦNG 4: MODEL] Dataclass trạng thái phiên & cấu hình UI (0% PyQt5)
-│   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState (+ tái xuất AECConfig/AECResult từ core)
+│   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer (+ AECConfig/AECResult từ core)
 │   └── lan_call_models.py              # LanCallConfig, LanCallMetrics
-└── tests/                              # test_aec_architecture.py & test_lan_call.py
+└── tests/                              # test_aec_architecture.py, test_lan_call.py & test_backend_discovery.py
 ```
 
 ---

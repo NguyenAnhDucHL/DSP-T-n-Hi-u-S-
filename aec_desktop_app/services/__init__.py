@@ -26,6 +26,7 @@ from aec_dsp_core import (  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.dsp_api_client import (  # noqa: E402
     DspApiClient,
+    DspLanDiscoveryService,
     RemoteServerHealth,
     RemoteStreamingAecClient,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "DelayEstimator",
     "DemoGeneratorService",
     "DspApiClient",
+    "DspLanDiscoveryService",
     "GeigelDTD",
     "HttpApiClient",
     "LanCallService",

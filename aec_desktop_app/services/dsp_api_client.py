@@ -8,18 +8,22 @@ toàn bộ phần giao vận HTTP, auth header và timeout được ủy quyền
 from __future__ import annotations
 
 import json
+import socket
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 import numpy as np
-from models.aec_models import AECConfig, AECResult
+from models.aec_models import AECConfig, AECResult, DiscoveredDspServer
 
 from services.http_api_client import (
     DEFAULT_CLOUD_API_KEY,
     DEFAULT_CLOUD_DSP_URL,
     HttpApiClient,
 )
+from services.lan_call_protocol import get_local_lan_ips
 from services.pcm_audio_codec import (
     decode_bool_mask_b64,
     decode_f32_b64,
@@ -28,6 +32,12 @@ from services.pcm_audio_codec import (
     encode_pcm16_b64,
     encode_ws_binary_in,
 )
+
+# Hợp đồng UDP Discovery với `aec_dsp_backend/common/constants.py` và Mobile `AppConfig`
+DSP_DISCOVERY_PORT: int = 8781
+DSP_DEFAULT_API_PORT: int = 8780
+DSP_DISCOVERY_PROBE: bytes = b"DGT501_DSP_API_DISCOVER"
+DSP_SERVICE_NAME: str = "dgt501_python_dsp_backend"
 
 
 @dataclass(frozen=True)
@@ -240,3 +250,92 @@ class RemoteStreamingAecClient:
                 ws.close()
             except Exception:
                 pass
+
+
+class DspLanDiscoveryService:
+    """Quét máy chủ `aec_dsp_backend` trên cùng mạng LAN qua UDP (tương đương Dart `DspLanDiscoveryService`).
+
+    Gửi gói `DGT501_DSP_API_DISCOVER` tới cổng 8781 (broadcast toàn mạng, loopback và broadcast /24
+    của từng IP LAN), rồi gom các phản hồi JSON có `service == "dgt501_python_dsp_backend"`.
+    Hàm `discover()` chặn trong `timeout_s` nên phải gọi từ luồng nền, không gọi trên Qt Main Thread.
+    """
+
+    def __init__(
+        self,
+        *,
+        discovery_port: int = DSP_DISCOVERY_PORT,
+        default_api_port: int = DSP_DEFAULT_API_PORT,
+        timeout_s: float = 1.1,
+        local_ips_provider: Callable[[], list[str]] = get_local_lan_ips,
+    ) -> None:
+        self.discovery_port = int(discovery_port)
+        self.default_api_port = int(default_api_port)
+        self.timeout_s = float(timeout_s)
+        self._local_ips_provider = local_ips_provider
+
+    def broadcast_targets(self) -> list[str]:
+        """Danh sách địa chỉ đích gửi gói thăm dò (giống thứ tự bên Mobile)."""
+        targets = ["255.255.255.255", "127.0.0.1"]
+        for ip in self._local_ips_provider():
+            parts = ip.split(".")
+            if len(parts) == 4 and not ip.startswith("127."):
+                subnet_bcast = f"{parts[0]}.{parts[1]}.{parts[2]}.255"
+                if subnet_bcast not in targets:
+                    targets.append(subnet_bcast)
+        return targets
+
+    def parse_reply(self, payload: bytes, sender_ip: str) -> DiscoveredDspServer | None:
+        """Giải mã 1 gói phản hồi JSON; trả `None` nếu không phải máy chủ DSP hợp lệ."""
+        try:
+            data = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict) or data.get("service") != DSP_SERVICE_NAME:
+            return None
+        try:
+            port = int(data.get("port", self.default_api_port))
+            model_bytes = int(data.get("neural_model_bytes", 0))
+        except (TypeError, ValueError):
+            return None
+        return DiscoveredDspServer(
+            host=sender_ip,
+            port=port,
+            hostname=str(data.get("hostname") or sender_ip),
+            neural_ready=bool(data.get("neural_ready", False)),
+            neural_backend=str(data.get("neural_backend", "")),
+            neural_model_bytes=model_bytes,
+        )
+
+    def discover(self) -> list[DiscoveredDspServer]:
+        """Phát gói thăm dò và thu phản hồi trong `timeout_s` giây (chặn luồng gọi)."""
+        found: dict[tuple[str, int], DiscoveredDspServer] = {}
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.bind(("", 0))
+            for target in self.broadcast_targets():
+                try:
+                    sock.sendto(DSP_DISCOVERY_PROBE, (target, self.discovery_port))
+                except OSError:
+                    continue  # Một số mạng chặn broadcast — vẫn thử các đích còn lại
+
+            deadline = time.monotonic() + self.timeout_s
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                sock.settimeout(remaining)
+                try:
+                    payload, addr = sock.recvfrom(4096)
+                except (TimeoutError, socket.timeout):
+                    break
+                except OSError:
+                    continue  # Windows báo ICMP "port unreachable" dưới dạng lỗi recv
+                server = self.parse_reply(payload, str(addr[0]))
+                if server is None:
+                    continue
+                # Cùng 1 máy trả lời qua nhiều địa chỉ (loopback + LAN): ưu tiên loopback
+                key = (server.hostname, server.port)
+                previous = found.get(key)
+                if previous is None or server.host.startswith("127."):
+                    found[key] = server
+        return sorted(found.values(), key=lambda s: (s.hostname, s.host, s.port))

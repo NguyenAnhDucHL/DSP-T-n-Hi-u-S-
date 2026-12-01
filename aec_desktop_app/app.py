@@ -21,10 +21,11 @@ for _p in (_APP_DIR, _REPO_ROOT):
         sys.path.insert(0, _p)
 
 from controllers.aec_controller import AECController  # noqa: E402
+from controllers.backend_discovery_controller import BackendDiscoveryController  # noqa: E402
 from controllers.lan_call_controller import LanCallController  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
-from services.dsp_api_client import DspApiClient  # noqa: E402
+from services.dsp_api_client import DspApiClient, DspLanDiscoveryService  # noqa: E402
 from services.http_api_client import HttpApiClient  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 
@@ -36,6 +37,7 @@ def create_application(
     prefer_remote: bool = True,
     async_remote: bool = True,
     remote_service: DspApiClient | None = None,
+    discovery_service: DspLanDiscoveryService | None = None,
 ) -> tuple[MainWindowView, AECController]:
     """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (HttpApiClient -> DspApiClient) và Model."""
     resolved_remote = remote_service or DspApiClient(api_client=HttpApiClient())
@@ -56,6 +58,13 @@ def create_application(
     )
     controller.lan_call_controller = lan_controller
     view.window_closing.connect(lan_controller.shutdown)
+
+    discovery_controller = BackendDiscoveryController(
+        view=view,
+        discovery_service=discovery_service,
+    )
+    controller.discovery_controller = discovery_controller
+    view.window_closing.connect(discovery_controller.shutdown)
 
     controller.initialize()
     lan_controller.initialize()

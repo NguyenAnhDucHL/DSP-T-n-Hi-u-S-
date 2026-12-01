@@ -20,7 +20,6 @@ from PyQt5.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -30,6 +29,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from views.backend_server_panel import BackendServerPanel
 from views.lan_call_view import LanCallView
 from views.plot_canvas import AECCanvas
 
@@ -87,41 +87,16 @@ class MainWindowView(QMainWindow):
         )
         side_layout.addWidget(header)
 
-        # 0. Nhóm kết nối máy chủ Python DSP Backend (Cloud / LAN)
-        srv_group = QGroupBox("0. Máy chủ DSP Backend (Cloud / LAN)")
-        srv_layout = QVBoxLayout(srv_group)
-        srv_layout.setSpacing(6)
-
-        self.backend_mode_combo = QComboBox()
-        self.backend_mode_combo.addItem(
-            "Server Cloud / Remote (Mặc định)", "remote"
-        )
-        self.backend_mode_combo.addItem(
-            "Offline Dự phòng (Local aec_dsp_core)", "local"
-        )
-        self.backend_mode_combo.currentIndexChanged.connect(
-            self.backend_mode_changed.emit
-        )
-        srv_layout.addWidget(self.backend_mode_combo)
-
-        url_row = QHBoxLayout()
-        self.server_url_edit = QLineEdit(self._default_server_url)
-        self.server_url_edit.setPlaceholderText("https://dsp.example.com hoặc 127.0.0.1:8780")
-        self.server_url_edit.returnPressed.connect(self.server_check_requested.emit)
-        self.btn_check_server = QPushButton("Kết nối")
-        self.btn_check_server.setStyleSheet(
-            "background: #0284C7; color: white; font-weight: 600; padding: 4px 10px; border-radius: 4px;"
-        )
-        self.btn_check_server.clicked.connect(self.server_check_requested.emit)
-        url_row.addWidget(self.server_url_edit, stretch=1)
-        url_row.addWidget(self.btn_check_server)
-        srv_layout.addLayout(url_row)
-
-        self.lbl_server_status = QLabel("Đang kiểm tra máy chủ Python DSP Backend...")
-        self.lbl_server_status.setWordWrap(True)
-        self.lbl_server_status.setStyleSheet("color: #0369A1; font-size: 11px; font-weight: 600;")
-        srv_layout.addWidget(self.lbl_server_status)
-        side_layout.addWidget(srv_group)
+        # 0. Nhóm kết nối máy chủ Python DSP Backend (Cloud / LAN) — tách ra BackendServerPanel
+        self.server_panel = BackendServerPanel(self._default_server_url)
+        self.server_panel.server_check_requested.connect(self.server_check_requested.emit)
+        self.server_panel.backend_mode_changed.connect(self.backend_mode_changed.emit)
+        # Bí danh giữ tương thích với Controller & kiểm thử hiện có
+        self.backend_mode_combo = self.server_panel.backend_mode_combo
+        self.server_url_edit = self.server_panel.server_url_edit
+        self.btn_check_server = self.server_panel.btn_check_server
+        self.lbl_server_status = self.server_panel.lbl_server_status
+        side_layout.addWidget(self.server_panel)
 
         # 1. Nhóm nguồn âm thanh đầu vào
         src_group = QGroupBox("1. Nguồn âm thanh đầu vào")
@@ -301,28 +276,19 @@ class MainWindowView(QMainWindow):
 
     def get_server_url(self) -> str:
         """Lấy địa chỉ máy chủ Python DSP Backend đang nhập trên giao diện."""
-        return self.server_url_edit.text().strip()
+        return self.server_panel.get_server_url()
 
     def is_remote_backend_selected(self) -> bool:
         """Trả về `True` nếu đang chọn thực thi trên Server Cloud / Remote."""
-        return str(self.backend_mode_combo.currentData() or "remote") == "remote"
+        return self.server_panel.is_remote_backend_selected()
 
     def set_backend_mode(self, use_remote: bool) -> None:
         """Đồng bộ combobox chế độ thực thi mà không phát lặp sự kiện."""
-        target_idx = 0 if use_remote else 1
-        self.backend_mode_combo.blockSignals(True)
-        self.backend_mode_combo.setCurrentIndex(target_idx)
-        self.backend_mode_combo.blockSignals(False)
-        self.server_url_edit.setEnabled(use_remote)
-        self.btn_check_server.setEnabled(use_remote)
+        self.server_panel.set_backend_mode(use_remote)
 
     def set_server_status(self, online: bool, message: str) -> None:
         """Cập nhật huy hiệu trạng thái kết nối máy chủ DSP Backend."""
-        self.lbl_server_status.setText(message)
-        color = "#0F766E" if online else "#B45309"
-        self.lbl_server_status.setStyleSheet(
-            f"color: {color}; font-size: 11px; font-weight: 600;"
-        )
+        self.server_panel.set_server_status(online, message)
 
     def get_aec_config(self, sample_rate: int = 16000) -> AECConfig:
         """Đọc toàn bộ tham số người dùng chọn trên giao diện thành đối tượng `AECConfig`."""
