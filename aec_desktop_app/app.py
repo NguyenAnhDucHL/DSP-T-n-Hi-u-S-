@@ -20,6 +20,11 @@ for _p in (_APP_DIR, _REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+# BẮT BUỘC trước mọi import PyQt5: tránh xung đột msvcp140.dll làm crash LiteRT trên Windows
+from tflite_preload import preload_tflite_runtime  # noqa: E402
+
+preload_tflite_runtime()
+
 from controllers.aec_controller import AECController  # noqa: E402
 from controllers.backend_discovery_controller import BackendDiscoveryController  # noqa: E402
 from controllers.lan_call_controller import LanCallController  # noqa: E402

@@ -9,6 +9,7 @@ Tài liệu này là **bộ quy tắc bắt buộc** dành cho mọi lập trìn
 ```text
 aec_desktop_app/
 ├── app.py                              # Điểm vào khởi chạy QApplication & lắp ghép 4 tầng
+├── tflite_preload.py                   # Nạp LiteRT TRƯỚC PyQt5 (tránh crash msvcp140.dll cũ của Qt trên Windows)
 ├── dsp_aec.py                          # Facade tương thích ngược cho script kiểm thử CLI (test_dsp_aec.py)
 ├── pyproject.toml                      # Cấu hình phụ thuộc & pytest
 ├── views/                              # [TẦNG 1: VIEW] Thuần PyQt5 + Matplotlib — 0% DSP, 0% Network/Audio I/O
@@ -36,7 +37,7 @@ aec_desktop_app/
 │   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer, AECRunResult (+ AECConfig/AECResult từ core)
 │   ├── lan_call_models.py              # LanCallConfig, LanCallMetrics
 │   └── live_stream_models.py           # LiveStreamConfig, LiveStreamMetrics
-└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py & test_live_stream.py
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py & test_tflite_qt_preload.py (+ conftest.py)
 ```
 
 ---
