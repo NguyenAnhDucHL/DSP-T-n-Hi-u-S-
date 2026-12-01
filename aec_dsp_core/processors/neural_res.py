@@ -84,7 +84,10 @@ class NeuralResidualEchoSuppressor:
                 return
 
         try:
-            interp = interp_cls(model_path=self.model_path)
+            # Nạp mô hình qua bytes (`model_content`) thay vì `model_path`: runtime C++ của LiteRT
+            # trên Windows không mở được đường dẫn chứa ký tự Unicode (ví dụ thư mục "thạc sĩ").
+            model_bytes = Path(self.model_path).read_bytes()
+            interp = interp_cls(model_content=model_bytes)
             interp.allocate_tensors()
             self._interpreter = interp
             self._in_index = interp.get_input_details()[0]["index"]
