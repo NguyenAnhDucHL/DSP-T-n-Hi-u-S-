@@ -30,7 +30,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "backend_touched=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -qE "^(aec_dsp_core/|aec_dsp_backend/|\.dockerignore$)"; then
+          elif git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -qE "^(aec_dsp_core/|aec_dsp_backend/|\.dockerignore$|\.github/workflows/deploy-backend\.yml$)"; then
             echo "backend_touched=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend_touched=false" >> "$GITHUB_OUTPUT"
@@ -119,21 +119,34 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
         run: |
-          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$DEPLOY_SSH_KEY" ]; then
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping deploy: configure DEPLOY_HOST, DEPLOY_USER, and DEPLOY_SSH_KEY in GitHub Repository Secrets to enable automatic deployment."
-          else
+            echo "Skipping deploy: configure DEPLOY_HOST, DEPLOY_USER, and DEPLOY_SSH_KEY (or DEPLOY_PASSWORD) in GitHub Repository Secrets."
+          elif [ -n "$DEPLOY_SSH_KEY" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "auth_mode=key" >> "$GITHUB_OUTPUT"
+            echo "Deploy secrets detected (auth_mode=key)."
+          elif [ -n "$DEPLOY_PASSWORD" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "auth_mode=password" >> "$GITHUB_OUTPUT"
+            echo "Deploy secrets detected (auth_mode=password)."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping deploy: configure either DEPLOY_SSH_KEY or DEPLOY_PASSWORD in GitHub Repository Secrets."
           fi
 
       - name: Package & Deploy aec_dsp_core + aec_dsp_backend via SSH
         if: steps.check_secrets.outputs.configured == 'true'
         env:
+          AUTH_MODE: ${{ steps.check_secrets.outputs.auth_mode }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/aec-dsp-backend' }}
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_DIR_EXPLICIT: ${{ vars.DEPLOY_DIR }}
           DSP_API_KEY: ${{ secrets.DSP_API_KEY }}
         run: |
           set -euo pipefail
@@ -141,38 +154,119 @@ jobs:
           TAR_FILE=$(mktemp /tmp/aec_ci_deploy_XXXXXX.tar.gz)
           trap 'rm -f "$KEY_FILE" "$TAR_FILE"' EXIT
 
-          chmod 600 "$KEY_FILE"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$KEY_FILE"
-
           tar -czf "$TAR_FILE" \
             --exclude='__pycache__' \
             --exclude='.pytest_cache' \
             --exclude='.DS_Store' \
             .dockerignore aec_dsp_core aec_dsp_backend
 
-          scp -i "$KEY_FILE" -o StrictHostKeyChecking=accept-new \
-            "$TAR_FILE" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/aec_ci_deploy.tar.gz"
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
+          if [ "$AUTH_MODE" = "key" ]; then
+            chmod 600 "$KEY_FILE"
+            printf '%s\n' "$DEPLOY_SSH_KEY" > "$KEY_FILE"
+            SCP_CMD=(scp -i "$KEY_FILE" -P "$DEPLOY_PORT" "${SSH_OPTS[@]}")
+            SSH_CMD=(ssh -i "$KEY_FILE" -p "$DEPLOY_PORT" "${SSH_OPTS[@]}")
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends sshpass >/dev/null
+            SSH_OPTS+=(-o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive)
+            SCP_CMD=(sshpass -e scp -P "$DEPLOY_PORT" "${SSH_OPTS[@]}")
+            SSH_CMD=(sshpass -e ssh -p "$DEPLOY_PORT" "${SSH_OPTS[@]}")
+          fi
 
-          ssh -i "$KEY_FILE" -o StrictHostKeyChecking=accept-new \
-            "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "DEPLOY_DIR='${DEPLOY_DIR}' DSP_API_KEY='${DSP_API_KEY}' bash -s" <<'REMOTE_EOF'
+          "${SCP_CMD[@]}" "$TAR_FILE" "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/aec_ci_deploy.tar.gz"
+
+          DEPLOY_DIR_B64="$(printf '%s' "${DEPLOY_DIR_EXPLICIT:-}" | base64 -w0)"
+          DSP_API_KEY_B64="$(printf '%s' "${DSP_API_KEY:-}" | base64 -w0)"
+
+          "${SSH_CMD[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "bash -s -- '${DEPLOY_DIR_B64}' '${DSP_API_KEY_B64}'" <<'REMOTE_EOF'
           set -euo pipefail
+
+          DEPLOY_DIR_EXPLICIT="$(printf '%s' "${1:-}" | base64 -d)"
+          DSP_API_KEY_FROM_CI="$(printf '%s' "${2:-}" | base64 -d)"
+          if [ -n "$DSP_API_KEY_FROM_CI" ]; then
+            export DSP_API_KEY="$DSP_API_KEY_FROM_CI"
+          fi
+
+          EXISTING_WD="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' aec-dsp-backend 2>/dev/null || true)"
+          [ "$EXISTING_WD" = "<no value>" ] && EXISTING_WD=""
+          EXISTING_PROJECT="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' aec-dsp-backend 2>/dev/null || true)"
+          [ "$EXISTING_PROJECT" = "<no value>" ] && EXISTING_PROJECT=""
+
+          if [ -n "$DEPLOY_DIR_EXPLICIT" ]; then
+            DEPLOY_DIR="$DEPLOY_DIR_EXPLICIT"
+          elif [ -n "$EXISTING_WD" ]; then
+            case "$EXISTING_WD" in
+              */aec_dsp_backend) DEPLOY_DIR="${EXISTING_WD%/aec_dsp_backend}" ;;
+              *)
+                if [ -d "${EXISTING_WD}/aec_dsp_backend" ]; then
+                  DEPLOY_DIR="$EXISTING_WD"
+                else
+                  DEPLOY_DIR="/opt/aec-dsp-backend"
+                fi
+                ;;
+            esac
+          else
+            DEPLOY_DIR="/opt/aec-dsp-backend"
+          fi
+
           mkdir -p "${DEPLOY_DIR}"
+
+          BACKUP_DIR="$(mktemp -d /tmp/aec_local_preserve_XXXXXX)"
+          trap 'rm -rf "$BACKUP_DIR" /tmp/aec_ci_deploy.tar.gz' EXIT
+          for rel in ".env" "docker-compose.override.yml"; do
+            if [ -f "${DEPLOY_DIR}/aec_dsp_backend/${rel}" ]; then
+              cp -p "${DEPLOY_DIR}/aec_dsp_backend/${rel}" "${BACKUP_DIR}/${rel}"
+            fi
+          done
+
           rm -rf "${DEPLOY_DIR}/aec_dsp_core" "${DEPLOY_DIR}/aec_dsp_backend"
           tar -xzf /tmp/aec_ci_deploy.tar.gz -C "${DEPLOY_DIR}"
-          rm -f /tmp/aec_ci_deploy.tar.gz
+
+          for rel in ".env" "docker-compose.override.yml"; do
+            if [ -f "${BACKUP_DIR}/${rel}" ] && [ ! -f "${DEPLOY_DIR}/aec_dsp_backend/${rel}" ]; then
+              cp -p "${BACKUP_DIR}/${rel}" "${DEPLOY_DIR}/aec_dsp_backend/${rel}"
+            fi
+          done
+
+          if docker compose version >/dev/null 2>&1; then
+            COMPOSE_CMD=(docker compose)
+          elif command -v docker-compose >/dev/null 2>&1; then
+            COMPOSE_CMD=(docker-compose)
+          else
+            echo "ERROR: Neither 'docker compose' nor 'docker-compose' is installed on server."
+            exit 1
+          fi
 
           cd "${DEPLOY_DIR}"
           COMPOSE_ARGS=(-f aec_dsp_backend/docker-compose.yml)
           if [ -f "${DEPLOY_DIR}/docker-compose.override.yml" ]; then
             COMPOSE_ARGS+=(-f "${DEPLOY_DIR}/docker-compose.override.yml")
+          elif [ -f "${DEPLOY_DIR}/aec_dsp_backend/docker-compose.override.yml" ]; then
+            COMPOSE_ARGS+=(-f "${DEPLOY_DIR}/aec_dsp_backend/docker-compose.override.yml")
+          fi
+          if [ -f "${DEPLOY_DIR}/.env" ]; then
+            COMPOSE_ARGS=(--env-file "${DEPLOY_DIR}/.env" "${COMPOSE_ARGS[@]}")
+          elif [ -f "${DEPLOY_DIR}/aec_dsp_backend/.env" ]; then
+            COMPOSE_ARGS=(--env-file "${DEPLOY_DIR}/aec_dsp_backend/.env" "${COMPOSE_ARGS[@]}")
+          fi
+          if [ -n "$EXISTING_PROJECT" ]; then
+            COMPOSE_ARGS=(-p "$EXISTING_PROJECT" "${COMPOSE_ARGS[@]}")
           fi
 
-          docker compose "${COMPOSE_ARGS[@]}" up -d --build
+          "${COMPOSE_CMD[@]}" "${COMPOSE_ARGS[@]}" build
+          if docker ps -a --format '{{.Names}}' | grep -qx 'aec-dsp-backend'; then
+            if [ -z "$EXISTING_PROJECT" ]; then
+              docker rm -f aec-dsp-backend >/dev/null 2>&1 || true
+            fi
+          fi
+          "${COMPOSE_CMD[@]}" "${COMPOSE_ARGS[@]}" up -d --force-recreate --remove-orphans
           docker image prune -f >/dev/null 2>&1 || true
 
           for i in $(seq 1 15); do
             if docker exec aec-dsp-backend python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8780\")}/healthz/', timeout=2)" >/dev/null 2>&1; then
+              docker exec aec-dsp-backend python3 -c "from aec_dsp_backend.config.asgi import app; routes = [getattr(r, 'path', '') for r in app.routes]; assert any('/ws/call/' in p for p in routes), routes; print('Call Relay WS route verified.')"
               echo "Backend healthcheck passed."
               exit 0
             fi
