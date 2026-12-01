@@ -22,10 +22,13 @@ aec_mobile_app/
 │   │   └── theme/                                # Design Tokens: app_colors.dart, app_tokens.dart, app_theme.dart
 │   ├── core/                                     # [TẦNG CORE] Hạ tầng lõi nhẹ (0% DSP Dart, 0% TFLite trên điện thoại)
 │   │   ├── config/app_config.dart                # Cấu hình tập trung (`--dart-define=DSP_API_URL`, `--dart-define-from-file`)
-│   │   └── errors/app_error.dart                 # AppFailure & sealed AppResult (Success/Error)
-│   ├── data/                                     # [TẦNG DATA] Data Services & Repository Pattern (Pure Thin Client)
+│   │   ├── errors/app_error.dart                 # AppFailure & sealed AppResult (Success/Error)
+│   │   └── network/                              # HttpApiClient (HTTP/HTTPS + Token header) & PcmAudioCodec
+│   ├── data/                                     # [TẦNG DATA] Typed API Client, Services & Repository (Pure Thin Client)
+│   │   ├── api/
+│   │   │   └── dsp_api_client.dart               # Typed REST Client (`/api/v1/health`, `/demo/generate`, `/aec/process`)
 │   │   ├── services/
-│   │   │   ├── python_dsp_api_service.dart       # HTTP/HTTPS/UDP Thin Client kết nối Python DSP Backend (`aec_dsp_backend`)
+│   │   │   ├── dsp_lan_discovery_service.dart    # UDP Auto-Discovery LAN (`8781`)
 │   │   │   ├── lan_call_socket_service.dart      # TCP Framing + UDP Discovery gọi Video & Thoại LAN với Desktop
 │   │   │   └── native_audio_channel_service.dart # MethodChannel & EventChannel ('dgt501.aec/*') xuống Android/iOS
 │   │   └── repositories/

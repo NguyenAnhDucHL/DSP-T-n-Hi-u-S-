@@ -134,7 +134,11 @@ def test_mvc_controller_and_view() -> None:
     from PyQt5.QtWidgets import QApplication
     from aec_dsp_backend.app import create_app as create_backend_app
     from app import create_application
+    from services.dsp_api_client import DspApiClient
+    from services.http_api_client import HttpApiClient
     from services.remote_dsp_service import RemoteDspBackendService
+
+    assert RemoteDspBackendService is DspApiClient
 
     _qapp = QApplication.instance() or QApplication(sys.argv)
 
@@ -155,10 +159,11 @@ def test_mvc_controller_and_view() -> None:
     # 2. Chế độ mặc định Remote Cloud (`aec_dsp_backend` + `aec_dsp_core` qua HTTP API)
     backend_app = create_backend_app(enable_discovery=False)
     with TestClient(backend_app) as test_http:
-        remote_svc = RemoteDspBackendService(
+        http_wrapper = HttpApiClient(
             base_url="http://dsp.example.com/aec-dsp",
             http_client=test_http,
         )
+        remote_svc = DspApiClient(api_client=http_wrapper)
         r_view, r_controller = create_application(
             prefer_remote=True,
             remote_service=remote_svc,

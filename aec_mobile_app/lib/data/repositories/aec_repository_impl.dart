@@ -2,22 +2,26 @@ import 'dart:typed_data';
 
 import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
+import 'package:aec_mobile_app/data/api/dsp_api_client.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
+import 'package:aec_mobile_app/data/services/dsp_lan_discovery_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
-import 'package:aec_mobile_app/data/services/python_dsp_api_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
 /// Repository Thin Client thuần túy: 100% thuật toán DSP chạy trên tầng Python Backend.
 ///
 /// Không chứa bất kỳ thuật toán DSP viết bằng Dart hay runtime TFLite nào trong ứng dụng Flutter:
-/// - `PythonDspApiService`: kết nối Cloud/LAN tới `aec_dsp_backend` (FastAPI + LiteRT).
+/// - `DspApiClient` (dùng `HttpApiClient`): kết nối Cloud/LAN tới `aec_dsp_backend` (FastAPI + LiteRT).
+/// - `DspLanDiscoveryService`: quét tự động máy chủ DSP trên mạng Wi-Fi LAN qua UDP `8781`.
 /// - `NativeAudioChannelService`: thu Micro thật, phát Loa & bật Hardware OS AEC (iOS/Android).
 class AecRepositoryImpl implements AecRepository {
   AecRepositoryImpl({
-    required PythonDspApiService apiService,
+    required DspApiClient apiClient,
+    required DspLanDiscoveryService discoveryService,
     required NativeAudioChannelService nativeAudioService,
     required AppConfig appConfig,
-  }) : _apiService = apiService,
+  }) : _apiClient = apiClient,
+       _discoveryService = discoveryService,
        _nativeAudioService = nativeAudioService,
        _host = appConfig.initialDspEndpoint,
        _port = appConfig.defaultDspApiPort,
@@ -26,7 +30,8 @@ class AecRepositoryImpl implements AecRepository {
          port: appConfig.defaultDspApiPort,
        );
 
-  final PythonDspApiService _apiService;
+  final DspApiClient _apiClient;
+  final DspLanDiscoveryService _discoveryService;
   final NativeAudioChannelService _nativeAudioService;
 
   String _host;
@@ -38,7 +43,7 @@ class AecRepositoryImpl implements AecRepository {
 
   @override
   Future<List<DiscoveredDspServer>> discoverPythonBackends() {
-    return _apiService.discoverServers();
+    return _discoveryService.discoverServers();
   }
 
   @override
@@ -48,7 +53,7 @@ class AecRepositoryImpl implements AecRepository {
   }) async {
     _host = host.trim();
     _port = port;
-    final res = await _apiService.checkHealth(host: _host, port: _port);
+    final res = await _apiClient.getHealth(host: _host, port: _port);
     switch (res) {
       case AppSuccess(:final data):
         _status = data;
@@ -68,7 +73,7 @@ class AecRepositoryImpl implements AecRepository {
     double durationS = 3.5,
     double delayMs = 25.0,
   }) {
-    return _apiService.generateDemo(
+    return _apiClient.generateDemo(
       host: _host,
       port: _port,
       sampleRate: sampleRate,
@@ -85,7 +90,7 @@ class AecRepositoryImpl implements AecRepository {
     final effectiveConfig = config.engine == AecEngineType.hardwareOs
         ? config.copyWith(engine: AecEngineType.pbfdaf)
         : config;
-    return _apiService.processAec(
+    return _apiClient.processAec(
       host: _host,
       port: _port,
       signals: signals,

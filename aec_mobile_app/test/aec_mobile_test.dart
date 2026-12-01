@@ -8,10 +8,13 @@ import 'package:aec_mobile_app/app/app.dart';
 import 'package:aec_mobile_app/app/bootstrap.dart';
 import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
+import 'package:aec_mobile_app/core/network/http_api_client.dart';
+import 'package:aec_mobile_app/core/network/pcm_audio_codec.dart';
+import 'package:aec_mobile_app/data/api/dsp_api_client.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository_impl.dart';
+import 'package:aec_mobile_app/data/services/dsp_lan_discovery_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
-import 'package:aec_mobile_app/data/services/python_dsp_api_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/shared/models/screen_status.dart';
 
@@ -133,10 +136,10 @@ class _StubThinClientRepository implements AecRepository {
 }
 
 void main() {
-  group('Pure Thin Client — PythonDspApiService & AecRepositoryImpl', () {
-    test('buildEndpointUri hỗ trợ chuẩn Cloud subpath, HTTPS URL và IP:Port LAN', () {
+  group('Pure Thin Client — HttpApiClient, DspApiClient & AecRepositoryImpl', () {
+    test('buildEndpointUri & buildWebSocketUri hỗ trợ chuẩn Cloud subpath, HTTPS URL và IP:Port LAN', () {
       expect(
-        PythonDspApiService.buildEndpointUri(
+        HttpApiClient.buildEndpointUri(
           hostOrUrl: 'http://dsp.example.com/aec-dsp',
           port: 80,
           path: '/api/v1/health',
@@ -144,7 +147,7 @@ void main() {
         'http://dsp.example.com/aec-dsp/api/v1/health',
       );
       expect(
-        PythonDspApiService.buildEndpointUri(
+        HttpApiClient.buildEndpointUri(
           hostOrUrl: 'https://aec-dsp.example.com/',
           port: 443,
           path: '/api/v1/aec/process',
@@ -152,12 +155,19 @@ void main() {
         'https://aec-dsp.example.com/api/v1/aec/process',
       );
       expect(
-        PythonDspApiService.buildEndpointUri(
+        HttpApiClient.buildEndpointUri(
           hostOrUrl: '192.168.0.104',
           port: 8780,
           path: '/api/v1/health',
         ).toString(),
         'http://192.168.0.104:8780/api/v1/health',
+      );
+      expect(
+        HttpApiClient.buildWebSocketUri(
+          hostOrUrl: 'https://aec-dsp.example.com/aec-dsp',
+          port: 443,
+        ).toString(),
+        'wss://aec-dsp.example.com/aec-dsp/api/v1/ws/stream-aec',
       );
     });
 
@@ -170,8 +180,8 @@ void main() {
         0.75,
         0.99,
       ]);
-      final encoded = PythonDspApiService.encodePcm16Base64(original);
-      final restored = PythonDspApiService.decodePcm16Base64(encoded);
+      final encoded = PcmAudioCodec.encodePcm16Base64(original);
+      final restored = PcmAudioCodec.decodePcm16Base64(encoded);
       expect(restored.length, original.length);
       for (var i = 0; i < original.length; i++) {
         expect((restored[i] - original[i]).abs(), lessThan(1e-3));
@@ -179,7 +189,7 @@ void main() {
 
       // Byte 0b00101011 = 0x2B -> bits [1, 1, 0, 1, 0, 1, 0, 0] (LSB-first)
       final maskB64 = base64Encode(Uint8List.fromList(<int>[0x2B, 0x01]));
-      final mask = PythonDspApiService.decodeBoolMaskBase64(maskB64, 9);
+      final mask = PcmAudioCodec.decodeBoolMaskBase64(maskB64, 9);
       expect(mask, <bool>[true, true, false, true, false, true, false, false, true]);
     });
 
@@ -194,8 +204,8 @@ void main() {
       final demoSignal = Float64List.fromList(
         List<double>.generate(512, (i) => 0.4 * ((i % 16) / 16.0 - 0.5)),
       );
-      final demoB64 = PythonDspApiService.encodePcm16Base64(demoSignal);
-      final cleanB64 = PythonDspApiService.encodePcm16Base64(Float64List(512));
+      final demoB64 = PcmAudioCodec.encodePcm16Base64(demoSignal);
+      final cleanB64 = PcmAudioCodec.encodePcm16Base64(Float64List(512));
       final maskB64 = base64Encode(Uint8List(64));
 
       server.listen((req) async {
@@ -261,7 +271,8 @@ void main() {
         defaultDspApiPort: server.port,
       );
       final repo = AecRepositoryImpl(
-        apiService: PythonDspApiService(appConfig: cfg),
+        apiClient: DspApiClient(httpClient: HttpApiClient(appConfig: cfg)),
+        discoveryService: DspLanDiscoveryService(appConfig: cfg),
         nativeAudioService: NativeAudioChannelService(appConfig: cfg),
         appConfig: cfg,
       );
@@ -295,7 +306,8 @@ void main() {
         defaultDspApiPort: 1,
       );
       final repo = AecRepositoryImpl(
-        apiService: PythonDspApiService(appConfig: cfg),
+        apiClient: DspApiClient(httpClient: HttpApiClient(appConfig: cfg)),
+        discoveryService: DspLanDiscoveryService(appConfig: cfg),
         nativeAudioService: NativeAudioChannelService(appConfig: cfg),
         appConfig: cfg,
       );

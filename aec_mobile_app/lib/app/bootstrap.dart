@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:aec_mobile_app/core/config/app_config.dart';
+import 'package:aec_mobile_app/core/network/http_api_client.dart';
+import 'package:aec_mobile_app/data/api/dsp_api_client.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository_impl.dart';
+import 'package:aec_mobile_app/data/services/dsp_lan_discovery_service.dart';
 import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
-import 'package:aec_mobile_app/data/services/python_dsp_api_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/application/aec_studio_controller.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller.dart';
 import 'package:aec_mobile_app/features/live_hardware/application/live_hardware_controller.dart';
@@ -41,11 +43,13 @@ class AppBootstrap {
     AecRepository? customRepository,
   }) async {
     final config = customConfig ?? AppConfig.defaults();
+    final httpClient = HttpApiClient(appConfig: config);
     final nativeAudioService = NativeAudioChannelService(appConfig: config);
     final repository =
         customRepository ??
         AecRepositoryImpl(
-          apiService: PythonDspApiService(appConfig: config),
+          apiClient: DspApiClient(httpClient: httpClient),
+          discoveryService: DspLanDiscoveryService(appConfig: config),
           nativeAudioService: nativeAudioService,
           appConfig: config,
         );

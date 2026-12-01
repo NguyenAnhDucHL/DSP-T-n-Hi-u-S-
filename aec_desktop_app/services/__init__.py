@@ -14,20 +14,26 @@ from services.dsp_modules import (
     align_reference,
     compute_erle_db,
 )
-from services.lan_call_service import LanCallService, get_local_lan_ips
-from services.realtime_aec_service import StreamingPBFDAFAEC
-from services.remote_dsp_service import (
-    DEFAULT_CLOUD_DSP_URL,
-    RemoteDspBackendService,
+from services.dsp_api_client import (
+    DspApiClient,
     RemoteServerHealth,
     RemoteStreamingAecClient,
 )
+from services.http_api_client import (
+    DEFAULT_CLOUD_DSP_URL,
+    HttpApiClient,
+)
+from services.lan_call_service import LanCallService, get_local_lan_ips
+from services.realtime_aec_service import StreamingPBFDAFAEC
+from services.remote_dsp_service import RemoteDspBackendService
 
 __all__ = [
     "AECService",
     "AudioIOService",
     "DEFAULT_CLOUD_DSP_URL",
     "DemoGeneratorService",
+    "DspApiClient",
+    "HttpApiClient",
     "LanCallService",
     "RemoteDspBackendService",
     "RemoteServerHealth",

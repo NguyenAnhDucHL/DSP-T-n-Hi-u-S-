@@ -25,17 +25,18 @@ from controllers.lan_call_controller import LanCallController  # noqa: E402
 from services.aec_service import AECService  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.demo_service import DemoGeneratorService  # noqa: E402
-from services.remote_dsp_service import RemoteDspBackendService  # noqa: E402
+from services.dsp_api_client import DspApiClient  # noqa: E402
+from services.http_api_client import HttpApiClient  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 
 
 def create_application(
     *,
     prefer_remote: bool = True,
-    remote_service: RemoteDspBackendService | None = None,
+    remote_service: DspApiClient | None = None,
 ) -> tuple[MainWindowView, AECController]:
-    """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (Remote DSP mặc định) và Model."""
-    resolved_remote = remote_service or RemoteDspBackendService()
+    """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (HttpApiClient -> DspApiClient) và Model."""
+    resolved_remote = remote_service or DspApiClient(api_client=HttpApiClient())
     view = MainWindowView(default_server_url=resolved_remote.base_url)
     audio_service = AudioIOService()
     controller = AECController(

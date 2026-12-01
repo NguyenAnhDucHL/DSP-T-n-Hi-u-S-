@@ -32,8 +32,8 @@ DSP-T-n-Hi-u-S-/
 │   └── tests/                                # Bộ kiểm thử tự động 4 tầng MVC (cả Remote Backend lẫn Offline)
 ├── aec_mobile_app/                           # Ứng dụng Mobile Flutter Pure Thin Client (Android & iOS <-> Python DSP Backend)
 │   ├── lib/app/                              # App, AppShell (3 tab), Bootstrap, Router & Design Tokens Theme
-│   ├── lib/core/                             # AppConfig (--dart-define=DSP_API_URL / --dart-define-from-file) & AppResult
-│   ├── lib/data/                             # PythonDspApiService (HTTP/WS/UDP), RemotePythonAecRepository, MethodChannel
+│   ├── lib/core/                             # AppConfig, AppResult, core/network/ (HttpApiClient + PcmAudioCodec)
+│   ├── lib/data/                             # data/api/DspApiClient, DspLanDiscoveryService, AecRepositoryImpl, MethodChannel
 │   ├── lib/features/                         # Feature-First: aec_studio/ (PythonBackendCard), live_hardware/ & lan_call/
 │   ├── lib/shared/                           # ScreenStatus & Shared Widgets (MetricCard, StatusBadge, AppErrorBanner)
 │   ├── android/ & ios/                       # Native Hardware AEC (Android AcousticEchoCanceler & iOS VoiceProcessingIO)
