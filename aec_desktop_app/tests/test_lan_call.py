@@ -12,14 +12,14 @@ import time
 import numpy as np
 
 _APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _APP_DIR not in sys.path:
-    sys.path.insert(0, _APP_DIR)
+_REPO_ROOT = os.path.dirname(_APP_DIR)
+for _p in (_APP_DIR, _REPO_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from models.lan_call_models import LanCallConfig  # noqa: E402
-from services.demo_service import DemoGeneratorService  # noqa: E402
-from services.dsp_modules import compute_erle_db  # noqa: E402
 from services.lan_call_service import (  # noqa: E402
     MSG_AUDIO_PCM,
     MSG_CONTROL_JSON,
@@ -28,7 +28,8 @@ from services.lan_call_service import (  # noqa: E402
     encode_packet,
     read_packet,
 )
-from services.realtime_aec_service import StreamingPBFDAFAEC  # noqa: E402
+
+from aec_dsp_core import DemoGeneratorService, StreamingPBFDAFAEC, compute_erle_db  # noqa: E402
 
 
 def test_streaming_pbfdaf_aec_on_vs_off() -> None:
@@ -173,8 +174,8 @@ def test_lan_call_service_tcp_roundtrip() -> None:
 
 def test_lan_call_view_and_controller_offscreen() -> None:
     """Kiểm thử Tab 2 (LanCallView + LanCallController) trong PyQt5 offscreen."""
-    from PyQt5.QtWidgets import QApplication
     from app import create_application
+    from PyQt5.QtWidgets import QApplication
 
     _qapp = QApplication.instance() or QApplication(sys.argv)
     view, controller = create_application()

@@ -13,26 +13,28 @@ from __future__ import annotations
 import os
 import sys
 
-# Đảm bảo thư mục gốc của ứng dụng luôn nằm trong sys.path dù chạy từ thư mục cha
+# Đảm bảo cả thư mục gốc ứng dụng và thư mục gốc monorepo nằm trong sys.path
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
-if _APP_DIR not in sys.path:
-    sys.path.insert(0, _APP_DIR)
-
-from PyQt5.QtWidgets import QApplication  # noqa: E402
+_REPO_ROOT = os.path.dirname(_APP_DIR)
+for _p in (_APP_DIR, _REPO_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from controllers.aec_controller import AECController  # noqa: E402
 from controllers.lan_call_controller import LanCallController  # noqa: E402
-from services.aec_service import AECService  # noqa: E402
+from PyQt5.QtWidgets import QApplication  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
-from services.demo_service import DemoGeneratorService  # noqa: E402
 from services.dsp_api_client import DspApiClient  # noqa: E402
 from services.http_api_client import HttpApiClient  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
+
+from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
 
 
 def create_application(
     *,
     prefer_remote: bool = True,
+    async_remote: bool = True,
     remote_service: DspApiClient | None = None,
 ) -> tuple[MainWindowView, AECController]:
     """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (HttpApiClient -> DspApiClient) và Model."""
@@ -46,6 +48,7 @@ def create_application(
         demo_service=DemoGeneratorService(),
         remote_service=resolved_remote,
         prefer_remote=prefer_remote,
+        async_remote=async_remote,
     )
     lan_controller = LanCallController(
         view=view.lan_call_view,

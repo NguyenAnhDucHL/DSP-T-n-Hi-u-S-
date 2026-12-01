@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Bộ mã hóa / giải mã âm thanh PCM 16-bit LE và mặt nạ DTD bit-packed (`lib/core/network/pcm_audio_codec.dart`).
@@ -6,6 +7,21 @@ import 'dart:typed_data';
 /// Đồng bộ bit-for-bit với `aec_dsp_backend/common/codecs.py` bên Python.
 class PcmAudioCodec {
   const PcmAudioCodec._();
+
+  /// Tính mức công suất RMS (dBFS) trực tiếp từ đệm byte PCM16 little-endian.
+  static double computePcm16RmsDb(Uint8List pcmBytes) {
+    final sampleCount = pcmBytes.length ~/ 2;
+    if (sampleCount <= 0) return -90.0;
+    final view = ByteData.sublistView(pcmBytes);
+    var sumSq = 0.0;
+    for (var i = 0; i < sampleCount; i++) {
+      final sample = view.getInt16(i * 2, Endian.little) / 32768.0;
+      sumSq += sample * sample;
+    }
+    final rms = math.sqrt(sumSq / sampleCount);
+    if (rms <= 1e-6) return -90.0;
+    return (20.0 * math.log(rms) / math.ln10).clamp(-90.0, 0.0);
+  }
 
   /// Mã hóa mảng âm thanh `Float64List` trong `[-1.0, 1.0]` thành Base64 của PCM16 little-endian.
   static String encodePcm16Base64(Float64List samples) {

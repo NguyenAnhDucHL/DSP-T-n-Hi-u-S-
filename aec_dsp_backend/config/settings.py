@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
+from dataclasses import dataclass
 
 from aec_dsp_backend.common.constants import DEFAULT_DISCOVERY_PORT, DEFAULT_HTTP_PORT
+
+
+def _default_worker_pool_size() -> int:
+    cpu = os.cpu_count() or 2
+    return max(1, min(4, cpu))
 
 
 @dataclass(frozen=True)
@@ -18,6 +23,9 @@ class BackendSettings:
     enable_udp_discovery: bool = True
     cors_allowed_origins: tuple[str, ...] = ("*",)
     api_key: str = ""
+    rate_limit_max_requests: int = 120
+    rate_limit_window_seconds: float = 60.0
+    dsp_worker_pool_size: int = 2
 
     @classmethod
     def from_env(
@@ -27,6 +35,9 @@ class BackendSettings:
         discovery_port: int | None = None,
         enable_discovery: bool | None = None,
         api_key: str | None = None,
+        rate_limit_max_requests: int | None = None,
+        rate_limit_window_seconds: float | None = None,
+        dsp_worker_pool_size: int | None = None,
     ) -> BackendSettings:
         resolved_port = (
             int(http_port)
@@ -52,6 +63,28 @@ class BackendSettings:
             if api_key is not None
             else os.environ.get("DSP_API_KEY", "").strip()
         )
+        resolved_rl_max = (
+            int(rate_limit_max_requests)
+            if rate_limit_max_requests is not None
+            else int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "120"))
+        )
+        resolved_rl_win = (
+            float(rate_limit_window_seconds)
+            if rate_limit_window_seconds is not None
+            else float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60.0"))
+        )
+        resolved_pool = (
+            max(1, int(dsp_worker_pool_size))
+            if dsp_worker_pool_size is not None
+            else max(
+                1,
+                int(
+                    os.environ.get(
+                        "DSP_WORKER_POOL_SIZE", str(_default_worker_pool_size())
+                    )
+                ),
+            )
+        )
 
         return cls(
             http_port=resolved_port,
@@ -59,4 +92,7 @@ class BackendSettings:
             enable_udp_discovery=resolved_disc,
             cors_allowed_origins=origins,
             api_key=resolved_key,
+            rate_limit_max_requests=resolved_rl_max,
+            rate_limit_window_seconds=resolved_rl_win,
+            dsp_worker_pool_size=resolved_pool,
         )

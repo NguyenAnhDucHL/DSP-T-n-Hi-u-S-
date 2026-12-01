@@ -8,6 +8,8 @@ import numpy as np
 
 from aec_dsp_core.constants import (
     ERB_BAND_EDGES as _ERB_BAND_EDGES,
+)
+from aec_dsp_core.constants import (
     NEURAL_CONTEXT_FRAMES,
     NEURAL_N_BANDS,
     NEURAL_N_FEATURES,
@@ -39,16 +41,7 @@ class NeuralResidualEchoSuppressor:
     ) -> None:
         if model_path is None:
             core_root = Path(__file__).resolve().parent.parent
-            core_asset = core_root / "assets" / "neural_res_aec.tflite"
-            desktop_asset = (
-                core_root.parent
-                / "aec_desktop_app"
-                / "models"
-                / "assets"
-                / "neural_res_aec.tflite"
-            )
-            chosen = core_asset if core_asset.is_file() else desktop_asset
-            model_path = str(chosen)
+            model_path = str(core_root / "assets" / "neural_res_aec.tflite")
 
         self.model_path = model_path
         self.g_min = float(g_min)

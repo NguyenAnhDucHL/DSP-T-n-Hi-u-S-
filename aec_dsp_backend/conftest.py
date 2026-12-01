@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from aec_dsp_backend.config.asgi import create_application
 from aec_dsp_backend.config.settings import BackendSettings

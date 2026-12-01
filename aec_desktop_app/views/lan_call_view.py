@@ -5,6 +5,8 @@ Thuần hiển thị PyQt5: phát Signal sang `LanCallController`, không chứa
 
 from __future__ import annotations
 
+from models.aec_models import AudioDeviceInfo
+from models.lan_call_models import LanCallConfig, LanCallMetrics
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (
@@ -23,9 +25,6 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-from models.aec_models import AudioDeviceInfo
-from models.lan_call_models import LanCallConfig, LanCallMetrics
 
 
 def _db_to_meter(db_val: float, floor_db: float = -60.0) -> int:

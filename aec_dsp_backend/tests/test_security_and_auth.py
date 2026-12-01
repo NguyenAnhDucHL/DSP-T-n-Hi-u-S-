@@ -7,9 +7,9 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from aec_dsp_backend.common.codecs import encode_pcm16_b64, encode_ws_binary_in
@@ -122,3 +122,33 @@ def test_server_owned_fields_cannot_be_spoofed_by_client(
     body = resp.json()
     assert body["execution_host"] != spoofed_host
     assert body["erle_db"] != 999.9
+
+
+def test_structured_logging_request_id_and_rate_limiting() -> None:
+    from aec_dsp_backend.config.asgi import create_application
+    from aec_dsp_backend.config.settings import BackendSettings
+
+    settings = BackendSettings(
+        enable_udp_discovery=False,
+        rate_limit_max_requests=2,
+        rate_limit_window_seconds=60.0,
+        dsp_worker_pool_size=2,
+    )
+    with TestClient(create_application(settings)) as client:
+        # 1. X-Request-ID được tự sinh và echo lại nếu client truyền lên
+        r1 = client.get("/api/v1/health", headers={"X-Request-ID": "trace-abc-123"})
+        assert r1.status_code == 200
+        assert r1.headers.get("x-request-id") == "trace-abc-123"
+
+        r2 = client.get("/api/v1/health")
+        assert r2.status_code == 200
+        assert len(r2.headers.get("x-request-id", "")) >= 16
+
+        # 2. Request thứ 3 vượt ngưỡng 2 req/60s -> 429 Too Many Requests + Retry-After
+        r3 = client.get("/api/v1/health")
+        assert r3.status_code == 429
+        assert int(r3.headers.get("retry-after", "0")) >= 1
+
+        # 3. Probe /healthz/ luôn được miễn trừ rate limit
+        r_hz = client.get("/healthz/")
+        assert r_hz.status_code == 200

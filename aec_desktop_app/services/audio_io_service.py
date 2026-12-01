@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import os
 from typing import Any
+
 import numpy as np
+from models.aec_models import AudioDeviceInfo
 from scipy import signal
 from scipy.io import wavfile
-
-from models.aec_models import AudioDeviceInfo
 
 try:
     import sounddevice as sd

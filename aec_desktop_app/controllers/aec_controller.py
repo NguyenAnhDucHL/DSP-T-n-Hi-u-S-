@@ -1,26 +1,47 @@
-"""Tầng Controller: Điều phối toàn bộ tương tác giữa View, Model và Service.
+"""Tầng Controller: Điều phối bất đồng bộ giữa View, Model và Service (`QThread` non-blocking).
 
-Mặc định ưu tiên gọi `RemoteDspBackendService` tới `aec_dsp_backend` + `aec_dsp_core`
-triển khai trên máy chủ từ xa (`DSP_API_URL` qua env hoặc file `.env` cục bộ), đồng thời hỗ trợ
-chuyển đổi hoặc tự động dự phòng sang `aec_dsp_core` cục bộ khi không có mạng Internet.
+Mọi lời gọi mạng `DspApiClient` (tới `aec_dsp_backend` + `aec_dsp_core` trên Cloud/LAN) đều chạy
+trên luồng nền `RemoteTaskWorker(QThread)` kèm bộ đếm thứ tự chống ghi đè kết quả cũ, giúp giao diện
+PyQt5 luôn mượt ở 60 FPS ngay cả khi mạng chậm hoặc chạy bộ lọc NLMS dài.
 """
 
 from __future__ import annotations
 
 import os
-import numpy as np
-from PyQt5.QtCore import QObject, QThread, pyqtSignal
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 
-from models.aec_models import AudioSessionState
-from services.aec_service import AECService
-from services.audio_io_service import AudioIOService
-from services.demo_service import DemoGeneratorService
-from services.remote_dsp_service import RemoteDspBackendService
-from views.main_window import MainWindowView
+import numpy as np
+from PyQt5.QtCore import QCoreApplication, QObject, QThread, pyqtSignal
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from models.aec_models import AECConfig, AECResult, AudioSessionState  # noqa: E402
+from services.audio_io_service import AudioIOService  # noqa: E402
+from services.dsp_api_client import DspApiClient, RemoteServerHealth  # noqa: E402
+from views.main_window import MainWindowView  # noqa: E402
+
+from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
+
+
+@dataclass(frozen=True)
+class _PipelineTaskOutcome:
+    """Kết quả trọn gói trả về từ luồng nền `RemoteTaskWorker` về Qt Main Thread."""
+
+    remote_online: bool
+    server_badge: str
+    source_status: str | None
+    x_far: np.ndarray
+    d_mic: np.ndarray
+    result: AECResult
 
 
 class LiveCaptureWorker(QThread):
-    """Luồng chạy nền (Worker Thread) gọi `AudioIOService` thu-phát Live mà không làm đơ UI."""
+    """Luồng chạy nền gọi `AudioIOService` thu-phát Live mà không làm đơ UI."""
 
     finished_signal = pyqtSignal(object, object, str)
 
@@ -52,8 +73,30 @@ class LiveCaptureWorker(QThread):
             self.finished_signal.emit(None, None, str(exc))
 
 
+class RemoteTaskWorker(QThread):
+    """Luồng nền thực thi tác vụ HTTP/DSP (`check_health`, `generate_demo`, `process`) ngoài Main Thread."""
+
+    completed_signal = pyqtSignal(int, object, str)
+
+    def __init__(
+        self,
+        seq_id: int,
+        work_fn: Callable[[], _PipelineTaskOutcome],
+    ) -> None:
+        super().__init__()
+        self.seq_id = seq_id
+        self._work_fn = work_fn
+
+    def run(self) -> None:
+        try:
+            outcome = self._work_fn()
+            self.completed_signal.emit(self.seq_id, outcome, "")
+        except Exception as exc:
+            self.completed_signal.emit(self.seq_id, None, str(exc))
+
+
 class AECController(QObject):
-    """Bộ điều khiển trung tâm kết nối `MainWindowView` với Remote Cloud DSP & Local Services."""
+    """Bộ điều khiển trung tâm kết nối `MainWindowView` với Remote Cloud DSP (`QThread`) & Local Services."""
 
     def __init__(
         self,
@@ -61,9 +104,10 @@ class AECController(QObject):
         aec_service: AECService | None = None,
         audio_service: AudioIOService | None = None,
         demo_service: DemoGeneratorService | None = None,
-        remote_service: RemoteDspBackendService | None = None,
+        remote_service: DspApiClient | None = None,
         *,
         prefer_remote: bool = True,
+        async_remote: bool = True,
         sample_rate: int = 16000,
     ) -> None:
         super().__init__()
@@ -71,17 +115,20 @@ class AECController(QObject):
         self.aec_service = aec_service or AECService()
         self.audio_service = audio_service or AudioIOService()
         self.demo_service = demo_service or DemoGeneratorService()
-        self.remote_service = remote_service or RemoteDspBackendService()
+        self.remote_service = remote_service or DspApiClient()
         self.use_remote_backend: bool = prefer_remote
+        self.async_remote: bool = async_remote
         self.remote_online: bool = False
         self.state = AudioSessionState(sample_rate=sample_rate)
+
         self._live_worker: LiveCaptureWorker | None = None
+        self._api_workers: list[RemoteTaskWorker] = []
+        self._task_seq: int = 0
         self.lan_call_controller: object | None = None
 
         self._connect_signals()
 
     def _connect_signals(self) -> None:
-        """Gắn các sự kiện phát ra từ View vào các hàm xử lý tương ứng của Controller."""
         self.view.server_check_requested.connect(self.handle_check_server)
         self.view.backend_mode_changed.connect(self.handle_backend_mode_changed)
         self.view.mode_changed.connect(self.handle_mode_changed)
@@ -91,109 +138,177 @@ class AECController(QObject):
         self.view.play_requested.connect(self.handle_play_signal)
         self.view.stop_requested.connect(self.handle_stop_audio)
         self.view.export_requested.connect(self.handle_export_wavs)
+        self.view.window_closing.connect(self.shutdown)
 
     def initialize(self) -> None:
-        """Khởi tạo thiết bị âm thanh, kiểm tra kết nối Server DSP, nạp Demo và chạy lọc."""
+        """Khởi tạo thiết bị âm thanh và kích hoạt luồng tải Demo + chạy AEC."""
         inputs, outputs = self.audio_service.list_devices()
         self.view.set_audio_devices(inputs, outputs)
         self.view.set_backend_mode(self.use_remote_backend)
+        self._schedule_pipeline(regenerate_demo=True)
 
-        if self.use_remote_backend:
-            self._probe_remote_server()
-        else:
-            self.remote_online = False
-            self.view.set_server_status(
-                False, "Chế độ Offline: đang dùng trực tiếp gói cục bộ aec_dsp_core."
+    @staticmethod
+    def _format_health_badge(health: RemoteServerHealth) -> str:
+        kb = max(1, round(health.neural_model_bytes / 1024))
+        return f"Trực tuyến · {health.hostname} · {health.neural_backend} ({kb} KB)"
+
+    def _build_pipeline_job(
+        self,
+        *,
+        use_remote: bool,
+        server_url: str,
+        regenerate_demo: bool,
+        existing_far: np.ndarray | None,
+        existing_mic: np.ndarray | None,
+        config: AECConfig,
+    ) -> Callable[[], _PipelineTaskOutcome]:
+        sr = self.state.sample_rate
+
+        def _job() -> _PipelineTaskOutcome:
+            if use_remote:
+                try:
+                    if server_url:
+                        self.remote_service.set_endpoint(server_url)
+                    health = self.remote_service.check_health()
+                    badge = self._format_health_badge(health)
+
+                    if regenerate_demo or existing_far is None or existing_mic is None:
+                        x_far, d_mic, _ = self.remote_service.generate_demo(
+                            sample_rate=sr, duration_s=4.0, delay_ms=25.0
+                        )
+                        src_msg: str | None = (
+                            f"Demo 16 kHz (4s) sinh từ Server ({self.remote_service.base_url}): "
+                            "trễ 25 ms + nói đè 1.8s–3.0s."
+                        )
+                    else:
+                        x_far, d_mic = existing_far, existing_mic
+                        src_msg = None
+
+                    result = self.remote_service.process(x_far, d_mic, config)
+                    return _PipelineTaskOutcome(
+                        remote_online=True,
+                        server_badge=badge,
+                        source_status=src_msg,
+                        x_far=x_far,
+                        d_mic=d_mic,
+                        result=result,
+                    )
+                except Exception as exc:
+                    fallback_badge = (
+                        f"Không kết nối được Server ({exc}) — tự động dự phòng Local aec_dsp_core."
+                    )
+                else:
+                    fallback_badge = ""
+            else:
+                fallback_badge = "Chế độ Offline: đang dùng trực tiếp gói cục bộ aec_dsp_core."
+
+            if regenerate_demo or existing_far is None or existing_mic is None:
+                x_far, d_mic, _ = self.demo_service.generate(
+                    sample_rate=sr, duration_s=4.0, delay_ms=25.0
+                )
+                src_msg = (
+                    "Demo 16 kHz (4s · Local aec_dsp_core): "
+                    "có tiếng vang phòng (trễ 25 ms) + nói đè 1.8s–3.0s."
+                )
+            else:
+                x_far, d_mic = existing_far, existing_mic
+                src_msg = None
+
+            result = self.aec_service.process(x_far, d_mic, config)
+            return _PipelineTaskOutcome(
+                remote_online=False,
+                server_badge=fallback_badge,
+                source_status=src_msg,
+                x_far=x_far,
+                d_mic=d_mic,
+                result=result,
             )
 
-        self.load_demo_data()
-        self.handle_run_aec()
+        return _job
 
-    def _probe_remote_server(self) -> bool:
-        """Thăm dò `/api/v1/health` của máy chủ DSP Backend và cập nhật trạng thái giao diện."""
-        raw_url = self.view.get_server_url()
-        try:
-            if raw_url:
-                self.remote_service.set_endpoint(raw_url)
-            health = self.remote_service.check_health()
-            self.remote_online = True
-            kb = max(1, round(health.neural_model_bytes / 1024))
-            self.view.set_server_status(
-                True,
-                f"Trực tuyến · {health.hostname} · {health.neural_backend} ({kb} KB)",
-            )
-            return True
-        except Exception as exc:
-            self.remote_online = False
-            self.view.set_server_status(
-                False,
-                f"Không kết nối được Server ({exc}) — tự động dự phòng Local aec_dsp_core.",
-            )
-            return False
+    def _apply_outcome(self, outcome: _PipelineTaskOutcome) -> None:
+        self.remote_online = outcome.remote_online
+        self.view.set_server_status(outcome.remote_online, outcome.server_badge)
+        if outcome.source_status is not None:
+            self.view.set_status(outcome.source_status)
+        self.state.x_far = outcome.x_far
+        self.state.d_mic = outcome.d_mic
+        self.state.last_result = outcome.result
+        self.view.display_result(outcome.result, self.state.sample_rate)
+
+    def _schedule_pipeline(self, *, regenerate_demo: bool) -> None:
+        self._task_seq += 1
+        seq_id = self._task_seq
+        config = self.view.get_aec_config(sample_rate=self.state.sample_rate)
+        job = self._build_pipeline_job(
+            use_remote=self.use_remote_backend,
+            server_url=self.view.get_server_url(),
+            regenerate_demo=regenerate_demo,
+            existing_far=self.state.x_far,
+            existing_mic=self.state.d_mic,
+            config=config,
+        )
+
+        # Offline local hoặc chế độ đồng bộ phục vụ test nhanh
+        if not self.async_remote or not self.use_remote_backend:
+            self._apply_outcome(job())
+            return
+
+        self.view.set_processing_busy(True)
+        worker = RemoteTaskWorker(seq_id=seq_id, work_fn=job)
+        self._api_workers.append(worker)
+        worker.completed_signal.connect(self._on_remote_task_completed)
+        worker.finished.connect(lambda w=worker: self._cleanup_worker(w))
+        worker.start()
+
+    def _cleanup_worker(self, worker: RemoteTaskWorker) -> None:
+        if worker in self._api_workers:
+            self._api_workers.remove(worker)
+
+    def _on_remote_task_completed(self, seq_id: int, payload: object, err: str) -> None:
+        if seq_id == self._task_seq:
+            self.view.set_processing_busy(False)
+        if seq_id < self._task_seq:
+            return
+        if err:
+            self.view.show_error("Lỗi xử lý AEC", err)
+            return
+        if isinstance(payload, _PipelineTaskOutcome):
+            self._apply_outcome(payload)
+
+    def wait_for_pending_tasks(self, timeout_ms: int = 15000) -> None:
+        """Đợi toàn bộ `RemoteTaskWorker` hoàn tất và bơm hàng đợi sự kiện Qt (dùng trong kiểm thử)."""
+        for worker in list(self._api_workers):
+            worker.wait(timeout_ms)
+        QCoreApplication.processEvents()
+
+    def shutdown(self) -> None:
+        """Đợi luồng nền kết thúc sạch trước khi đóng cửa sổ."""
+        for worker in list(self._api_workers):
+            worker.wait(3000)
 
     def handle_check_server(self) -> None:
         """Người dùng bấm nút 'Kết nối' sau khi nhập URL máy chủ Cloud / LAN."""
         self.use_remote_backend = True
         self.view.set_backend_mode(True)
-        if self._probe_remote_server():
-            if self.view.mode_combo.currentIndex() == 0:
-                self.load_demo_data()
-            self.handle_run_aec()
+        self._schedule_pipeline(regenerate_demo=(self.view.mode_combo.currentIndex() == 0))
 
     def handle_backend_mode_changed(self, _idx: int) -> None:
         """Chuyển đổi giữa thực thi trên Remote Server và Local `aec_dsp_core`."""
         self.use_remote_backend = self.view.is_remote_backend_selected()
         self.view.set_backend_mode(self.use_remote_backend)
-        if self.use_remote_backend:
-            self._probe_remote_server()
-        else:
-            self.remote_online = False
-            self.view.set_server_status(
-                False, "Chế độ Offline: đang dùng trực tiếp gói cục bộ aec_dsp_core."
-            )
-        self.handle_run_aec()
+        self._schedule_pipeline(regenerate_demo=False)
 
     def load_demo_data(self) -> None:
-        """Tạo cặp tín hiệu mô phỏng phòng vang từ Remote Server (hoặc Local dự phòng)."""
-        if self.use_remote_backend and self.remote_online:
-            try:
-                x_far, d_mic, _ = self.remote_service.generate_demo(
-                    sample_rate=self.state.sample_rate,
-                    duration_s=4.0,
-                    delay_ms=25.0,
-                )
-                self.state.x_far = x_far
-                self.state.d_mic = d_mic
-                self.view.set_status(
-                    f"Demo 16 kHz (4s) sinh từ Server ({self.remote_service.base_url}): "
-                    "trễ 25 ms + nói đè 1.8s–3.0s."
-                )
-                return
-            except Exception as exc:
-                self.remote_online = False
-                self.view.set_server_status(
-                    False,
-                    f"Mất kết nối Server khi sinh Demo ({exc}) — dự phòng Local aec_dsp_core.",
-                )
-
-        x_far, d_mic, _ = self.demo_service.generate(
-            sample_rate=self.state.sample_rate, duration_s=4.0, delay_ms=25.0
-        )
-        self.state.x_far = x_far
-        self.state.d_mic = d_mic
-        self.view.set_status(
-            "Demo 16 kHz (4s · Local aec_dsp_core): có tiếng vang phòng (trễ 25 ms) + nói đè 1.8s–3.0s."
-        )
+        """Sinh lại dữ liệu Demo và tự động chạy lọc AEC."""
+        self._schedule_pipeline(regenerate_demo=True)
 
     def handle_mode_changed(self, idx: int) -> None:
-        """Xử lý khi người dùng chuyển chế độ nguồn âm thanh."""
         self.view.set_mode_panels(idx)
         if idx == 0:
-            self.load_demo_data()
-            self.handle_run_aec()
+            self._schedule_pipeline(regenerate_demo=True)
 
     def handle_browse_wav(self, which: str) -> None:
-        """Xử lý chọn và nạp file WAV cho kênh Loa (`far`) hoặc Micro (`mic`)."""
         path = self.view.ask_open_wav_path()
         if not path:
             return
@@ -210,34 +325,21 @@ class AECController(QObject):
                 self.view.set_status(
                     f"Đã nạp Micro d(n): {os.path.basename(path)} ({duration_s:.2f}s)"
                 )
-
             if self.state.x_far is not None and self.state.d_mic is not None:
                 self.handle_run_aec()
         except Exception as exc:
             self.view.show_error("Lỗi đọc file WAV", str(exc))
 
     def handle_start_live_capture(self) -> None:
-        """Khởi chạy luồng thu-phát trực tiếp qua loa và micro thật rồi gửi lên Server khử vang."""
         if not self.audio_service.is_audio_available:
             self.view.show_warning("Thiếu sounddevice", "Không thể truy cập thiết bị âm thanh.")
             return
         if self._live_worker is not None and self._live_worker.isRunning():
             return
 
-        if self.use_remote_backend and self.remote_online:
-            try:
-                x_probe, _, _ = self.remote_service.generate_demo(
-                    sample_rate=self.state.sample_rate, duration_s=4.0, delay_ms=0.0
-                )
-            except Exception:
-                x_probe, _, _ = self.demo_service.generate(
-                    sample_rate=self.state.sample_rate, duration_s=4.0, delay_ms=0.0
-                )
-        else:
-            x_probe, _, _ = self.demo_service.generate(
-                sample_rate=self.state.sample_rate, duration_s=4.0, delay_ms=0.0
-            )
-
+        x_probe, _, _ = self.demo_service.generate(
+            sample_rate=self.state.sample_rate, duration_s=4.0, delay_ms=0.0
+        )
         in_dev, out_dev = self.view.get_selected_devices()
         self.view.set_live_busy(True)
         self.view.set_status("Đang phát loa & thu microphone 4 giây... Hãy thử nói đè vào mic!")
@@ -253,7 +355,6 @@ class AECController(QObject):
         self._live_worker.start()
 
     def _on_live_capture_done(self, x_far: object, d_mic: object, err: str) -> None:
-        """Nhận dữ liệu sau khi ghi âm Live kết thúc và tự động gửi chạy bộ lọc AEC."""
         self.view.set_live_busy(False)
         if err:
             self.view.show_error("Lỗi thu–phát Live", err)
@@ -266,43 +367,16 @@ class AECController(QObject):
             self.handle_run_aec()
 
     def handle_run_aec(self) -> None:
-        """Đọc tham số từ View -> gọi `RemoteDspBackendService` trên Server (hoặc Local) -> vẽ biểu đồ."""
-        if self.state.x_far is None or self.state.d_mic is None:
+        """Chạy xử lý AEC trên luồng nền `QThread` (Remote Server) hoặc cục bộ."""
+        if self.state.x_far is None and self.view.mode_combo.currentIndex() != 0:
             return
-        config = self.view.get_aec_config(sample_rate=self.state.sample_rate)
-
-        if self.use_remote_backend:
-            if not self.remote_online:
-                self._probe_remote_server()
-            if self.remote_online:
-                try:
-                    result = self.remote_service.process(
-                        self.state.x_far, self.state.d_mic, config
-                    )
-                    self.state.last_result = result
-                    self.view.display_result(result, self.state.sample_rate)
-                    return
-                except Exception as exc:
-                    self.remote_online = False
-                    self.view.set_server_status(
-                        False,
-                        f"Lỗi gọi /api/v1/aec/process ({exc}) — dự phòng Local aec_dsp_core.",
-                    )
-
-        result = self.aec_service.process(self.state.x_far, self.state.d_mic, config)
-        self.state.last_result = result
-        self.view.display_result(result, self.state.sample_rate)
+        self._schedule_pipeline(regenerate_demo=False)
 
     def handle_play_signal(self, key: str) -> None:
-        """Phát lại âm thanh Loa / Micro / Sau AEC để người dùng nghe kiểm chứng."""
         res = self.state.last_result
         if res is None:
             return
-        sig_map = {
-            "far": res.x_far,
-            "mic": res.d_mic,
-            "out": res.e_out,
-        }
+        sig_map = {"far": res.x_far, "mic": res.d_mic, "out": res.e_out}
         sig = sig_map.get(key)
         if sig is None:
             return
@@ -310,11 +384,9 @@ class AECController(QObject):
         self.audio_service.play(sig, sample_rate=self.state.sample_rate, out_device=out_dev)
 
     def handle_stop_audio(self) -> None:
-        """Dừng phát âm thanh."""
         self.audio_service.stop()
 
     def handle_export_wavs(self) -> None:
-        """Xuất cặp file WAV trước và sau khi khử tiếng vang ra thư mục người dùng chọn."""
         res = self.state.last_result
         if res is None:
             return

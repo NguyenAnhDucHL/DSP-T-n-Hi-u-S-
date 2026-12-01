@@ -5,13 +5,13 @@ from __future__ import annotations
 import numpy as np
 
 from aec_dsp_core import (
-    AECConfig,
-    AECService,
-    DemoGeneratorService,
     ENGINE_NLMS,
     ENGINE_PBFDAF,
     POSTFILTER_NEURAL_TFLITE,
     POSTFILTER_WIENER_STFT,
+    AECConfig,
+    AECService,
+    DemoGeneratorService,
     StreamingPBFDAFAEC,
     compute_erle_curve_db,
 )

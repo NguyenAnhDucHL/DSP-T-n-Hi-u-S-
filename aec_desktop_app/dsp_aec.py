@@ -7,21 +7,27 @@ from __future__ import annotations
 
 import os
 import sys
+
 import numpy as np
 
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
-if _APP_DIR not in sys.path:
-    sys.path.insert(0, _APP_DIR)
+_REPO_ROOT = os.path.dirname(_APP_DIR)
+for _p in (_APP_DIR, _REPO_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from models.aec_models import AECConfig, AECResult, AudioDeviceInfo, AudioSessionState  # noqa: E402
-from services.adaptive_filters import BaseAdaptiveFilter, NLMSFilter, PBFDAFFilter  # noqa: E402
-from services.aec_service import AECService  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
-from services.demo_service import DemoGeneratorService  # noqa: E402
-from services.dsp_modules import (  # noqa: E402
+
+from aec_dsp_core import (  # noqa: E402
+    AECService,
+    BaseAdaptiveFilter,
     ButterworthHighPass,
     DelayEstimator,
+    DemoGeneratorService,
     GeigelDTD,
+    NLMSFilter,
+    PBFDAFFilter,
     WienerResidualSuppressor,
     align_reference,
     compute_erle_db,

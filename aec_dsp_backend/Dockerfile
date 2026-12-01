@@ -1,7 +1,6 @@
 # Dockerfile cho tầng Python DSP Backend (`aec_dsp_backend` + `aec_dsp_core`)
-# Theo chuẩn đóng gói `/opt/venv` của `django-crm`:
+# Sử dụng lockfile ghim phiên bản cố định `requirements.lock` + `/opt/venv` cô lập:
 #   docker build -f aec_dsp_backend/Dockerfile -t dgt501-dsp-backend .
-#   docker run -p 8002:8780 -e PORT=8780 dgt501-dsp-backend
 
 FROM python:3.12-slim-bookworm
 
@@ -13,15 +12,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Khởi tạo virtualenv cô lập ngoài `/app` theo chuẩn `django-crm`
+# Khởi tạo virtualenv cô lập ngoài `/app`
 RUN python3 -m venv "${VIRTUAL_ENV}"
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
-# Cài tối thiểu thư viện API + DSP + LiteRT siêu nhẹ (~20 MB thay vì 1.2 GB TensorFlow)
-COPY aec_dsp_backend/requirements.txt ./requirements.txt
+# Cài đúng phiên bản cố định từ lockfile (không ghi đè numpy hai lần)
+COPY aec_dsp_backend/requirements.lock ./requirements.lock
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir ai-edge-litert
+    && pip install --no-cache-dir --no-deps -r requirements.lock
 
 # Chỉ copy gói lõi độc lập `aec_dsp_core` và tầng server `aec_dsp_backend`
 COPY aec_dsp_core ./aec_dsp_core

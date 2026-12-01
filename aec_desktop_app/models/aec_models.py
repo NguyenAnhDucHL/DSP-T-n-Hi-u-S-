@@ -6,9 +6,10 @@ và bổ sung DTO phiên âm thanh riêng của Desktop (`AudioDeviceInfo`, `Aud
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
-import sys
+
 import numpy as np
 
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)

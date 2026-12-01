@@ -31,6 +31,8 @@ from aec_dsp_backend.common.constants import (
     MIN_AUDIO_SAMPLES,
     SERVICE_NAME,
 )
+from aec_dsp_backend.common.logging_middleware import StructuredLoggingMiddleware
+from aec_dsp_backend.common.rate_limit import SlidingWindowRateLimitMiddleware
 from aec_dsp_backend.common.security_middleware import SecurityHeadersMiddleware
 
 __all__ = [
@@ -42,6 +44,8 @@ __all__ = [
     "MIN_AUDIO_SAMPLES",
     "SERVICE_NAME",
     "SecurityHeadersMiddleware",
+    "SlidingWindowRateLimitMiddleware",
+    "StructuredLoggingMiddleware",
     "WS_IN_HEADER",
     "WS_OUT_HEADER",
     "decode_bool_mask_b64",

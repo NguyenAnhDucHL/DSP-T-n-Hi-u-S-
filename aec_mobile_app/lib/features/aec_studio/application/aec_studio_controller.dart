@@ -5,14 +5,11 @@ import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/features/aec_studio/application/aec_studio_state.dart';
+import 'package:aec_mobile_app/features/aec_studio/application/studio_audio_session_tracker.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
-import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/shared/models/screen_status.dart';
 
 /// Application Controller cho Feature AEC Studio (100% Thin Client ↔ Python DSP Backend).
-///
-/// Toàn bộ phép toán DSP chạy trên máy chủ Cloud / Python LAN;
-/// Controller chỉ quản lý trạng thái UI, thu Micro thật, phát Loa và gọi `AecRepository`.
 class AecStudioController extends ChangeNotifier {
   AecStudioController({
     required AecRepository repository,
@@ -28,36 +25,25 @@ class AecStudioController extends ChangeNotifier {
 
   final AecRepository _repository;
   final AppConfig _appConfig;
+  final StudioAudioSessionTracker _tracker = StudioAudioSessionTracker();
 
   AecStudioState _state;
   DemoAudioSignals? _activeSignals;
   Float64List? _activeProbeLoop;
-  Timer? _recordTimer;
-  Timer? _playbackTimer;
-  final Stopwatch _playbackWatch = Stopwatch();
-  double _playbackStartOffsetSec = 0.0;
-  StreamSubscription<Uint8List>? _micLevelSub;
-  DateTime _lastMeterUpdate = DateTime.fromMillisecondsSinceEpoch(0);
   bool _disposed = false;
 
   AecStudioState get state => _state;
 
   void _safeNotify() {
-    if (!_disposed) {
-      notifyListeners();
-    }
+    if (!_disposed) notifyListeners();
   }
 
-  /// Khởi tạo: kết nối thẳng tới máy chủ Cloud/Python mặc định, sau đó tải Demo & chạy AEC.
-  Future<void> initialize() async {
-    await connectPythonBackend(
-      host: _state.pythonHost,
-      port: _state.pythonPort,
-      runAfterConnect: true,
-    );
-  }
+  Future<void> initialize() => connectPythonBackend(
+    host: _state.pythonHost,
+    port: _state.pythonPort,
+    runAfterConnect: true,
+  );
 
-  /// Quét tự động máy chủ Python DSP Backend đang chạy trên cùng mạng Wi-Fi LAN (UDP 8781).
   Future<void> scanPythonBackends({bool autoConnectFirst = true}) async {
     _state = _state.copyWith(
       isScanningBackend: true,
@@ -68,11 +54,7 @@ class AecStudioController extends ChangeNotifier {
     _safeNotify();
 
     final found = await _repository.discoverPythonBackends();
-    _state = _state.copyWith(
-      isScanningBackend: false,
-      discoveredBackends: found,
-    );
-
+    _state = _state.copyWith(isScanningBackend: false, discoveredBackends: found);
     if (found.isNotEmpty) {
       final first = found.first;
       _state = _state.copyWith(
@@ -83,15 +65,10 @@ class AecStudioController extends ChangeNotifier {
       );
       _safeNotify();
       if (autoConnectFirst) {
-        await connectPythonBackend(
-          host: first.host,
-          port: first.port,
-          runAfterConnect: true,
-        );
+        await connectPythonBackend(host: first.host, port: first.port);
       }
       return;
     }
-
     _state = _state.copyWith(
       status: ScreenStatus.ready,
       statusMessage:
@@ -100,7 +77,6 @@ class AecStudioController extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// Kiểm tra sức khỏe và kết nối tới máy chủ Python DSP Backend theo URL/IP & Port.
   Future<void> connectPythonBackend({
     required String host,
     required int port,
@@ -116,11 +92,7 @@ class AecStudioController extends ChangeNotifier {
     );
     _safeNotify();
 
-    final res = await _repository.connectPythonBackend(
-      host: cleanHost,
-      port: port,
-    );
-
+    final res = await _repository.connectPythonBackend(host: cleanHost, port: port);
     switch (res) {
       case AppSuccess(:final data):
         _state = _state.copyWith(
@@ -133,11 +105,7 @@ class AecStudioController extends ChangeNotifier {
         );
         _safeNotify();
         if (runAfterConnect) {
-          if (_activeSignals == null) {
-            await loadDemoSignals();
-          } else {
-            await runDspProcessing();
-          }
+          await (_activeSignals == null ? loadDemoSignals() : runDspProcessing());
         }
       case AppError(:final failure):
         _state = _state.copyWith(
@@ -153,12 +121,7 @@ class AecStudioController extends ChangeNotifier {
   }
 
   Future<void> loadDemoSignals() async {
-    final wasPlaying = _state.isPlaying;
-    _stopPlaybackTracker();
-    if (wasPlaying) {
-      await _repository.stopAudioPlayback();
-    }
-
+    if (_state.isPlaying) await stopPlayback();
     _state = _state.copyWith(
       status: ScreenStatus.loading,
       inputSource: StudioInputSource.demoSimulation,
@@ -174,7 +137,6 @@ class AecStudioController extends ChangeNotifier {
       durationS: _appConfig.defaultDemoDurationS,
       delayMs: _appConfig.defaultDemoDelayMs,
     );
-
     switch (demoRes) {
       case AppSuccess(:final data):
         _activeSignals = data;
@@ -189,14 +151,9 @@ class AecStudioController extends ChangeNotifier {
     }
   }
 
-  /// Bật / Tắt thu âm Micro & phát Loa thật chủ động.
-  Future<void> toggleRealMicRecording() async {
-    if (_state.isRecordingLive) {
-      await _stopAndProcessRealMic();
-    } else {
-      await _startRealMicRecording();
-    }
-  }
+  Future<void> toggleRealMicRecording() => _state.isRecordingLive
+      ? _stopAndProcessRealMic()
+      : _startRealMicRecording();
 
   Future<void> _startRealMicRecording() async {
     await stopPlayback();
@@ -205,54 +162,62 @@ class AecStudioController extends ChangeNotifier {
       durationS: 3.0,
       delayMs: 0.0,
     );
-
-    final Float64List probeSignal;
-    switch (probeRes) {
-      case AppSuccess(:final data):
-        probeSignal = data.xFar;
-      case AppError(:final failure):
-        _state = _state.copyWith(
-          status: ScreenStatus.error,
-          errorMessage: failure.message,
-          statusMessage: 'Không lấy được tín hiệu loa tham chiếu từ Python Backend.',
-        );
-        _safeNotify();
-        return;
+    if (probeRes is AppError<DemoAudioSignals>) {
+      _state = _state.copyWith(
+        status: ScreenStatus.error,
+        errorMessage: probeRes.failure.message,
+        statusMessage: 'Không lấy được tín hiệu loa tham chiếu từ Python Backend.',
+      );
+      _safeNotify();
+      return;
     }
 
+    final probeSignal = (probeRes as AppSuccess<DemoAudioSignals>).data.xFar;
     _activeProbeLoop = probeSignal;
-
     final startRes = await _repository.startLiveProbeRecording(
       probeSignal: probeSignal,
-      speakerphone: true,
     );
-
-    switch (startRes) {
-      case AppSuccess():
-        _startMeterAndTimer();
-        _state = _state.copyWith(
-          status: ScreenStatus.ready,
-          isRecordingLive: true,
-          recordingSeconds: 0,
-          liveMicDb: -60.0,
-          statusMessage:
-              'Đang phát Loa ngoài & thu Micro thật — nói vào điện thoại rồi bấm DỪNG để gửi lên Python DSP!',
-          clearError: true,
-        );
-      case AppError(:final failure):
-        _state = _state.copyWith(
-          status: ScreenStatus.error,
-          isRecordingLive: false,
-          errorMessage: failure.message,
-          statusMessage:
-              'Không bắt đầu thu được — kiểm tra quyền Micro trên điện thoại.',
-        );
+    if (startRes is AppError<bool>) {
+      _state = _state.copyWith(
+        status: ScreenStatus.error,
+        isRecordingLive: false,
+        errorMessage: startRes.failure.message,
+        statusMessage: 'Không bắt đầu thu được — kiểm tra quyền Micro trên điện thoại.',
+      );
+      _safeNotify();
+      return;
     }
+
+    _tracker.startRecordingMeter(
+      micStream: _repository.liveMicPcmStream,
+      maxRecordingSeconds: _maxRecordingSeconds,
+      getCurrentSeconds: () => _state.recordingSeconds,
+      onSecondTick: (sec) {
+        if (!_state.isRecordingLive) return;
+        _state = _state.copyWith(recordingSeconds: sec);
+        _safeNotify();
+      },
+      onMaxDurationReached: () => unawaited(_stopAndProcessRealMic()),
+      onMicDbUpdate: (rmsDb) {
+        if (!_state.isRecordingLive) return;
+        _state = _state.copyWith(liveMicDb: rmsDb);
+        _safeNotify();
+      },
+    );
+    _state = _state.copyWith(
+      status: ScreenStatus.ready,
+      isRecordingLive: true,
+      recordingSeconds: 0,
+      liveMicDb: -60.0,
+      statusMessage:
+          'Đang phát Loa ngoài & thu Micro thật — nói vào điện thoại rồi bấm DỪNG để gửi lên Python DSP!',
+      clearError: true,
+    );
     _safeNotify();
   }
 
   Future<void> _stopAndProcessRealMic() async {
-    _stopMeterAndTimer();
+    _tracker.stopRecordingMeter();
     _state = _state.copyWith(
       status: ScreenStatus.submitting,
       isRecordingLive: false,
@@ -264,27 +229,19 @@ class AecStudioController extends ChangeNotifier {
 
     final stopRes = await _repository.stopLiveProbeRecording();
     final probeLoop = _activeProbeLoop;
-
     switch (stopRes) {
       case AppSuccess(:final data):
         if (probeLoop == null || probeLoop.isEmpty || data.length < 1600) {
           _state = _state.copyWith(
             status: ScreenStatus.ready,
-            errorMessage:
-                'Đoạn thu quá ngắn (< 0.1 giây). Hãy bấm thu và nói ít nhất 1–2 giây rồi dừng.',
+            errorMessage: 'Đoạn thu quá ngắn (< 0.1 giây). Hãy nói ít nhất 1–2 giây.',
           );
           _safeNotify();
           return;
         }
-        final xFarMatched = Float64List(data.length);
-        final loopLen = probeLoop.length;
-        for (var i = 0; i < data.length; i++) {
-          xFarMatched[i] = probeLoop[i % loopLen];
-        }
-        _activeSignals = DemoAudioSignals(
-          xFar: xFarMatched,
-          dMic: data,
-          sNear: Float64List(data.length),
+        _activeSignals = StudioAudioSessionTracker.buildLiveMicSignals(
+          probeLoop: probeLoop,
+          recordedMic: data,
         );
         _state = _state.copyWith(
           inputSource: StudioInputSource.liveMicCapture,
@@ -303,67 +260,22 @@ class AecStudioController extends ChangeNotifier {
     }
   }
 
-  void _startMeterAndTimer() {
-    _stopMeterAndTimer();
-    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!_state.isRecordingLive) return;
-      final nextSec = _state.recordingSeconds + 1;
-      if (nextSec >= _maxRecordingSeconds) {
-        _stopAndProcessRealMic();
-        return;
-      }
-      _state = _state.copyWith(recordingSeconds: nextSec);
-      _safeNotify();
-    });
-
-    _micLevelSub = _repository.liveMicPcmStream.listen((pcmBytes) {
-      if (!_state.isRecordingLive) return;
-      final now = DateTime.now();
-      if (now.difference(_lastMeterUpdate).inMilliseconds < 70) return;
-      _lastMeterUpdate = now;
-      _state = _state.copyWith(liveMicDb: computePcm16RmsDb(pcmBytes));
-      _safeNotify();
-    });
-  }
-
-  void _stopMeterAndTimer() {
-    _recordTimer?.cancel();
-    _recordTimer = null;
-    _micLevelSub?.cancel();
-    _micLevelSub = null;
-  }
-
   Future<void> playSignal(String which, {double startAtSec = 0.0}) async {
     final res = _state.result;
     if (res == null) return;
-    final sr = _state.config.sampleRate;
-    final Float64List fullSig;
-    final String label;
-    switch (which) {
-      case 'far':
-        fullSig = res.xFar;
-        label = 'Đang phát tín hiệu Loa tham chiếu x(n)...';
-      case 'mic':
-        fullSig = res.dMic;
-        label = 'Đang phát tín hiệu Micro gốc d(n) (trước AEC)...';
-      default:
-        fullSig = res.eOut;
-        label = 'Đang phát tín hiệu sạch e(n) (sau AEC)...';
-    }
-
-    final totalSec = fullSig.length / sr;
-    final clampedStart = startAtSec.clamp(0.0, totalSec);
-    final startIdx = (clampedStart * sr).round().clamp(0, fullSig.length);
-    if (startIdx >= fullSig.length) {
+    final resolved = StudioAudioSessionTracker.resolveTrackSlice(
+      result: res,
+      sampleRate: _state.config.sampleRate,
+      which: which,
+      startAtSec: startAtSec,
+    );
+    if (resolved == null) {
       await stopPlayback();
       return;
     }
 
-    final slice =
-        startIdx == 0 ? fullSig : Float64List.sublistView(fullSig, startIdx);
-    _stopPlaybackTracker();
-
-    final playRes = await _repository.playAudioSignal(slice, speakerphone: true);
+    _tracker.stopPlaybackProgress();
+    final playRes = await _repository.playAudioSignal(resolved.slice);
     if (playRes is AppError<bool>) {
       _state = _state.copyWith(
         clearPlayingTrack: true,
@@ -373,41 +285,32 @@ class AecStudioController extends ChangeNotifier {
       return;
     }
 
-    _playbackStartOffsetSec = clampedStart;
-    _playbackWatch
-      ..reset()
-      ..start();
-
     _state = _state.copyWith(
       playingTrack: which,
-      totalDurationSec: totalSec,
-      playbackPositionSec: clampedStart,
-      statusMessage: label,
+      totalDurationSec: resolved.totalSec,
+      playbackPositionSec: resolved.clampedStartSec,
+      statusMessage: resolved.label,
       clearError: true,
     );
     _safeNotify();
 
-    _playbackTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      final elapsed =
-          _playbackStartOffsetSec + (_playbackWatch.elapsedMilliseconds / 1000.0);
-      if (elapsed >= totalSec) {
-        _stopPlaybackTracker();
-        _state = _state.copyWith(
-          playbackPositionSec: 0.0,
-          clearPlayingTrack: true,
-        );
+    _tracker.startPlaybackProgress(
+      startOffsetSec: resolved.clampedStartSec,
+      totalDurationSec: resolved.totalSec,
+      onPositionTick: (pos) {
+        _state = _state.copyWith(playbackPositionSec: pos);
         _safeNotify();
-      } else {
-        _state = _state.copyWith(playbackPositionSec: elapsed);
+      },
+      onCompleted: () {
+        _state = _state.copyWith(playbackPositionSec: 0.0, clearPlayingTrack: true);
         _safeNotify();
-      }
-    });
+      },
+    );
   }
 
   Future<void> seekPlayback(double targetSec) async {
-    final total = _state.totalDurationSec;
-    if (total <= 0) return;
-    final clamped = targetSec.clamp(0.0, total);
+    if (_state.totalDurationSec <= 0) return;
+    final clamped = targetSec.clamp(0.0, _state.totalDurationSec);
     final activeTrack = _state.playingTrack;
     if (activeTrack != null) {
       await playSignal(activeTrack, startAtSec: clamped);
@@ -418,27 +321,16 @@ class AecStudioController extends ChangeNotifier {
   }
 
   Future<void> stopPlayback() async {
-    _stopPlaybackTracker();
+    _tracker.stopPlaybackProgress();
     await _repository.stopAudioPlayback();
-    _state = _state.copyWith(
-      playbackPositionSec: 0.0,
-      clearPlayingTrack: true,
-    );
+    _state = _state.copyWith(playbackPositionSec: 0.0, clearPlayingTrack: true);
     _safeNotify();
-  }
-
-  void _stopPlaybackTracker() {
-    _playbackTimer?.cancel();
-    _playbackTimer = null;
-    _playbackWatch
-      ..stop()
-      ..reset();
   }
 
   void updateConfig(AecConfig nextConfig, {bool autoRun = false}) {
     _state = _state.copyWith(config: nextConfig, clearError: true);
     if (autoRun && !_state.isRecordingLive) {
-      runDspProcessing();
+      unawaited(runDspProcessing());
     } else {
       _safeNotify();
     }
@@ -447,18 +339,11 @@ class AecStudioController extends ChangeNotifier {
   Future<void> runDspProcessing() async {
     final signals = _activeSignals;
     if (signals == null) {
-      if (!_state.pythonBackendStatus.connected) {
-        await connectPythonBackend(
-          host: _state.pythonHost,
-          port: _state.pythonPort,
-          runAfterConnect: true,
-        );
-        return;
-      }
-      await loadDemoSignals();
+      await (_state.pythonBackendStatus.connected
+          ? loadDemoSignals()
+          : initialize());
       return;
     }
-
     _state = _state.copyWith(
       status: ScreenStatus.submitting,
       statusMessage:
@@ -471,7 +356,6 @@ class AecStudioController extends ChangeNotifier {
       signals: signals,
       config: _state.config,
     );
-
     switch (procRes) {
       case AppSuccess(:final data):
         final delayMs = (1000.0 * data.delaySamples / _state.config.sampleRate)
@@ -504,8 +388,7 @@ class AecStudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _stopMeterAndTimer();
-    _stopPlaybackTracker();
+    _tracker.dispose();
     super.dispose();
   }
 }

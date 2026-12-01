@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from aec_dsp_core.processors.metrics import compute_erle_curve_db, compute_erle_db, rms_db
+from aec_dsp_core.processors.metrics import (
+    compute_erle_curve_db,
+    compute_erle_db,
+    rms_db,
+)
 from aec_dsp_core.processors.neural_res import NeuralResidualEchoSuppressor
 from aec_dsp_core.processors.preprocessing import (
     ButterworthHighPass,

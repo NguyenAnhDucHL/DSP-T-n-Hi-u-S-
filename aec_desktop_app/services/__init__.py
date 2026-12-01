@@ -1,52 +1,59 @@
-"""Tầng Service: Chứa toàn bộ nghiệp vụ xử lý tín hiệu DSP, Audio I/O và sinh dữ liệu Demo."""
+"""Tầng Service của Desktop App: HTTP/DSP API Client, Audio I/O, Gọi LAN và tái xuất lõi `aec_dsp_core`."""
 
 from __future__ import annotations
 
-from services.adaptive_filters import BaseAdaptiveFilter, NLMSFilter, PBFDAFFilter
-from services.aec_service import AECService
-from services.audio_io_service import AudioIOService
-from services.demo_service import DemoGeneratorService
-from services.dsp_modules import (
+import sys
+from pathlib import Path
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from aec_dsp_core import (  # noqa: E402
+    AECService,
+    BaseAdaptiveFilter,
     ButterworthHighPass,
     DelayEstimator,
+    DemoGeneratorService,
     GeigelDTD,
+    NLMSFilter,
+    PBFDAFFilter,
+    StreamingPBFDAFAEC,
     WienerResidualSuppressor,
     align_reference,
     compute_erle_db,
 )
-from services.dsp_api_client import (
+from services.audio_io_service import AudioIOService  # noqa: E402
+from services.dsp_api_client import (  # noqa: E402
     DspApiClient,
     RemoteServerHealth,
     RemoteStreamingAecClient,
 )
-from services.http_api_client import (
+from services.http_api_client import (  # noqa: E402
     DEFAULT_CLOUD_DSP_URL,
     HttpApiClient,
 )
-from services.lan_call_service import LanCallService, get_local_lan_ips
-from services.realtime_aec_service import StreamingPBFDAFAEC
-from services.remote_dsp_service import RemoteDspBackendService
+from services.lan_call_service import LanCallService, get_local_lan_ips  # noqa: E402
 
 __all__ = [
     "AECService",
     "AudioIOService",
+    "BaseAdaptiveFilter",
+    "ButterworthHighPass",
     "DEFAULT_CLOUD_DSP_URL",
+    "DelayEstimator",
     "DemoGeneratorService",
     "DspApiClient",
+    "GeigelDTD",
     "HttpApiClient",
     "LanCallService",
-    "RemoteDspBackendService",
+    "NLMSFilter",
+    "PBFDAFFilter",
     "RemoteServerHealth",
     "RemoteStreamingAecClient",
     "StreamingPBFDAFAEC",
-    "get_local_lan_ips",
-    "BaseAdaptiveFilter",
-    "NLMSFilter",
-    "PBFDAFFilter",
-    "ButterworthHighPass",
-    "DelayEstimator",
-    "GeigelDTD",
     "WienerResidualSuppressor",
     "align_reference",
     "compute_erle_db",
+    "get_local_lan_ips",
 ]

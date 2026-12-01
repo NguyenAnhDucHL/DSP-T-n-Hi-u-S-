@@ -14,11 +14,10 @@ from __future__ import annotations
 import json
 import socket
 
-from fastapi.testclient import TestClient
 import numpy as np
+from fastapi.testclient import TestClient
 
-from aec_dsp_backend.app import create_app
-from aec_dsp_backend.audio_codec import (
+from aec_dsp_backend.common.codecs import (
     decode_bool_mask_b64,
     decode_pcm16_b64,
     decode_ws_binary_in,
@@ -27,7 +26,12 @@ from aec_dsp_backend.audio_codec import (
     encode_pcm16_b64,
     encode_ws_binary_in,
 )
+from aec_dsp_backend.config import BackendSettings, create_application
 from aec_dsp_backend.discovery import DISCOVERY_PROBE, DspBackendDiscoveryResponder
+
+
+def _test_app():
+    return create_application(BackendSettings(enable_udp_discovery=False))
 
 
 def test_audio_mask_and_ws_binary_codec_roundtrip() -> None:
@@ -53,7 +57,7 @@ def test_audio_mask_and_ws_binary_codec_roundtrip() -> None:
 
 
 def test_healthz_and_openapi_schema_routes() -> None:
-    app = create_app(enable_discovery=False)
+    app = _test_app()
     with TestClient(app) as client:
         r_hz = client.get("/healthz/")
         assert r_hz.status_code == 200
@@ -68,7 +72,7 @@ def test_healthz_and_openapi_schema_routes() -> None:
 
 
 def test_health_and_demo_and_aec_process_endpoints() -> None:
-    app = create_app(enable_discovery=False)
+    app = _test_app()
     with TestClient(app) as client:
         r_health = client.get("/api/v1/health")
         assert r_health.status_code == 200
@@ -140,7 +144,7 @@ def test_health_and_demo_and_aec_process_endpoints() -> None:
 
 
 def test_aec_process_rejects_short_or_invalid_payload() -> None:
-    app = create_app(enable_discovery=False)
+    app = _test_app()
     with TestClient(app) as client:
         r_bad = client.post(
             "/api/v1/aec/process",
@@ -157,7 +161,7 @@ def test_aec_process_rejects_short_or_invalid_payload() -> None:
 
 
 def test_websocket_streaming_aec_binary_and_json() -> None:
-    app = create_app(enable_discovery=False)
+    app = _test_app()
     with TestClient(app) as client:
         with client.websocket_connect("/api/v1/ws/stream-aec") as ws:
             ws.send_json({"type": "config", "enable_aec": True, "step_size": 0.35})

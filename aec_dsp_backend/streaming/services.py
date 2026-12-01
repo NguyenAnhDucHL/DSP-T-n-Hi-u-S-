@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from aec_dsp_core import StreamingPBFDAFAEC
 from aec_dsp_backend.common.constants import (
     WS_DEFAULT_BLOCK_SIZE,
     WS_DEFAULT_FILTER_LENGTH,
     WS_DEFAULT_SAMPLE_RATE,
     WS_DEFAULT_STEP_SIZE,
 )
+from aec_dsp_core import StreamingPBFDAFAEC
 
 
 def create_streaming_session(

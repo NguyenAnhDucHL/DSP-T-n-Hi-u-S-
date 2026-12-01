@@ -12,21 +12,29 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+
 import numpy as np
 
 _APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _APP_DIR not in sys.path:
-    sys.path.insert(0, _APP_DIR)
+_REPO_ROOT = os.path.dirname(_APP_DIR)
+for _p in (_APP_DIR, _REPO_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from models.aec_models import AECConfig, AudioSessionState  # noqa: E402
-from services.adaptive_filters import NLMSFilter, PBFDAFFilter  # noqa: E402
-from services.aec_service import AECService  # noqa: E402
-from services.audio_io_service import AudioIOService  # noqa: E402
-from services.demo_service import DemoGeneratorService  # noqa: E402
-from services.dsp_modules import ButterworthHighPass, DelayEstimator  # noqa: E402
 import dsp_aec  # noqa: E402
+from models.aec_models import AECConfig, AudioSessionState  # noqa: E402
+from services.audio_io_service import AudioIOService  # noqa: E402
+
+from aec_dsp_core import (  # noqa: E402
+    AECService,
+    ButterworthHighPass,
+    DelayEstimator,
+    DemoGeneratorService,
+    NLMSFilter,
+    PBFDAFFilter,
+)
 
 
 def test_model_and_dsp_modules() -> None:
@@ -130,15 +138,14 @@ def test_audio_io_service_wav_roundtrip() -> None:
 
 def test_mvc_controller_and_view() -> None:
     """Kiểm thử tầng View + Controller tích hợp đầy đủ qua PyQt5 offscreen (cả Offline lẫn Remote Backend)."""
+    from app import create_application
     from fastapi.testclient import TestClient
     from PyQt5.QtWidgets import QApplication
-    from aec_dsp_backend.app import create_app as create_backend_app
-    from app import create_application
     from services.dsp_api_client import DspApiClient
     from services.http_api_client import HttpApiClient
-    from services.remote_dsp_service import RemoteDspBackendService
 
-    assert RemoteDspBackendService is DspApiClient
+    from aec_dsp_backend.config import BackendSettings
+    from aec_dsp_backend.config import create_application as create_backend_app
 
     _qapp = QApplication.instance() or QApplication(sys.argv)
 
@@ -156,8 +163,8 @@ def test_mvc_controller_and_view() -> None:
     assert controller.state.last_result.erle_db > 8.0
     view.close()
 
-    # 2. Chế độ mặc định Remote Cloud (`aec_dsp_backend` + `aec_dsp_core` qua HTTP API)
-    backend_app = create_backend_app(enable_discovery=False)
+    # 2. Chế độ mặc định Remote Cloud (`aec_dsp_backend` + `aec_dsp_core` qua HTTP API + QThread)
+    backend_app = create_backend_app(BackendSettings(enable_udp_discovery=False))
     with TestClient(backend_app) as test_http:
         http_wrapper = HttpApiClient(
             base_url="http://dsp.example.com/aec-dsp",
@@ -166,17 +173,20 @@ def test_mvc_controller_and_view() -> None:
         remote_svc = DspApiClient(api_client=http_wrapper)
         r_view, r_controller = create_application(
             prefer_remote=True,
+            async_remote=True,
             remote_service=remote_svc,
         )
+        r_controller.wait_for_pending_tasks()
         assert r_controller.remote_online is True
         assert r_controller.state.last_result is not None
         assert r_controller.state.last_result.erle_db > 12.0
         assert "@" in r_controller.state.last_result.postfilter_backend
         assert "Trực tuyến" in r_view.lbl_server_status.text()
 
-        # Đổi sang Wiener STFT trên giao diện và chạy lại qua Backend API
+        # Đổi sang Wiener STFT trên giao diện và chạy lại qua Backend API (bất đồng bộ QThread)
         r_view.postfilter_combo.setCurrentIndex(1)  # wiener_stft
         r_view.run_aec_requested.emit()
+        r_controller.wait_for_pending_tasks()
         assert r_controller.state.last_result is not None
         assert "Wiener" in r_controller.state.last_result.postfilter_backend
         r_view.close()

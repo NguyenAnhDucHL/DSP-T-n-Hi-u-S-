@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 CORE_DIR = Path(__file__).resolve().parent.parent
 
@@ -32,12 +32,7 @@ def test_one_directional_dependency_boundary() -> None:
         if "tests" in py_file.parts:
             continue
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-        is_lower_layer = "services" not in py_file.parts and py_file.name not in {
-            "__init__.py",
-            "aec_service.py",
-            "demo_service.py",
-            "realtime_aec_service.py",
-        }
+        is_lower_layer = "services" not in py_file.parts and py_file.name != "__init__.py"
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:

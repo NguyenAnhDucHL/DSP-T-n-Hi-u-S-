@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections import deque
 import threading
+from collections import deque
 
 import numpy as np
 from scipy import signal

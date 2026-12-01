@@ -7,6 +7,8 @@ Hỗ trợ kết nối trực tiếp tới `aec_dsp_backend` + `aec_dsp_core` tr
 from __future__ import annotations
 
 import os
+
+from models.aec_models import AECConfig, AECResult, AudioDeviceInfo
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QCloseEvent
 from PyQt5.QtWidgets import (
@@ -28,7 +30,6 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from models.aec_models import AECConfig, AECResult, AudioDeviceInfo
 from views.lan_call_view import LanCallView
 from views.plot_canvas import AECCanvas
 
@@ -365,6 +366,14 @@ class MainWindowView(QMainWindow):
     def set_live_busy(self, busy: bool) -> None:
         """Khóa hoặc mở lại nút thu Live trong lúc đang ghi âm."""
         self.btn_live_rec.setEnabled(not busy)
+
+    def set_processing_busy(self, busy: bool) -> None:
+        """Hiển thị trạng thái đang xử lý bất đồng bộ trên nút Chạy AEC mà không làm đơ cửa sổ."""
+        self.btn_run.setEnabled(not busy)
+        self.btn_check_server.setEnabled(not busy and self.is_remote_backend_selected())
+        self.btn_run.setText(
+            "Đang xử lý trên Server DSP..." if busy else "Chạy Xử Lý AEC Ngay"
+        )
 
     def display_result(self, result: AECResult, sample_rate: int) -> None:
         """Cập nhật các nhãn chỉ số ERLE, độ trễ, DTD, nơi thực thi và vẽ lại 4 biểu đồ."""

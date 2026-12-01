@@ -50,7 +50,7 @@ class LanPacketDecoder {
     }
 
     final packets = <LanDecodedPacket>[];
-    var data = _buffer.takeBytes();
+    final data = _buffer.takeBytes();
     var offset = 0;
 
     while (data.length - offset >= LanPacketCodec.headerSize) {

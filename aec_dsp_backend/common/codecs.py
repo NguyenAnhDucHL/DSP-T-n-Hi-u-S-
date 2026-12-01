@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import struct
+
 import numpy as np
 
 WS_IN_HEADER = struct.Struct(">IH")

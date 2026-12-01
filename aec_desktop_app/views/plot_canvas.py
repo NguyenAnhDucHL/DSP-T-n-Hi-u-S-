@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy import signal
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-
 from models.aec_models import AECResult
+from scipy import signal
 
 
 class AECCanvas(FigureCanvas):

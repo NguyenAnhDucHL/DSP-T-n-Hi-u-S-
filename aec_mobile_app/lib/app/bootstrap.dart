@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/core/network/http_api_client.dart';
 import 'package:aec_mobile_app/data/api/dsp_api_client.dart';
+import 'package:aec_mobile_app/data/api/dsp_ws_streaming_client.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository_impl.dart';
 import 'package:aec_mobile_app/data/services/dsp_lan_discovery_service.dart';
@@ -68,7 +69,11 @@ class AppBootstrap {
       }
     }
 
-    final liveController = LiveHardwareController(repository: repository);
+    final liveController = LiveHardwareController(
+      repository: repository,
+      appConfig: config,
+      wsClient: DspWsStreamingClient(appConfig: config),
+    );
     if (loadNativeCapabilities) {
       await liveController.refreshCapabilities();
     }

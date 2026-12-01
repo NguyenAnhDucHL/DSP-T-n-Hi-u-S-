@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt5.QtCore import QObject, pyqtSignal
-
 from models.lan_call_models import LanCallMetrics
+from PyQt5.QtCore import QObject, pyqtSignal
 from services.audio_io_service import AudioIOService
 from services.lan_call_service import LanCallService, get_local_lan_ips
 from views.lan_call_view import LanCallView

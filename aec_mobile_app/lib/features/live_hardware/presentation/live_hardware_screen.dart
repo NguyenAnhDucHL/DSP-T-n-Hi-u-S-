@@ -5,6 +5,7 @@ import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/features/live_hardware/application/live_hardware_controller.dart';
 import 'package:aec_mobile_app/features/live_hardware/application/live_hardware_state.dart';
+import 'package:aec_mobile_app/features/live_hardware/presentation/widgets/ws_cloud_stream_card.dart';
 import 'package:aec_mobile_app/shared/widgets/app_error_banner.dart';
 import 'package:aec_mobile_app/shared/widgets/status_badge.dart';
 
@@ -144,6 +145,11 @@ class LiveHardwareScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            WsCloudStreamCard(
+              state: st,
+              onTogglePressed: controller.toggleWsCloudStreaming,
             ),
           ],
         );

@@ -22,11 +22,11 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from aec_dsp_core.adaptive_filters import PBFDAFFilter  # noqa: E402
-from aec_dsp_core.demo_service import DemoGeneratorService  # noqa: E402
-from aec_dsp_core.dsp_modules import (  # noqa: E402
+from aec_dsp_core import (  # noqa: E402
     ButterworthHighPass,
     DelayEstimator,
+    DemoGeneratorService,
+    PBFDAFFilter,
     WienerResidualSuppressor,
     align_reference,
     compute_erle_db,
@@ -599,8 +599,7 @@ def main() -> None:
 
     print("[3/4] Exporting static [1, 5, 32, 6] float32 TFLite model for LiteRT / TFLite...")
     core_out = ROOT_DIR / "aec_dsp_core" / "assets" / "neural_res_aec.tflite"
-    desktop_out = ROOT_DIR / "aec_desktop_app" / "models" / "assets" / "neural_res_aec.tflite"
-    export_static_tflite(model, [core_out, desktop_out])
+    export_static_tflite(model, [core_out])
 
     print("[4/4] Benchmarking TFLite Neural-Hybrid AEC vs Classical Wiener STFT...")
     evaluate_benchmarks(core_out)

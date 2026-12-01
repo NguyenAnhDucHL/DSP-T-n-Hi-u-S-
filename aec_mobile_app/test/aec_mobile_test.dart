@@ -10,7 +10,9 @@ import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/core/network/http_api_client.dart';
 import 'package:aec_mobile_app/core/network/pcm_audio_codec.dart';
+import 'package:aec_mobile_app/core/network/ws_aec_frame_codec.dart';
 import 'package:aec_mobile_app/data/api/dsp_api_client.dart';
+import 'package:aec_mobile_app/data/api/dsp_ws_streaming_client.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository_impl.dart';
 import 'package:aec_mobile_app/data/services/dsp_lan_discovery_service.dart';
@@ -315,6 +317,75 @@ void main() {
       final res = await repo.generateDemoSignals();
       expect(res, isA<AppError<DemoAudioSignals>>());
     });
+
+    test('WsAecFrameCodec & DspWsStreamingClient truyền khung nhị phân 16 ms qua WebSocket', () async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = prevOverrides);
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      Map<String, dynamic>? receivedConfig;
+      server.listen((HttpRequest req) async {
+        if (req.uri.path == '/aec-dsp/api/v1/ws/stream-aec' &&
+            WebSocketTransformer.isUpgradeRequest(req)) {
+          final ws = await WebSocketTransformer.upgrade(req);
+          ws.listen((dynamic message) {
+            if (message is String) {
+              receivedConfig = jsonDecode(message) as Map<String, dynamic>;
+            } else if (message is List<int>) {
+              final inBytes = Uint8List.fromList(message);
+              final inView = ByteData.sublistView(inBytes);
+              final seq = inView.getUint32(0, Endian.big);
+              final nSamples = inView.getUint16(4, Endian.big);
+
+              final outBytes = Uint8List(WsAecFrameCodec.outHeaderBytes + nSamples * 2);
+              final outView = ByteData.sublistView(outBytes);
+              outView.setUint32(0, seq, Endian.big);
+              outView.setUint8(4, 1); // dtdActive = true
+              outView.setFloat32(5, 19.25, Endian.big);
+              for (var i = 0; i < nSamples; i++) {
+                outView.setInt16(9 + i * 2, 8192, Endian.little);
+              }
+              ws.add(outBytes);
+            }
+          });
+        } else {
+          req.response.statusCode = 404;
+          await req.response.close();
+        }
+      });
+
+      final hostUrl = 'http://127.0.0.1:${server.port}/aec-dsp';
+      final wsClient = DspWsStreamingClient(
+        appConfig: AppConfig(
+          defaultDspApiHost: hostUrl,
+          defaultDspApiPort: server.port,
+          dspApiKey: 'secret-token',
+        ),
+      );
+      addTearDown(wsClient.dispose);
+
+      final nextFrame = wsClient.onFrameReceived.first;
+      final wsUri = await wsClient.connect(hostOrUrl: hostUrl, port: server.port);
+      expect(wsUri.toString(), 'ws://127.0.0.1:${server.port}/aec-dsp/api/v1/ws/stream-aec');
+      expect(wsClient.isConnected, isTrue);
+
+      wsClient.updateParams(enableAec: true, enableDtd: true, stepSize: 0.45);
+      final xFar = Float64List.fromList(List<double>.filled(256, 0.5));
+      final dMic = Float64List.fromList(List<double>.filled(256, -0.25));
+      wsClient.sendAudioBlock(xFar, dMic);
+
+      final out = await nextFrame.timeout(const Duration(seconds: 3));
+      expect(out.seqId, 1);
+      expect(out.dtdActive, isTrue);
+      expect(out.erleDb, closeTo(19.25, 1e-3));
+      expect(out.eOut.length, 256);
+      expect(out.eOut.first, closeTo(0.25, 1e-3));
+      expect(receivedConfig?['type'], 'config');
+      expect(receivedConfig?['step_size'], 0.45);
+    });
   });
 
   group('Presentation & AppShell — Pure Thin Client Flutter UI', () {
@@ -342,6 +413,11 @@ void main() {
 
       expect(find.text('Thông số Phần cứng Âm thanh'), findsOneWidget);
       expect(find.text('Điều khiển Audio Routing & Hardware AEC'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Cloud Binary WebSocket AEC (16 ms)'),
+        200,
+      );
+      expect(find.text('Cloud Binary WebSocket AEC (16 ms)'), findsOneWidget);
     });
   });
 }

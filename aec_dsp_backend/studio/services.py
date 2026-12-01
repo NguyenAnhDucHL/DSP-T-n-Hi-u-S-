@@ -1,24 +1,16 @@
-"""Tầng nghiệp vụ miền AEC Studio (`studio/services.py` — đóng gói `aec_dsp_core` + LiteRT thread-safe)."""
+"""Tầng nghiệp vụ miền AEC Studio (`studio/services.py` — đóng gói `aec_dsp_core` + Worker Pool LiteRT đồng thời)."""
 
 from __future__ import annotations
 
-from pathlib import Path
+import queue
 import socket
-import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from aec_dsp_core import (
-    AECConfig,
-    AECResult,
-    AECService,
-    DemoGeneratorService,
-    ENGINE_CHOICES,
-    NeuralResidualEchoSuppressor,
-    POSTFILTER_CHOICES,
-    compute_erle_curve_db,
-)
 from aec_dsp_backend import __version__
 from aec_dsp_backend.common.codecs import (
     encode_bool_mask_b64,
@@ -40,6 +32,16 @@ from aec_dsp_backend.studio.serializers import (
     DemoAndProcessResponse,
     DemoGenerateRequest,
     DemoGenerateResponse,
+)
+from aec_dsp_core import (
+    ENGINE_CHOICES,
+    POSTFILTER_CHOICES,
+    AECConfig,
+    AECResult,
+    AECService,
+    DemoGeneratorService,
+    NeuralResidualEchoSuppressor,
+    compute_erle_curve_db,
 )
 
 
@@ -91,7 +93,7 @@ def to_process_response(
 
 
 class StudioExecutionService:
-    """Quản lý vòng đời bộ lọc Neural-Hybrid AEC dùng lại qua nhiều request (có khóa luồng an toàn)."""
+    """Quản lý Worker Pool các `AECService` + LiteRT interpreter để xử lý đồng thời không nghẽn khóa đơn."""
 
     def __init__(
         self,
@@ -99,15 +101,33 @@ class StudioExecutionService:
         http_port: int = DEFAULT_HTTP_PORT,
         discovery_port: int = DEFAULT_DISCOVERY_PORT,
         service_name: str = SERVICE_NAME,
+        worker_pool_size: int = 2,
     ) -> None:
         self.http_port = int(http_port)
         self.discovery_port = int(discovery_port)
         self.service_name = service_name
         self.hostname = socket.gethostname()
-        self.neural_postfilter = NeuralResidualEchoSuppressor()
-        self.aec_service = AECService(neural_postfilter=self.neural_postfilter)
+        self.worker_pool_size = max(1, int(worker_pool_size))
         self.demo_service = DemoGeneratorService()
-        self._dsp_lock = threading.Lock()
+
+        self._worker_pool: queue.LifoQueue[AECService] = queue.LifoQueue(
+            maxsize=self.worker_pool_size
+        )
+        primary_neural = NeuralResidualEchoSuppressor()
+        self.neural_postfilter = primary_neural
+        self._worker_pool.put(AECService(neural_postfilter=primary_neural))
+        for _ in range(self.worker_pool_size - 1):
+            self._worker_pool.put(
+                AECService(neural_postfilter=NeuralResidualEchoSuppressor())
+            )
+
+    @contextmanager
+    def _borrow_worker(self) -> Iterator[AECService]:
+        worker = self._worker_pool.get()
+        try:
+            yield worker
+        finally:
+            self._worker_pool.put(worker)
 
     @property
     def neural_model_bytes(self) -> int:
@@ -123,6 +143,7 @@ class StudioExecutionService:
             "neural_ready": bool(self.neural_postfilter.is_ready),
             "neural_backend": str(self.neural_postfilter.backend_label),
             "neural_model_bytes": self.neural_model_bytes,
+            "worker_pool_size": self.worker_pool_size,
         }
 
     def health_payload(self) -> HealthResponse:
@@ -163,8 +184,8 @@ class StudioExecutionService:
         cfg_dto: AecConfigDto,
     ) -> AecProcessResponse:
         cfg = to_domain_config(cfg_dto)
-        with self._dsp_lock:
-            result = self.aec_service.process(x_far, d_mic, cfg)
+        with self._borrow_worker() as worker:
+            result = worker.process(x_far, d_mic, cfg)
         return to_process_response(
             result,
             sample_rate=cfg.sample_rate,
