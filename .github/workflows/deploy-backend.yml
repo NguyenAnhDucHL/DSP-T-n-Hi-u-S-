@@ -266,7 +266,7 @@ jobs:
 
           for i in $(seq 1 15); do
             if docker exec aec-dsp-backend python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8780\")}/healthz/', timeout=2)" >/dev/null 2>&1; then
-              docker exec aec-dsp-backend python3 -c "from aec_dsp_backend.config.asgi import app; routes = [getattr(r, 'path', '') for r in app.routes]; assert any('/ws/call/' in p for p in routes), routes; print('Call Relay WS route verified.')"
+              docker exec aec-dsp-backend python3 -c "from aec_dsp_backend.streaming.urls import router; paths = [getattr(r, 'path', '') for r in router.routes]; assert any('/ws/call/' in p for p in paths), paths; print('Call Relay WS route verified:', paths)"
               echo "Backend healthcheck passed."
               exit 0
             fi
