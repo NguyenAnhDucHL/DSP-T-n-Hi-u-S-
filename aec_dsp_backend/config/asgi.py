@@ -70,4 +70,5 @@ def create_application(settings: BackendSettings | None = None) -> FastAPI:
     return application
 
 
+# ASGI application instance dùng bởi Uvicorn & Docker entrypoint (CI/CD auto-deploy verified)
 app = create_application()
