@@ -5,17 +5,18 @@ import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 import 'package:aec_mobile_app/features/aec_studio/application/aec_studio_controller.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/features/aec_studio/presentation/widgets/dsp_controls_card.dart';
+import 'package:aec_mobile_app/features/aec_studio/presentation/widgets/python_backend_card.dart';
 import 'package:aec_mobile_app/features/aec_studio/presentation/widgets/waveform_panel.dart';
 import 'package:aec_mobile_app/shared/widgets/app_error_banner.dart';
 import 'package:aec_mobile_app/shared/widgets/metric_card.dart';
 
-/// Màn hình Feature 1: Phòng thí nghiệm DSP & Khử tiếng vang (Bố cục Pro Audio gọn gàng).
+/// Màn hình Feature 1: Phòng thí nghiệm DSP & Khử tiếng vang (Thin UI Client ↔ Python DSP Backend).
 ///
 /// Thứ tự tối ưu cho thao tác 1 tay:
-/// 1. Thanh Cấu hình Thuật toán DSP (thu gọn mặc định 1 dòng, bấm để mở/ẩn).
-/// 2. Studio Thu Micro thật & Trình phát đối chiếu (có độ dài & thanh tua).
-/// 3. 4 Chỉ số KPI đánh giá (ERLE, Độ trễ, DTD, Thời gian DSP).
-/// 4. Đồ thị so sánh sóng âm Loa x(n) và Micro d(n) vs Sau AEC e(n).
+/// 1. Thẻ Kết nối Tầng Python DSP Backend (Quét LAN tự động / IP:Port / Chế độ chạy).
+/// 2. Thanh Cấu hình Thuật toán DSP (thu gọn mặc định 1 dòng, bấm để mở/ẩn).
+/// 3. Studio Thu Micro thật & Trình phát đối chiếu (có độ dài & thanh tua).
+/// 4. 4 Chỉ số KPI đánh giá (ERLE, Độ trễ, DTD, Thời gian DSP) & Đồ thị sóng âm.
 class AecStudioScreen extends StatelessWidget {
   const AecStudioScreen({super.key, required this.controller});
 
@@ -37,15 +38,33 @@ class AecStudioScreen extends StatelessWidget {
             AppSpacing.xl,
           ),
           children: [
+            // 1. Thẻ Kết nối tầng xử lý Python DSP Backend (Cloud / LAN)
+            PythonBackendCard(
+              host: st.pythonHost,
+              port: st.pythonPort,
+              backendStatus: st.pythonBackendStatus,
+              discoveredBackends: st.discoveredBackends,
+              isScanning: st.isScanningBackend,
+              isConnecting: st.isConnectingBackend,
+              onScanPressed: () =>
+                  controller.scanPythonBackends(autoConnectFirst: true),
+              onConnectPressed: (host, port) => controller.connectPythonBackend(
+                host: host,
+                port: port,
+                runAfterConnect: true,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+
             if (st.errorMessage != null) ...[
               AppErrorBanner(message: st.errorMessage!),
               const SizedBox(height: AppSpacing.sm),
             ],
 
-            // 1. Thanh Cấu hình Thuật toán Neural-Hybrid AEC (thu gọn / mở rộng ngay trên đầu)
+            // 2. Thanh Cấu hình Thuật toán Neural-Hybrid AEC (thu gọn / mở rộng)
             DspConfigAccordion(
               config: st.config,
-              neuralRuntimeInfo: st.neuralRuntimeInfo,
+              backendStatus: st.pythonBackendStatus,
               isBusy: st.isBusy,
               isRecordingLive: st.isRecordingLive,
               onConfigChanged: controller.updateConfig,
@@ -53,7 +72,7 @@ class AecStudioScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
 
-            // 2. Studio Thu Micro thật & Trình phát đối chiếu Trước/Sau AEC
+            // 3. Studio Thu Micro thật & Trình phát đối chiếu Trước/Sau AEC
             StudioRecorderPlayerCard(
               inputSource: st.inputSource,
               isBusy: st.isBusy,
@@ -71,7 +90,7 @@ class AecStudioScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
 
-            // 3. Chỉ số đo lường & Đồ thị sóng âm
+            // 4. Chỉ số đo lường & Đồ thị sóng âm
             if (res != null) ...[
               _buildPostFilterPill(res),
               const SizedBox(height: AppSpacing.sm),
@@ -86,11 +105,14 @@ class AecStudioScreen extends StatelessWidget {
   }
 
   Widget _buildPostFilterPill(AecResult res) {
+    final isPython = res.executionOrigin.startsWith('Python DSP');
     final isNeural = res.postFilterBackend.startsWith('Neural TFLite');
     final isNpu = res.postFilterBackend.contains('NPU');
-    final color = isNpu
+    final color = isPython
         ? AppColors.brandTeal
-        : (isNeural ? AppColors.brandBlue : AppColors.brandPrimary);
+        : (isNpu
+              ? AppColors.brandTeal
+              : (isNeural ? AppColors.brandBlue : AppColors.brandPrimary));
     final msNote = res.postFilterMs > 0
         ? ' (${res.postFilterMs.toStringAsFixed(1)} ms)'
         : '';
@@ -104,20 +126,22 @@ class AecStudioScreen extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            isNpu ? Icons.memory_rounded : Icons.hub_outlined,
+            isPython
+                ? Icons.dns_rounded
+                : (isNpu ? Icons.memory_rounded : Icons.hub_outlined),
             size: 16,
             color: color,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Hậu lọc: ${res.postFilterBackend}$msNote',
+              '${res.executionOrigin} · ${res.postFilterBackend}$msNote',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
                 color: color,
               ),
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),

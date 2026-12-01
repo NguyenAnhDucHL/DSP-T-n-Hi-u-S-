@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
-import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/features/aec_studio/application/aec_studio_state.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
@@ -11,7 +10,7 @@ class DspConfigAccordion extends StatefulWidget {
   const DspConfigAccordion({
     super.key,
     required this.config,
-    required this.neuralRuntimeInfo,
+    required this.backendStatus,
     required this.isBusy,
     required this.isRecordingLive,
     required this.onConfigChanged,
@@ -19,7 +18,7 @@ class DspConfigAccordion extends StatefulWidget {
   });
 
   final AecConfig config;
-  final NeuralResRuntimeInfo neuralRuntimeInfo;
+  final PythonBackendStatus backendStatus;
   final bool isBusy;
   final bool isRecordingLive;
   final void Function(AecConfig nextConfig, {bool autoRun}) onConfigChanged;
@@ -354,10 +353,10 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
                     ),
                   ),
 
-                  // Nhãn phần cứng thực tế (NPU / GPU / CPU XNNPACK) của mô hình TFLite
+                  // Nhãn phần mềm thực tế của mô hình TFLite trên Python Backend
                   if (cfg.postFilterMode == PostFilterMode.neuralTflite) ...[
                     const SizedBox(height: 8),
-                    _buildNeuralRuntimeBadge(widget.neuralRuntimeInfo),
+                    _buildNeuralRuntimeBadge(widget.backendStatus),
                   ],
                   const SizedBox(height: 10),
 
@@ -384,17 +383,11 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
     );
   }
 
-  Widget _buildNeuralRuntimeBadge(NeuralResRuntimeInfo info) {
-    final color = info.isNpuActive
-        ? AppColors.brandTeal
-        : (info.isHardwareAccelerated
-            ? AppColors.brandBlue
-            : AppColors.brandAccent);
-    final kbStr = info.modelSizeBytes > 0
-        ? ' · ${(info.modelSizeBytes / 1024.0).toStringAsFixed(0)} KB'
-        : '';
-    final devStr = info.verificationDeviationPct != null
-        ? ' · Δ ${info.verificationDeviationPct!.toStringAsFixed(2)}%'
+  Widget _buildNeuralRuntimeBadge(PythonBackendStatus status) {
+    final ready = status.connected && status.neuralReady;
+    final color = ready ? AppColors.brandTeal : AppColors.brandAmber;
+    final kbStr = status.neuralModelBytes > 0
+        ? ' · ${(status.neuralModelBytes / 1024.0).toStringAsFixed(0)} KB'
         : '';
     return Container(
       width: double.infinity,
@@ -407,14 +400,14 @@ class _DspConfigAccordionState extends State<DspConfigAccordion> {
       child: Row(
         children: [
           Icon(
-            info.isNpuActive ? Icons.memory_rounded : Icons.auto_awesome_rounded,
+            ready ? Icons.dns_rounded : Icons.cloud_off_rounded,
             size: 15,
             color: color,
           ),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
-              'TFLite Runtime: ${info.backendLabel}$kbStr$devStr',
+              'Python Server Runtime: ${status.neuralBackend}$kbStr',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,

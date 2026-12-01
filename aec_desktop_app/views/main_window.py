@@ -1,6 +1,7 @@
 """Tầng View — Giao diện cửa sổ chính PyQt5 (thuần hiển thị, không chứa thuật toán DSP).
 
 Giao tiếp với tầng Controller thông qua các PyQt Signal (tương tự cơ chế Event trong C# WinForms).
+Hỗ trợ kết nối trực tiếp tới `aec_dsp_backend` + `aec_dsp_core` trên máy chủ Cloud/LAN (`DSP_API_URL`).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from PyQt5.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -30,11 +32,18 @@ from models.aec_models import AECConfig, AECResult, AudioDeviceInfo
 from views.lan_call_view import LanCallView
 from views.plot_canvas import AECCanvas
 
+DEFAULT_UI_SERVER_URL = (
+    os.environ.get("DSP_API_URL", "http://127.0.0.1:8780").strip()
+    or "http://127.0.0.1:8780"
+)
+
 
 class MainWindowView(QMainWindow):
     """Cửa sổ giao diện chính của ứng dụng Desktop AEC (Tầng View)."""
 
     # Khai báo các sự kiện (Signals) gửi lên tầng Controller xử lý
+    server_check_requested = pyqtSignal()
+    backend_mode_changed = pyqtSignal(int)
     mode_changed = pyqtSignal(int)
     browse_wav_requested = pyqtSignal(str)
     live_capture_requested = pyqtSignal()
@@ -44,10 +53,13 @@ class MainWindowView(QMainWindow):
     export_requested = pyqtSignal()
     window_closing = pyqtSignal()
 
-    def __init__(self) -> None:
+    def __init__(self, default_server_url: str = DEFAULT_UI_SERVER_URL) -> None:
         super().__init__()
-        self.setWindowTitle("DGT501 · Acoustic Echo Cancellation Desktop App (MVC Architecture)")
-        self.resize(1380, 840)
+        self._default_server_url = default_server_url
+        self.setWindowTitle(
+            "DGT501 · Acoustic Echo Cancellation Desktop Client (Remote DSP + MVC)"
+        )
+        self.resize(1400, 880)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -62,17 +74,53 @@ class MainWindowView(QMainWindow):
 
         # Thanh điều khiển bên trái (Sidebar)
         sidebar = QWidget()
-        sidebar.setFixedWidth(360)
+        sidebar.setFixedWidth(375)
         side_layout = QVBoxLayout(sidebar)
         side_layout.setContentsMargins(0, 0, 0, 0)
-        side_layout.setSpacing(10)
+        side_layout.setSpacing(8)
 
-        header = QLabel("Acoustic Echo Cancellation\nDGT501 · Desktop App (MVC)")
+        header = QLabel("Acoustic Echo Cancellation\nDGT501 · Desktop Thin Client (MVC)")
         header.setStyleSheet(
-            "font-size: 16px; font-weight: 700; color: #FFFFFF; background: #3D1247;"
-            "padding: 12px; border-radius: 8px;"
+            "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #3D1247;"
+            "padding: 10px 12px; border-radius: 8px;"
         )
         side_layout.addWidget(header)
+
+        # 0. Nhóm kết nối máy chủ Python DSP Backend (Cloud / LAN)
+        srv_group = QGroupBox("0. Máy chủ DSP Backend (Cloud / LAN)")
+        srv_layout = QVBoxLayout(srv_group)
+        srv_layout.setSpacing(6)
+
+        self.backend_mode_combo = QComboBox()
+        self.backend_mode_combo.addItem(
+            "Server Cloud / Remote (Mặc định)", "remote"
+        )
+        self.backend_mode_combo.addItem(
+            "Offline Dự phòng (Local aec_dsp_core)", "local"
+        )
+        self.backend_mode_combo.currentIndexChanged.connect(
+            self.backend_mode_changed.emit
+        )
+        srv_layout.addWidget(self.backend_mode_combo)
+
+        url_row = QHBoxLayout()
+        self.server_url_edit = QLineEdit(self._default_server_url)
+        self.server_url_edit.setPlaceholderText("https://dsp.example.com hoặc 127.0.0.1:8780")
+        self.server_url_edit.returnPressed.connect(self.server_check_requested.emit)
+        self.btn_check_server = QPushButton("Kết nối")
+        self.btn_check_server.setStyleSheet(
+            "background: #0284C7; color: white; font-weight: 600; padding: 4px 10px; border-radius: 4px;"
+        )
+        self.btn_check_server.clicked.connect(self.server_check_requested.emit)
+        url_row.addWidget(self.server_url_edit, stretch=1)
+        url_row.addWidget(self.btn_check_server)
+        srv_layout.addLayout(url_row)
+
+        self.lbl_server_status = QLabel("Đang kiểm tra máy chủ Python DSP Backend...")
+        self.lbl_server_status.setWordWrap(True)
+        self.lbl_server_status.setStyleSheet("color: #0369A1; font-size: 11px; font-weight: 600;")
+        srv_layout.addWidget(self.lbl_server_status)
+        side_layout.addWidget(srv_group)
 
         # 1. Nhóm nguồn âm thanh đầu vào
         src_group = QGroupBox("1. Nguồn âm thanh đầu vào")
@@ -127,7 +175,7 @@ class MainWindowView(QMainWindow):
         dsp_form = QFormLayout(dsp_group)
 
         self.engine_combo = QComboBox()
-        self.engine_combo.addItems(["NLMS", "PBFDAF"])
+        self.engine_combo.addItems(["PBFDAF", "NLMS"])
         dsp_form.addRow("Thuật toán lõi:", self.engine_combo)
 
         self.len_combo = QComboBox()
@@ -140,8 +188,8 @@ class MainWindowView(QMainWindow):
         mu_row.setContentsMargins(0, 0, 0, 0)
         self.mu_slider = QSlider(Qt.Orientation.Horizontal)
         self.mu_slider.setRange(5, 80)
-        self.mu_slider.setValue(25)
-        self.mu_val_lbl = QLabel("0.25")
+        self.mu_slider.setValue(30)
+        self.mu_val_lbl = QLabel("0.30")
         self.mu_slider.valueChanged.connect(lambda v: self.mu_val_lbl.setText(f"{v / 100.0:.2f}"))
         mu_row.addWidget(self.mu_slider)
         mu_row.addWidget(self.mu_val_lbl)
@@ -163,7 +211,7 @@ class MainWindowView(QMainWindow):
 
         self.postfilter_combo = QComboBox()
         self.postfilter_combo.addItem("Neural RES (TFLite)", "neural_tflite")
-        self.postfilter_combo.addItem("Wiener STFT (Cổ điển)", "wiener")
+        self.postfilter_combo.addItem("Wiener STFT (Cổ điển)", "wiener_stft")
         self.postfilter_combo.addItem("Tắt hậu lọc", "off")
         dsp_form.addRow("Hậu lọc Tầng 2:", self.postfilter_combo)
 
@@ -176,7 +224,7 @@ class MainWindowView(QMainWindow):
         self.btn_run = QPushButton("Chạy Xử Lý AEC Ngay")
         self.btn_run.setStyleSheet(
             "background: #5B21B6; color: white; font-size: 13px; font-weight: 700;"
-            "padding: 9px; border-radius: 6px;"
+            "padding: 8px; border-radius: 6px;"
         )
         self.btn_run.clicked.connect(self.run_aec_requested.emit)
         act_layout.addWidget(self.btn_run)
@@ -212,10 +260,14 @@ class MainWindowView(QMainWindow):
         self.lbl_delay = QLabel("—")
         self.lbl_dtd = QLabel("—")
         self.lbl_time = QLabel("—")
+        self.lbl_backend = QLabel("—")
+        self.lbl_backend.setWordWrap(True)
+        self.lbl_backend.setStyleSheet("font-size: 11px; color: #475569;")
         met_form.addRow("ERLE (giảm vang):", self.lbl_erle)
         met_form.addRow("Độ trễ ước lượng:", self.lbl_delay)
         met_form.addRow("Khung nói đè (DTD):", self.lbl_dtd)
         met_form.addRow("Thời gian chạy:", self.lbl_time)
+        met_form.addRow("Nơi thực thi DSP:", self.lbl_backend)
         side_layout.addWidget(met_group)
 
         side_layout.addStretch()
@@ -245,6 +297,31 @@ class MainWindowView(QMainWindow):
     # -----------------------------------------------------------------
     # Các hàm công khai để tầng Controller đọc cấu hình & cập nhật UI
     # -----------------------------------------------------------------
+
+    def get_server_url(self) -> str:
+        """Lấy địa chỉ máy chủ Python DSP Backend đang nhập trên giao diện."""
+        return self.server_url_edit.text().strip()
+
+    def is_remote_backend_selected(self) -> bool:
+        """Trả về `True` nếu đang chọn thực thi trên Server Cloud / Remote."""
+        return str(self.backend_mode_combo.currentData() or "remote") == "remote"
+
+    def set_backend_mode(self, use_remote: bool) -> None:
+        """Đồng bộ combobox chế độ thực thi mà không phát lặp sự kiện."""
+        target_idx = 0 if use_remote else 1
+        self.backend_mode_combo.blockSignals(True)
+        self.backend_mode_combo.setCurrentIndex(target_idx)
+        self.backend_mode_combo.blockSignals(False)
+        self.server_url_edit.setEnabled(use_remote)
+        self.btn_check_server.setEnabled(use_remote)
+
+    def set_server_status(self, online: bool, message: str) -> None:
+        """Cập nhật huy hiệu trạng thái kết nối máy chủ DSP Backend."""
+        self.lbl_server_status.setText(message)
+        color = "#0F766E" if online else "#B45309"
+        self.lbl_server_status.setStyleSheet(
+            f"color: {color}; font-size: 11px; font-weight: 600;"
+        )
 
     def get_aec_config(self, sample_rate: int = 16000) -> AECConfig:
         """Đọc toàn bộ tham số người dùng chọn trên giao diện thành đối tượng `AECConfig`."""
@@ -290,22 +367,27 @@ class MainWindowView(QMainWindow):
         self.btn_live_rec.setEnabled(not busy)
 
     def display_result(self, result: AECResult, sample_rate: int) -> None:
-        """Cập nhật các nhãn chỉ số ERLE, độ trễ, DTD và vẽ lại 4 biểu đồ."""
+        """Cập nhật các nhãn chỉ số ERLE, độ trễ, DTD, nơi thực thi và vẽ lại 4 biểu đồ."""
         delay_ms = 1000.0 * result.delay_samples / sample_rate
         self.lbl_erle.setText(f"{result.erle_db:+.2f} dB")
         self.lbl_delay.setText(f"{result.delay_samples} mẫu ({delay_ms:.1f} ms)")
         self.lbl_dtd.setText(f"{result.dtd_ratio_pct:.1f} %")
         self.lbl_time.setText(f"{result.elapsed_ms:.1f} ms")
+        self.lbl_backend.setText(result.postfilter_backend)
         self.canvas.plot_result(result, sample_rate)
 
     def ask_open_wav_path(self) -> str:
         """Mở hộp thoại chọn file `.wav`."""
-        path, _ = QFileDialog.getOpenFileName(self, "Chọn file WAV", os.getcwd(), "WAV Audio (*.wav)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Chọn file WAV", os.getcwd(), "WAV Audio (*.wav)"
+        )
         return path
 
     def ask_export_directory(self) -> str:
         """Mở hộp thoại chọn thư mục lưu 2 file WAV."""
-        return QFileDialog.getExistingDirectory(self, "Chọn thư mục lưu 2 file WAV", os.getcwd())
+        return QFileDialog.getExistingDirectory(
+            self, "Chọn thư mục lưu 2 file WAV", os.getcwd()
+        )
 
     def show_warning(self, title: str, message: str) -> None:
         """Hiển thị hộp thoại cảnh báo."""

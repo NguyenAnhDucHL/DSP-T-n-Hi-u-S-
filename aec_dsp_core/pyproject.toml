@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aec-dsp-core"
+version = "1.0.0"
+description = "Pure-Python Neural-Hybrid Acoustic Echo Cancellation (AEC) DSP engine: NLMS, PBFDAF, Geigel DTD, Wiener STFT, and LiteRT/TFLite Neural Residual Echo Suppression."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.4.0",
+    "ruff>=0.6.0",
+]
+
+[tool.hatch.build.targets.wheel]
+# Giữ đồng bộ danh sách package cấp 1 (được kiểm tra tự động bởi tests/test_packaging.py
+# theo đúng chuẩn `common/tests/test_packaging.py` của django-crm).
+packages = [
+    "aec_dsp_core",
+]

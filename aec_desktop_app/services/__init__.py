@@ -16,12 +16,22 @@ from services.dsp_modules import (
 )
 from services.lan_call_service import LanCallService, get_local_lan_ips
 from services.realtime_aec_service import StreamingPBFDAFAEC
+from services.remote_dsp_service import (
+    DEFAULT_CLOUD_DSP_URL,
+    RemoteDspBackendService,
+    RemoteServerHealth,
+    RemoteStreamingAecClient,
+)
 
 __all__ = [
     "AECService",
     "AudioIOService",
+    "DEFAULT_CLOUD_DSP_URL",
     "DemoGeneratorService",
     "LanCallService",
+    "RemoteDspBackendService",
+    "RemoteServerHealth",
+    "RemoteStreamingAecClient",
     "StreamingPBFDAFAEC",
     "get_local_lan_ips",
     "BaseAdaptiveFilter",

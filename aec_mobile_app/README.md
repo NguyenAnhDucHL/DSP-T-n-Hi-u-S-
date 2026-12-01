@@ -20,28 +20,22 @@ aec_mobile_app/
 │   │   ├── bootstrap.dart                        # AppBootstrap lắp ráp Repository & Controllers
 │   │   ├── router/app_routes.dart                # Định nghĩa Route tập trung
 │   │   └── theme/                                # Design Tokens: app_colors.dart, app_tokens.dart, app_theme.dart
-│   ├── core/                                     # [TẦNG CORE] Hạ tầng lõi dùng chung toàn ứng dụng
-│   │   ├── config/app_config.dart                # Cấu hình tập trung (không hardcode)
-│   │   ├── errors/app_error.dart                 # AppFailure & sealed AppResult (Success/Error)
-│   │   └── dsp/                                  # Lõi Neural-Hybrid AEC đồng bộ toán học với Desktop Python
-│   │       ├── dsp_modules.dart                  # Radix-2 FFT, Butterworth High-Pass (<85Hz), Delay FFT, Geigel DTD, Wiener STFT, ERLE
-│   │       ├── adaptive_filters.dart             # BaseAdaptiveFilter (OOP), NlmsFilter, PbfdafFilter (Overlap-Save)
-│   │       └── neural_res_postfilter.dart        # Neural Residual Echo Suppressor (TFLite / LiteRT chạy CoreML Apple NPU / GPU / XNNPACK)
-├── assets/models/neural_res_aec.tflite           # Mô hình 4D NHWC ConvNet hậu lọc vang dư (~305 KB, 12/12 nodes trên Apple Neural Engine)
-│   ├── data/                                     # [TẦNG DATA] Data Services & Repository Pattern
+│   ├── core/                                     # [TẦNG CORE] Hạ tầng lõi nhẹ (0% DSP Dart, 0% TFLite trên điện thoại)
+│   │   ├── config/app_config.dart                # Cấu hình tập trung (`--dart-define=DSP_API_URL`, `--dart-define-from-file`)
+│   │   └── errors/app_error.dart                 # AppFailure & sealed AppResult (Success/Error)
+│   ├── data/                                     # [TẦNG DATA] Data Services & Repository Pattern (Pure Thin Client)
 │   │   ├── services/
-│   │   │   ├── aec_dsp_service.dart              # Service chạy pipeline DSP
-│   │   │   ├── demo_signal_service.dart          # Service sinh dữ liệu phòng vang RIR + nói đè
+│   │   │   ├── python_dsp_api_service.dart       # HTTP/HTTPS/UDP Thin Client kết nối Python DSP Backend (`aec_dsp_backend`)
 │   │   │   ├── lan_call_socket_service.dart      # TCP Framing + UDP Discovery gọi Video & Thoại LAN với Desktop
 │   │   │   └── native_audio_channel_service.dart # MethodChannel & EventChannel ('dgt501.aec/*') xuống Android/iOS
 │   │   └── repositories/
 │   │       ├── aec_repository.dart               # Abstract Repository Contract
-│   │       └── aec_repository_impl.dart          # Cài đặt cụ thể kết hợp DSP + Demo + Native Audio
+│   │       └── aec_repository_impl.dart          # Thin Client Repository duy nhất (100% DSP gọi sang Python Backend)
 │   ├── features/                                 # [TẦNG FEATURES] Tách module theo từng tính năng
-│   │   ├── aec_studio/                           # Feature 1: Phòng thí nghiệm DSP & Khử tiếng vang
-│   │   │   ├── domain/aec_models.dart            # Domain Models (AecConfig, AecResult, NativeAecCapabilities...)
+│   │   ├── aec_studio/                           # Feature 1: Phòng thí nghiệm DSP (Thin Client ↔ Python Backend)
+│   │   │   ├── domain/aec_models.dart            # Domain Models (DspExecutionTarget, PythonBackendStatus, AecConfig, AecResult...)
 │   │   │   ├── application/                      # Immutable State (aec_studio_state.dart) & Controller (aec_studio_controller.dart)
-│   │   │   └── presentation/                     # Screen (aec_studio_screen.dart) & Widgets (waveform_panel.dart, dsp_controls_card.dart)
+│   │   │   └── presentation/                     # Screen (aec_studio_screen.dart) & Widgets (python_backend_card.dart, dsp_controls_card.dart, waveform_panel.dart)
 │   │   ├── live_hardware/                        # Feature 2: Thu-phát Live Hardware AEC & Audio Routing
 │   │   │   ├── application/                      # live_hardware_state.dart & live_hardware_controller.dart
 │   │   │   └── presentation/                     # live_hardware_screen.dart

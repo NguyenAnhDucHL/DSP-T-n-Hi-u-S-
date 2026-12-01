@@ -3,7 +3,8 @@
 Kiến trúc phân tầng (từ ngoài vào trong: Views -> Controllers -> Services -> Models):
     - views/       : [Tầng 1] Giao diện người dùng PyQt5 & đồ thị Matplotlib (không chứa logic DSP).
     - controllers/ : [Tầng 2] Cầu nối bắt sự kiện từ View -> gọi Service -> cập nhật Model & View.
-    - services/    : [Tầng 3] Thuật toán DSP (NLMS, PBFDAF, Wiener) & Audio I/O (không dính PyQt5).
+    - services/    : [Tầng 3] `RemoteDspBackendService` gọi `aec_dsp_backend` từ xa
+                     (`DSP_API_URL` qua env/`.env` cục bộ) + dự phòng `aec_dsp_core` & Audio I/O.
     - models/      : [Tầng 4] Cấu trúc dữ liệu thuần túy (AECConfig, AECResult, AudioSessionState).
 """
 
@@ -24,18 +25,26 @@ from controllers.lan_call_controller import LanCallController  # noqa: E402
 from services.aec_service import AECService  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.demo_service import DemoGeneratorService  # noqa: E402
+from services.remote_dsp_service import RemoteDspBackendService  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 
 
-def create_application() -> tuple[MainWindowView, AECController]:
-    """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service và Model."""
-    view = MainWindowView()
+def create_application(
+    *,
+    prefer_remote: bool = True,
+    remote_service: RemoteDspBackendService | None = None,
+) -> tuple[MainWindowView, AECController]:
+    """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (Remote DSP mặc định) và Model."""
+    resolved_remote = remote_service or RemoteDspBackendService()
+    view = MainWindowView(default_server_url=resolved_remote.base_url)
     audio_service = AudioIOService()
     controller = AECController(
         view=view,
         aec_service=AECService(),
         audio_service=audio_service,
         demo_service=DemoGeneratorService(),
+        remote_service=resolved_remote,
+        prefer_remote=prefer_remote,
     )
     lan_controller = LanCallController(
         view=view.lan_call_view,
@@ -53,7 +62,7 @@ def main() -> None:
     """Hàm main khởi chạy cửa sổ Desktop App."""
     qapp = QApplication(sys.argv)
     qapp.setStyle("Fusion")
-    view, _controller = create_application()
+    view, _controller = create_application(prefer_remote=True)
     view.show()
     sys.exit(qapp.exec_())
 

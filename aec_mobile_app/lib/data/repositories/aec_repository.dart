@@ -1,23 +1,29 @@
 import 'dart:typed_data';
 
-import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
-/// Repository Interface (theo đúng Repository Pattern của SourceCodeLeos:
-/// `lib/data/repositories/*_repository.dart` + `*_repository_impl.dart`).
+/// Repository Interface thuần Thin Client (theo chuẩn `lib/data/repositories/*_repository.dart`).
+///
+/// Toàn bộ thuật toán DSP chạy ở tầng Python Backend (`aec_dsp_backend`);
+/// phần cứng thu Micro/phát Loa & Hardware OS AEC đi qua Native Channel.
 abstract class AecRepository {
-  NeuralResRuntimeInfo get neuralRuntimeInfo;
+  PythonBackendStatus get pythonBackendStatus;
 
-  Future<NeuralResRuntimeInfo> initializeNeuralPostFilter();
+  Future<List<DiscoveredDspServer>> discoverPythonBackends();
 
-  DemoAudioSignals generateDemoSignals({
+  Future<AppResult<PythonBackendStatus>> connectPythonBackend({
+    required String host,
+    required int port,
+  });
+
+  Future<AppResult<DemoAudioSignals>> generateDemoSignals({
     int sampleRate = 16000,
     double durationS = 3.5,
     double delayMs = 25.0,
   });
 
-  AecResult runDspPipeline({
+  Future<AppResult<AecResult>> runDspPipeline({
     required DemoAudioSignals signals,
     required AecConfig config,
   });

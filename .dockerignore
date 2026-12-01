@@ -1,0 +1,20 @@
+# Loại trừ toàn bộ GUI Desktop, Mobile Flutter, tài liệu lớn và cache khỏi ngữ cảnh Docker Backend
+.git/
+.gitignore
+.pytest_cache/
+.ruff_cache/
+**/__pycache__/
+**/*.py[cod]
+.DS_Store
+
+aec_desktop_app/
+aec_mobile_app/
+DGT501/
+tailieu/
+Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/
+thư viện/
+scripts/
+*.wav
+*.mp4
+*.pptx
+*.pdf

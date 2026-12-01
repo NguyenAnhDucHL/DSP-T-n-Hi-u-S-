@@ -129,29 +129,58 @@ def test_audio_io_service_wav_roundtrip() -> None:
 
 
 def test_mvc_controller_and_view() -> None:
-    """Kiểm thử tầng View + Controller tích hợp đầy đủ qua PyQt5 offscreen."""
+    """Kiểm thử tầng View + Controller tích hợp đầy đủ qua PyQt5 offscreen (cả Offline lẫn Remote Backend)."""
+    from fastapi.testclient import TestClient
     from PyQt5.QtWidgets import QApplication
+    from aec_dsp_backend.app import create_app as create_backend_app
     from app import create_application
+    from services.remote_dsp_service import RemoteDspBackendService
 
     _qapp = QApplication.instance() or QApplication(sys.argv)
-    view, controller = create_application()
+
+    # 1. Chế độ dự phòng Offline Local `aec_dsp_core`
+    view, controller = create_application(prefer_remote=False)
 
     assert controller.state.last_result is not None
     assert controller.state.last_result.erle_db > 8.0
     assert "dB" in view.lbl_erle.text()
 
-    # Giả lập người dùng đổi thuật toán sang PBFDAF và bấm nút chạy
-    view.engine_combo.setCurrentText("PBFDAF")
+    # Giả lập người dùng đổi thuật toán sang NLMS và bấm nút chạy
+    view.engine_combo.setCurrentText("NLMS")
     view.run_aec_requested.emit()
     assert controller.state.last_result is not None
     assert controller.state.last_result.erle_db > 8.0
+    view.close()
+
+    # 2. Chế độ mặc định Remote Cloud (`aec_dsp_backend` + `aec_dsp_core` qua HTTP API)
+    backend_app = create_backend_app(enable_discovery=False)
+    with TestClient(backend_app) as test_http:
+        remote_svc = RemoteDspBackendService(
+            base_url="http://dsp.example.com/aec-dsp",
+            http_client=test_http,
+        )
+        r_view, r_controller = create_application(
+            prefer_remote=True,
+            remote_service=remote_svc,
+        )
+        assert r_controller.remote_online is True
+        assert r_controller.state.last_result is not None
+        assert r_controller.state.last_result.erle_db > 12.0
+        assert "@" in r_controller.state.last_result.postfilter_backend
+        assert "Trực tuyến" in r_view.lbl_server_status.text()
+
+        # Đổi sang Wiener STFT trên giao diện và chạy lại qua Backend API
+        r_view.postfilter_combo.setCurrentIndex(1)  # wiener_stft
+        r_view.run_aec_requested.emit()
+        assert r_controller.state.last_result is not None
+        assert "Wiener" in r_controller.state.last_result.postfilter_backend
+        r_view.close()
 
     # Kiểm tra tương thích ngược qua dsp_aec facade
     assert dsp_aec.AECConfig is AECConfig
     assert dsp_aec.AECService is AECService
 
-    view.close()
-    print("[PASS] Layer 3 & 4 (MainWindowView + AECController + PyQt5 Signals) verified.")
+    print("[PASS] Layer 3 & 4 (MainWindowView + AECController + Remote Cloud Backend + PyQt5 Signals) verified.")
 
 
 def run_all_tests() -> None:

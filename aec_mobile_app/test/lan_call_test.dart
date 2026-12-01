@@ -114,7 +114,10 @@ void main() {
 
   group('LAN Call UI — AppShell Tab 3 & Nút Bật/Tắt AEC nóng', () {
     testWidgets('Chuyển sang tab Gọi LAN và bấm đảo công tắc Bật/Tắt AEC nóng', (tester) async {
-      final deps = await AppBootstrap.initialize(loadNativeCapabilities: false);
+      final deps = await AppBootstrap.initialize(
+        loadNativeCapabilities: false,
+        autoConnectOnStart: false,
+      );
 
       await tester.pumpWidget(AecMobileApp(dependencies: deps));
       await tester.pump();

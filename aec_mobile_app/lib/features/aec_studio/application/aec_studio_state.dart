@@ -1,4 +1,3 @@
-import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/shared/models/screen_status.dart';
 
@@ -11,11 +10,17 @@ enum StudioInputSource {
   final String label;
 }
 
-/// Immutable State cho Feature AEC Studio (theo chuẩn `*_state.dart` của SourceCodeLeos).
+/// Immutable State cho Feature AEC Studio (100% Thin Client ↔ Python DSP Backend).
 class AecStudioState {
   const AecStudioState({
     required this.status,
     required this.config,
+    this.pythonHost = 'http://127.0.0.1:8780',
+    this.pythonPort = 8780,
+    this.pythonBackendStatus = const PythonBackendStatus.disconnected(),
+    this.discoveredBackends = const <DiscoveredDspServer>[],
+    this.isScanningBackend = false,
+    this.isConnectingBackend = false,
     this.inputSource = StudioInputSource.demoSimulation,
     this.isRecordingLive = false,
     this.recordingSeconds = 0,
@@ -23,21 +28,34 @@ class AecStudioState {
     this.totalDurationSec = 0.0,
     this.playbackPositionSec = 0.0,
     this.playingTrack,
-    this.neuralRuntimeInfo = NeuralResRuntimeInfo.unloaded,
     this.result,
     this.statusMessage = '',
     this.errorMessage,
   });
 
-  const AecStudioState.initial()
-      : this(
-          status: ScreenStatus.loading,
-          config: const AecConfig(),
-          statusMessage: 'Đang khởi tạo tín hiệu mô phỏng 16 kHz...',
-        );
+  factory AecStudioState.initial({
+    String pythonHost = 'http://127.0.0.1:8780',
+    int pythonPort = 8780,
+  }) => AecStudioState(
+    status: ScreenStatus.loading,
+    config: const AecConfig(),
+    pythonHost: pythonHost,
+    pythonPort: pythonPort,
+    pythonBackendStatus: PythonBackendStatus.disconnected(
+      host: pythonHost,
+      port: pythonPort,
+    ),
+    statusMessage: 'Đang kết nối tầng xử lý Python DSP Backend...',
+  );
 
   final ScreenStatus status;
   final AecConfig config;
+  final String pythonHost;
+  final int pythonPort;
+  final PythonBackendStatus pythonBackendStatus;
+  final List<DiscoveredDspServer> discoveredBackends;
+  final bool isScanningBackend;
+  final bool isConnectingBackend;
   final StudioInputSource inputSource;
   final bool isRecordingLive;
   final int recordingSeconds;
@@ -48,7 +66,6 @@ class AecStudioState {
   /// Kênh đang phát lại: `'mic'`, `'out'`, hoặc `null` khi không phát.
   final String? playingTrack;
 
-  final NeuralResRuntimeInfo neuralRuntimeInfo;
   final AecResult? result;
   final String statusMessage;
   final String? errorMessage;
@@ -61,6 +78,12 @@ class AecStudioState {
   AecStudioState copyWith({
     ScreenStatus? status,
     AecConfig? config,
+    String? pythonHost,
+    int? pythonPort,
+    PythonBackendStatus? pythonBackendStatus,
+    List<DiscoveredDspServer>? discoveredBackends,
+    bool? isScanningBackend,
+    bool? isConnectingBackend,
     StudioInputSource? inputSource,
     bool? isRecordingLive,
     int? recordingSeconds,
@@ -69,7 +92,6 @@ class AecStudioState {
     double? playbackPositionSec,
     String? playingTrack,
     bool clearPlayingTrack = false,
-    NeuralResRuntimeInfo? neuralRuntimeInfo,
     AecResult? result,
     String? statusMessage,
     String? errorMessage,
@@ -78,14 +100,20 @@ class AecStudioState {
     return AecStudioState(
       status: status ?? this.status,
       config: config ?? this.config,
+      pythonHost: pythonHost ?? this.pythonHost,
+      pythonPort: pythonPort ?? this.pythonPort,
+      pythonBackendStatus: pythonBackendStatus ?? this.pythonBackendStatus,
+      discoveredBackends: discoveredBackends ?? this.discoveredBackends,
+      isScanningBackend: isScanningBackend ?? this.isScanningBackend,
+      isConnectingBackend: isConnectingBackend ?? this.isConnectingBackend,
       inputSource: inputSource ?? this.inputSource,
       isRecordingLive: isRecordingLive ?? this.isRecordingLive,
       recordingSeconds: recordingSeconds ?? this.recordingSeconds,
       liveMicDb: liveMicDb ?? this.liveMicDb,
       totalDurationSec: totalDurationSec ?? this.totalDurationSec,
       playbackPositionSec: playbackPositionSec ?? this.playbackPositionSec,
-      playingTrack: clearPlayingTrack ? null : (playingTrack ?? this.playingTrack),
-      neuralRuntimeInfo: neuralRuntimeInfo ?? this.neuralRuntimeInfo,
+      playingTrack:
+          clearPlayingTrack ? null : (playingTrack ?? this.playingTrack),
       result: result ?? this.result,
       statusMessage: statusMessage ?? this.statusMessage,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),

@@ -1,42 +1,76 @@
 import 'dart:typed_data';
 
-import 'package:aec_mobile_app/core/dsp/neural_res_postfilter.dart';
+import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/core/errors/app_error.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
-import 'package:aec_mobile_app/data/services/aec_dsp_service.dart';
-import 'package:aec_mobile_app/data/services/demo_signal_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
+import 'package:aec_mobile_app/data/services/python_dsp_api_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 
-/// Cài đặt cụ thể của `AecRepository` kết nối các Data Service (`lib/data/repositories/`).
+/// Repository Thin Client thuần túy: 100% thuật toán DSP chạy trên tầng Python Backend.
+///
+/// Không chứa bất kỳ thuật toán DSP viết bằng Dart hay runtime TFLite nào trong ứng dụng Flutter:
+/// - `PythonDspApiService`: kết nối Cloud/LAN tới `aec_dsp_backend` (FastAPI + LiteRT).
+/// - `NativeAudioChannelService`: thu Micro thật, phát Loa & bật Hardware OS AEC (iOS/Android).
 class AecRepositoryImpl implements AecRepository {
   AecRepositoryImpl({
-    required AecDspService dspService,
-    required DemoSignalService demoService,
+    required PythonDspApiService apiService,
     required NativeAudioChannelService nativeAudioService,
-  }) : _dspService = dspService,
-       _demoService = demoService,
-       _nativeAudioService = nativeAudioService;
+    required AppConfig appConfig,
+  }) : _apiService = apiService,
+       _nativeAudioService = nativeAudioService,
+       _host = appConfig.initialDspEndpoint,
+       _port = appConfig.defaultDspApiPort,
+       _status = PythonBackendStatus.disconnected(
+         host: appConfig.initialDspEndpoint,
+         port: appConfig.defaultDspApiPort,
+       );
 
-  final AecDspService _dspService;
-  final DemoSignalService _demoService;
+  final PythonDspApiService _apiService;
   final NativeAudioChannelService _nativeAudioService;
 
-  @override
-  NeuralResRuntimeInfo get neuralRuntimeInfo => _dspService.neuralRuntimeInfo;
+  String _host;
+  int _port;
+  PythonBackendStatus _status;
 
   @override
-  Future<NeuralResRuntimeInfo> initializeNeuralPostFilter() {
-    return _dspService.initializeNeuralModel();
+  PythonBackendStatus get pythonBackendStatus => _status;
+
+  @override
+  Future<List<DiscoveredDspServer>> discoverPythonBackends() {
+    return _apiService.discoverServers();
   }
 
   @override
-  DemoAudioSignals generateDemoSignals({
+  Future<AppResult<PythonBackendStatus>> connectPythonBackend({
+    required String host,
+    required int port,
+  }) async {
+    _host = host.trim();
+    _port = port;
+    final res = await _apiService.checkHealth(host: _host, port: _port);
+    switch (res) {
+      case AppSuccess(:final data):
+        _status = data;
+      case AppError(:final failure):
+        _status = PythonBackendStatus.disconnected(
+          host: _host,
+          port: _port,
+          errorMessage: failure.message,
+        );
+    }
+    return res;
+  }
+
+  @override
+  Future<AppResult<DemoAudioSignals>> generateDemoSignals({
     int sampleRate = 16000,
     double durationS = 3.5,
     double delayMs = 25.0,
   }) {
-    return _demoService.generate(
+    return _apiService.generateDemo(
+      host: _host,
+      port: _port,
       sampleRate: sampleRate,
       durationS: durationS,
       delayMs: delayMs,
@@ -44,14 +78,19 @@ class AecRepositoryImpl implements AecRepository {
   }
 
   @override
-  AecResult runDspPipeline({
+  Future<AppResult<AecResult>> runDspPipeline({
     required DemoAudioSignals signals,
     required AecConfig config,
   }) {
     final effectiveConfig = config.engine == AecEngineType.hardwareOs
         ? config.copyWith(engine: AecEngineType.pbfdaf)
         : config;
-    return _dspService.process(signals.xFar, signals.dMic, effectiveConfig);
+    return _apiService.processAec(
+      host: _host,
+      port: _port,
+      signals: signals,
+      config: effectiveConfig,
+    );
   }
 
   @override

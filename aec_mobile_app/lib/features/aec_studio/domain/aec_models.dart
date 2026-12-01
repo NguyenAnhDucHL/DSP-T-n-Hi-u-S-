@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 /// Domain Models cho bài toán AEC (theo chuẩn `lib/features/*/domain/` của SourceCodeLeos).
+///
+/// Toàn bộ thuật toán DSP chạy trên tầng Python Backend (`aec_dsp_core` + `aec_dsp_backend`);
+/// tầng Flutter chỉ giữ Domain DTO hiển thị giao diện và điều khiển thu/phát phần cứng.
 
 enum AecEngineType {
   pbfdaf('PBFDAF', 'PBFDAF (Overlap-Save FFT)'),
@@ -13,13 +16,14 @@ enum AecEngineType {
 }
 
 enum PostFilterMode {
-  neuralTflite('Neural TFLite', 'Neural RES (TFLite NPU)'),
-  wienerStft('Wiener STFT', 'Wiener STFT (Cổ điển)'),
-  off('Tắt', 'Tắt hậu lọc');
+  neuralTflite('Neural TFLite', 'Neural RES (TFLite)', 'neural_tflite'),
+  wienerStft('Wiener STFT', 'Wiener STFT (Cổ điển)', 'wiener_stft'),
+  off('Tắt', 'Tắt hậu lọc', 'off');
 
-  const PostFilterMode(this.shortLabel, this.label);
+  const PostFilterMode(this.shortLabel, this.label, this.apiCode);
   final String shortLabel;
   final String label;
+  final String apiCode;
 }
 
 enum AudioRouteType {
@@ -30,6 +34,75 @@ enum AudioRouteType {
   const AudioRouteType(this.code, this.label);
   final String code;
   final String label;
+}
+
+/// Thông tin một máy chủ Python DSP Backend tìm thấy tự động qua UDP LAN Discovery.
+class DiscoveredDspServer {
+  const DiscoveredDspServer({
+    required this.host,
+    required this.port,
+    required this.hostname,
+    this.neuralReady = false,
+    this.neuralBackend = '',
+    this.neuralModelBytes = 0,
+  });
+
+  final String host;
+  final int port;
+  final String hostname;
+  final bool neuralReady;
+  final String neuralBackend;
+  final int neuralModelBytes;
+
+  String get endpointLabel => '$host:$port';
+}
+
+/// Trạng thái kết nối thực tế tới tầng Python DSP Backend (`GET /api/v1/health`).
+class PythonBackendStatus {
+  const PythonBackendStatus({
+    required this.connected,
+    required this.host,
+    required this.port,
+    this.hostname = '',
+    this.neuralReady = false,
+    this.neuralBackend = 'Chưa kết nối Python DSP Backend',
+    this.neuralModelBytes = 0,
+    this.engines = const <String>[],
+    this.roundTripMs = 0.0,
+    this.errorMessage,
+  });
+
+  const PythonBackendStatus.disconnected({
+    String host = 'http://127.0.0.1:8780',
+    int port = 8780,
+    String? errorMessage,
+  }) : this(
+         connected: false,
+         host: host,
+         port: port,
+         errorMessage: errorMessage,
+       );
+
+  final bool connected;
+  final String host;
+  final int port;
+  final String hostname;
+  final bool neuralReady;
+  final String neuralBackend;
+  final int neuralModelBytes;
+  final List<String> engines;
+  final double roundTripMs;
+  final String? errorMessage;
+
+  String get endpointLabel {
+    final trimmed = host.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed.endsWith('/')
+          ? trimmed.substring(0, trimmed.length - 1)
+          : trimmed;
+    }
+    return trimmed.contains(':') ? trimmed : '$trimmed:$port';
+  }
 }
 
 class AecConfig {
@@ -61,6 +134,23 @@ class AecConfig {
 
   bool get enablePostFilter => postFilterMode != PostFilterMode.off;
 
+  Map<String, dynamic> toApiJson() {
+    final effectiveEngine = engine == AecEngineType.nlms ? 'NLMS' : 'PBFDAF';
+    return <String, dynamic>{
+      'sample_rate': sampleRate,
+      'engine': effectiveEngine,
+      'filter_length': filterLength,
+      'step_size': stepSize,
+      'enable_aec': enableAec,
+      'enable_highpass': enableHighPass,
+      'enable_delay_align': enableDelayAlign,
+      'enable_dtd': enableDtd,
+      'postfilter_mode': postFilterMode.apiCode,
+      'dtd_threshold': dtdThreshold,
+      'max_delay_ms': maxDelayMs,
+    };
+  }
+
   AecConfig copyWith({
     int? sampleRate,
     AecEngineType? engine,
@@ -75,14 +165,15 @@ class AecConfig {
     double? dtdThreshold,
     double? maxDelayMs,
   }) {
-    final nextPostFilter = postFilterMode ??
+    final nextPostFilter =
+        postFilterMode ??
         (enablePostFilter == null
             ? this.postFilterMode
             : (enablePostFilter
-                ? (this.postFilterMode == PostFilterMode.off
-                    ? PostFilterMode.neuralTflite
-                    : this.postFilterMode)
-                : PostFilterMode.off));
+                  ? (this.postFilterMode == PostFilterMode.off
+                        ? PostFilterMode.neuralTflite
+                        : this.postFilterMode)
+                  : PostFilterMode.off));
     return AecConfig(
       sampleRate: sampleRate ?? this.sampleRate,
       engine: engine ?? this.engine,
@@ -112,6 +203,8 @@ class AecResult {
     required this.elapsedMs,
     this.postFilterBackend = 'Tắt hậu lọc',
     this.postFilterMs = 0.0,
+    this.executionOrigin = 'Python DSP Backend',
+    this.erleCurveDb = const <double>[],
   });
 
   final Float64List xFar;
@@ -125,6 +218,8 @@ class AecResult {
   final double elapsedMs;
   final String postFilterBackend;
   final double postFilterMs;
+  final String executionOrigin;
+  final List<double> erleCurveDb;
 }
 
 class DemoAudioSignals {

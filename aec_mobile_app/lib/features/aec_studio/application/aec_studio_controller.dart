@@ -9,20 +9,27 @@ import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/shared/models/screen_status.dart';
 
-/// Application Controller cho Feature AEC Studio (chỉ làm việc qua `AecRepository`).
+/// Application Controller cho Feature AEC Studio (100% Thin Client ↔ Python DSP Backend).
+///
+/// Toàn bộ phép toán DSP chạy trên máy chủ Cloud / Python LAN;
+/// Controller chỉ quản lý trạng thái UI, thu Micro thật, phát Loa và gọi `AecRepository`.
 class AecStudioController extends ChangeNotifier {
   AecStudioController({
     required AecRepository repository,
     required AppConfig appConfig,
-  })  : _repository = repository,
-        _appConfig = appConfig;
+  }) : _repository = repository,
+       _appConfig = appConfig,
+       _state = AecStudioState.initial(
+         pythonHost: appConfig.initialDspEndpoint,
+         pythonPort: appConfig.defaultDspApiPort,
+       );
 
   static const int _maxRecordingSeconds = 30;
 
   final AecRepository _repository;
   final AppConfig _appConfig;
 
-  AecStudioState _state = const AecStudioState.initial();
+  AecStudioState _state;
   DemoAudioSignals? _activeSignals;
   Float64List? _activeProbeLoop;
   Timer? _recordTimer;
@@ -31,31 +38,158 @@ class AecStudioController extends ChangeNotifier {
   double _playbackStartOffsetSec = 0.0;
   StreamSubscription<Uint8List>? _micLevelSub;
   DateTime _lastMeterUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _disposed = false;
 
   AecStudioState get state => _state;
 
-  void initialize() {
-    loadDemoSignals();
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
-  void loadDemoSignals() {
-    _stopPlaybackTracker();
-    _repository.stopAudioPlayback();
-    _activeSignals = _repository.generateDemoSignals(
-      sampleRate: _appConfig.defaultSampleRate,
-      durationS: _appConfig.defaultDemoDurationS,
-      delayMs: _appConfig.defaultDemoDelayMs,
+  /// Khởi tạo: kết nối thẳng tới máy chủ Cloud/Python mặc định, sau đó tải Demo & chạy AEC.
+  Future<void> initialize() async {
+    await connectPythonBackend(
+      host: _state.pythonHost,
+      port: _state.pythonPort,
+      runAfterConnect: true,
     );
+  }
+
+  /// Quét tự động máy chủ Python DSP Backend đang chạy trên cùng mạng Wi-Fi LAN (UDP 8781).
+  Future<void> scanPythonBackends({bool autoConnectFirst = true}) async {
     _state = _state.copyWith(
+      isScanningBackend: true,
+      statusMessage:
+          'Đang quét tìm Python DSP Backend trên mạng LAN (UDP ${_appConfig.dspDiscoveryPort})...',
+      clearError: true,
+    );
+    _safeNotify();
+
+    final found = await _repository.discoverPythonBackends();
+    _state = _state.copyWith(
+      isScanningBackend: false,
+      discoveredBackends: found,
+    );
+
+    if (found.isNotEmpty) {
+      final first = found.first;
+      _state = _state.copyWith(
+        pythonHost: first.host,
+        pythonPort: first.port,
+        statusMessage:
+            'Tìm thấy ${found.length} máy chủ Python LAN: ${first.hostname} (${first.endpointLabel}).',
+      );
+      _safeNotify();
+      if (autoConnectFirst) {
+        await connectPythonBackend(
+          host: first.host,
+          port: first.port,
+          runAfterConnect: true,
+        );
+      }
+      return;
+    }
+
+    _state = _state.copyWith(
+      status: ScreenStatus.ready,
+      statusMessage:
+          'Không thấy máy chủ LAN — hãy nhập URL máy chủ Cloud (${_appConfig.initialDspEndpoint}) hoặc kiểm tra Wi-Fi.',
+    );
+    _safeNotify();
+  }
+
+  /// Kiểm tra sức khỏe và kết nối tới máy chủ Python DSP Backend theo URL/IP & Port.
+  Future<void> connectPythonBackend({
+    required String host,
+    required int port,
+    bool runAfterConnect = true,
+  }) async {
+    final cleanHost = host.trim();
+    _state = _state.copyWith(
+      pythonHost: cleanHost,
+      pythonPort: port,
+      isConnectingBackend: true,
+      statusMessage: 'Đang kết nối Python DSP Backend ($cleanHost)...',
+      clearError: true,
+    );
+    _safeNotify();
+
+    final res = await _repository.connectPythonBackend(
+      host: cleanHost,
+      port: port,
+    );
+
+    switch (res) {
+      case AppSuccess(:final data):
+        _state = _state.copyWith(
+          status: ScreenStatus.ready,
+          isConnectingBackend: false,
+          pythonBackendStatus: data,
+          statusMessage:
+              'Đã kết nối Python DSP (${data.endpointLabel} · ${data.roundTripMs.toStringAsFixed(0)} ms).',
+          clearError: true,
+        );
+        _safeNotify();
+        if (runAfterConnect) {
+          if (_activeSignals == null) {
+            await loadDemoSignals();
+          } else {
+            await runDspProcessing();
+          }
+        }
+      case AppError(:final failure):
+        _state = _state.copyWith(
+          status: ScreenStatus.ready,
+          isConnectingBackend: false,
+          pythonBackendStatus: _repository.pythonBackendStatus,
+          errorMessage: failure.message,
+          statusMessage:
+              'Chưa kết nối được Python DSP Backend — kiểm tra mạng hoặc bấm Kết nối lại.',
+        );
+        _safeNotify();
+    }
+  }
+
+  Future<void> loadDemoSignals() async {
+    final wasPlaying = _state.isPlaying;
+    _stopPlaybackTracker();
+    if (wasPlaying) {
+      await _repository.stopAudioPlayback();
+    }
+
+    _state = _state.copyWith(
+      status: ScreenStatus.loading,
       inputSource: StudioInputSource.demoSimulation,
       playbackPositionSec: 0.0,
       clearPlayingTrack: true,
       clearError: true,
+      statusMessage: 'Đang gọi Python DSP Backend sinh tín hiệu mô phỏng 16 kHz...',
     );
-    runDspProcessing();
+    _safeNotify();
+
+    final demoRes = await _repository.generateDemoSignals(
+      sampleRate: _appConfig.defaultSampleRate,
+      durationS: _appConfig.defaultDemoDurationS,
+      delayMs: _appConfig.defaultDemoDelayMs,
+    );
+
+    switch (demoRes) {
+      case AppSuccess(:final data):
+        _activeSignals = data;
+        await runDspProcessing();
+      case AppError(:final failure):
+        _state = _state.copyWith(
+          status: ScreenStatus.error,
+          errorMessage: failure.message,
+          statusMessage: 'Không thể lấy tín hiệu mô phỏng từ Python Backend.',
+        );
+        _safeNotify();
+    }
   }
 
-  /// Bật / Tắt thu âm Micro & phát Loa thật chủ động (người dùng thích dừng lúc nào thì bấm Dừng).
+  /// Bật / Tắt thu âm Micro & phát Loa thật chủ động.
   Future<void> toggleRealMicRecording() async {
     if (_state.isRecordingLive) {
       await _stopAndProcessRealMic();
@@ -66,15 +200,30 @@ class AecStudioController extends ChangeNotifier {
 
   Future<void> _startRealMicRecording() async {
     await stopPlayback();
-    final probe = _repository.generateDemoSignals(
+    final probeRes = await _repository.generateDemoSignals(
       sampleRate: _appConfig.defaultSampleRate,
       durationS: 3.0,
       delayMs: 0.0,
     );
-    _activeProbeLoop = probe.xFar;
+
+    final Float64List probeSignal;
+    switch (probeRes) {
+      case AppSuccess(:final data):
+        probeSignal = data.xFar;
+      case AppError(:final failure):
+        _state = _state.copyWith(
+          status: ScreenStatus.error,
+          errorMessage: failure.message,
+          statusMessage: 'Không lấy được tín hiệu loa tham chiếu từ Python Backend.',
+        );
+        _safeNotify();
+        return;
+    }
+
+    _activeProbeLoop = probeSignal;
 
     final startRes = await _repository.startLiveProbeRecording(
-      probeSignal: probe.xFar,
+      probeSignal: probeSignal,
       speakerphone: true,
     );
 
@@ -87,7 +236,7 @@ class AecStudioController extends ChangeNotifier {
           recordingSeconds: 0,
           liveMicDb: -60.0,
           statusMessage:
-              'Đang phát Loa ngoài & thu Micro thật — hãy nói vào điện thoại, bấm DỪNG bất kỳ lúc nào!',
+              'Đang phát Loa ngoài & thu Micro thật — nói vào điện thoại rồi bấm DỪNG để gửi lên Python DSP!',
           clearError: true,
         );
       case AppError(:final failure):
@@ -95,10 +244,11 @@ class AecStudioController extends ChangeNotifier {
           status: ScreenStatus.error,
           isRecordingLive: false,
           errorMessage: failure.message,
-          statusMessage: 'Không bắt đầu thu được — kiểm tra quyền Micro trên điện thoại.',
+          statusMessage:
+              'Không bắt đầu thu được — kiểm tra quyền Micro trên điện thoại.',
         );
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> _stopAndProcessRealMic() async {
@@ -107,10 +257,10 @@ class AecStudioController extends ChangeNotifier {
       status: ScreenStatus.submitting,
       isRecordingLive: false,
       liveMicDb: -60.0,
-      statusMessage: 'Đang dừng thu và chạy thuật toán khử tiếng vang AEC...',
+      statusMessage: 'Đang gửi bản thu Micro lên Python DSP Backend khử tiếng vang...',
       clearError: true,
     );
-    notifyListeners();
+    _safeNotify();
 
     final stopRes = await _repository.stopLiveProbeRecording();
     final probeLoop = _activeProbeLoop;
@@ -120,9 +270,10 @@ class AecStudioController extends ChangeNotifier {
         if (probeLoop == null || probeLoop.isEmpty || data.length < 1600) {
           _state = _state.copyWith(
             status: ScreenStatus.ready,
-            errorMessage: 'Đoạn thu quá ngắn (< 0.1 giây). Hãy bấm thu và nói ít nhất 1–2 giây rồi dừng.',
+            errorMessage:
+                'Đoạn thu quá ngắn (< 0.1 giây). Hãy bấm thu và nói ít nhất 1–2 giây rồi dừng.',
           );
-          notifyListeners();
+          _safeNotify();
           return;
         }
         final xFarMatched = Float64List(data.length);
@@ -141,14 +292,14 @@ class AecStudioController extends ChangeNotifier {
           clearPlayingTrack: true,
           clearError: true,
         );
-        runDspProcessing();
+        await runDspProcessing();
       case AppError(:final failure):
         _state = _state.copyWith(
           status: ScreenStatus.error,
           errorMessage: failure.message,
           statusMessage: 'Thu âm thật thất bại.',
         );
-        notifyListeners();
+        _safeNotify();
     }
   }
 
@@ -162,7 +313,7 @@ class AecStudioController extends ChangeNotifier {
         return;
       }
       _state = _state.copyWith(recordingSeconds: nextSec);
-      notifyListeners();
+      _safeNotify();
     });
 
     _micLevelSub = _repository.liveMicPcmStream.listen((pcmBytes) {
@@ -171,7 +322,7 @@ class AecStudioController extends ChangeNotifier {
       if (now.difference(_lastMeterUpdate).inMilliseconds < 70) return;
       _lastMeterUpdate = now;
       _state = _state.copyWith(liveMicDb: computePcm16RmsDb(pcmBytes));
-      notifyListeners();
+      _safeNotify();
     });
   }
 
@@ -208,7 +359,8 @@ class AecStudioController extends ChangeNotifier {
       return;
     }
 
-    final slice = startIdx == 0 ? fullSig : Float64List.sublistView(fullSig, startIdx);
+    final slice =
+        startIdx == 0 ? fullSig : Float64List.sublistView(fullSig, startIdx);
     _stopPlaybackTracker();
 
     final playRes = await _repository.playAudioSignal(slice, speakerphone: true);
@@ -217,7 +369,7 @@ class AecStudioController extends ChangeNotifier {
         clearPlayingTrack: true,
         errorMessage: playRes.failure.message,
       );
-      notifyListeners();
+      _safeNotify();
       return;
     }
 
@@ -233,25 +385,25 @@ class AecStudioController extends ChangeNotifier {
       statusMessage: label,
       clearError: true,
     );
-    notifyListeners();
+    _safeNotify();
 
     _playbackTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      final elapsed = _playbackStartOffsetSec + (_playbackWatch.elapsedMilliseconds / 1000.0);
+      final elapsed =
+          _playbackStartOffsetSec + (_playbackWatch.elapsedMilliseconds / 1000.0);
       if (elapsed >= totalSec) {
         _stopPlaybackTracker();
         _state = _state.copyWith(
           playbackPositionSec: 0.0,
           clearPlayingTrack: true,
         );
-        notifyListeners();
+        _safeNotify();
       } else {
         _state = _state.copyWith(playbackPositionSec: elapsed);
-        notifyListeners();
+        _safeNotify();
       }
     });
   }
 
-  /// Kéo thanh tiến độ để tua đến vị trí bất kỳ (nếu đang phát sẽ phát tiếp từ vị trí mới).
   Future<void> seekPlayback(double targetSec) async {
     final total = _state.totalDurationSec;
     if (total <= 0) return;
@@ -261,7 +413,7 @@ class AecStudioController extends ChangeNotifier {
       await playSignal(activeTrack, startAtSec: clamped);
     } else {
       _state = _state.copyWith(playbackPositionSec: clamped);
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -272,7 +424,7 @@ class AecStudioController extends ChangeNotifier {
       playbackPositionSec: 0.0,
       clearPlayingTrack: true,
     );
-    notifyListeners();
+    _safeNotify();
   }
 
   void _stopPlaybackTracker() {
@@ -288,55 +440,70 @@ class AecStudioController extends ChangeNotifier {
     if (autoRun && !_state.isRecordingLive) {
       runDspProcessing();
     } else {
-      notifyListeners();
+      _safeNotify();
     }
   }
 
-  void runDspProcessing() {
+  Future<void> runDspProcessing() async {
     final signals = _activeSignals;
     if (signals == null) {
-      _state = _state.copyWith(
-        status: ScreenStatus.empty,
-        errorMessage: 'Chưa có dữ liệu âm thanh đầu vào.',
-      );
-      notifyListeners();
+      if (!_state.pythonBackendStatus.connected) {
+        await connectPythonBackend(
+          host: _state.pythonHost,
+          port: _state.pythonPort,
+          runAfterConnect: true,
+        );
+        return;
+      }
+      await loadDemoSignals();
       return;
     }
 
-    try {
-      final result = _repository.runDspPipeline(
-        signals: signals,
-        config: _state.config,
-      );
-      final delayMs =
-          (1000.0 * result.delaySamples / _state.config.sampleRate).toStringAsFixed(1);
-      final durSec = signals.dMic.length / _state.config.sampleRate;
-      final sign = result.erleDb >= 0 ? '+' : '';
-      final srcTag = _state.inputSource == StudioInputSource.liveMicCapture
-          ? '[MICRO THẬT ${durSec.toStringAsFixed(1)}s]'
-          : '[DEMO ${durSec.toStringAsFixed(1)}s]';
-      _state = _state.copyWith(
-        status: ScreenStatus.ready,
-        neuralRuntimeInfo: _repository.neuralRuntimeInfo,
-        result: result,
-        totalDurationSec: durSec,
-        playbackPositionSec: 0.0,
-        clearPlayingTrack: true,
-        statusMessage:
-            '$srcTag ${_state.config.engine.code} + ${_state.config.postFilterMode.shortLabel} · ERLE: $sign${result.erleDb.toStringAsFixed(2)} dB · Trễ: $delayMs ms',
-        clearError: true,
-      );
-    } catch (exc) {
-      _state = _state.copyWith(
-        status: ScreenStatus.error,
-        errorMessage: 'Lỗi xử lý DSP: $exc',
-      );
+    _state = _state.copyWith(
+      status: ScreenStatus.submitting,
+      statusMessage:
+          'Đang xử lý ${_state.config.engine.code} + ${_state.config.postFilterMode.shortLabel} trên Python Cloud...',
+      clearError: true,
+    );
+    _safeNotify();
+
+    final procRes = await _repository.runDspPipeline(
+      signals: signals,
+      config: _state.config,
+    );
+
+    switch (procRes) {
+      case AppSuccess(:final data):
+        final delayMs = (1000.0 * data.delaySamples / _state.config.sampleRate)
+            .toStringAsFixed(1);
+        final durSec = signals.dMic.length / _state.config.sampleRate;
+        final sign = data.erleDb >= 0 ? '+' : '';
+        final srcTag = _state.inputSource == StudioInputSource.liveMicCapture
+            ? '[MICRO THẬT ${durSec.toStringAsFixed(1)}s]'
+            : '[DEMO ${durSec.toStringAsFixed(1)}s]';
+        _state = _state.copyWith(
+          status: ScreenStatus.ready,
+          result: data,
+          totalDurationSec: durSec,
+          playbackPositionSec: 0.0,
+          clearPlayingTrack: true,
+          statusMessage:
+              '$srcTag ${data.executionOrigin} · ERLE: $sign${data.erleDb.toStringAsFixed(2)} dB · Trễ: $delayMs ms',
+          clearError: true,
+        );
+      case AppError(:final failure):
+        _state = _state.copyWith(
+          status: ScreenStatus.error,
+          errorMessage: failure.message,
+          statusMessage: 'Xử lý DSP trên Python Backend thất bại.',
+        );
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _stopMeterAndTimer();
     _stopPlaybackTracker();
     super.dispose();

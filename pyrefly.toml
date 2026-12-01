@@ -1,1 +1,1 @@
-search-path = [".", "aec_desktop_app"]
+search-path = [".", "aec_dsp_core", "aec_dsp_backend", "aec_desktop_app"]

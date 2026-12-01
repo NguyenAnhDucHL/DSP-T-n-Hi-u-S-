@@ -10,6 +10,8 @@ dependencies = [
     "matplotlib>=3.7.0",
     "PyQt5>=5.15.0",
     "sounddevice>=0.4.6",
+    "httpx>=0.27.0",
+    "websockets>=12.0",
 ]
 
 [tool.ruff]
@@ -20,11 +22,11 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "UP"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", ".."]
 python_files = ["test_*.py"]
 testpaths = ["tests"]
 addopts = "-v"
 
 [tool.pyrefly]
-search-path = ["."]
+search-path = [".", ".."]
 ignore-missing-imports = ["PyQt5.*"]

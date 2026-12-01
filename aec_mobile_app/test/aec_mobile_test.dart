@@ -1,216 +1,330 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:aec_mobile_app/app/app.dart';
 import 'package:aec_mobile_app/app/bootstrap.dart';
 import 'package:aec_mobile_app/core/config/app_config.dart';
+import 'package:aec_mobile_app/core/errors/app_error.dart';
+import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository_impl.dart';
-import 'package:aec_mobile_app/data/services/aec_dsp_service.dart';
-import 'package:aec_mobile_app/data/services/demo_signal_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
+import 'package:aec_mobile_app/data/services/python_dsp_api_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/shared/models/screen_status.dart';
 
+T _unwrap<T>(AppResult<T> res) {
+  return switch (res) {
+    AppSuccess(:final data) => data,
+    AppError(:final failure) => throw StateError(failure.message),
+  };
+}
+
+class _StubThinClientRepository implements AecRepository {
+  PythonBackendStatus _status = const PythonBackendStatus.disconnected();
+
+  @override
+  PythonBackendStatus get pythonBackendStatus => _status;
+
+  @override
+  Future<List<DiscoveredDspServer>> discoverPythonBackends() async =>
+      const <DiscoveredDspServer>[];
+
+  @override
+  Future<AppResult<PythonBackendStatus>> connectPythonBackend({
+    required String host,
+    required int port,
+  }) async {
+    _status = PythonBackendStatus(
+      connected: true,
+      host: host,
+      port: port,
+      hostname: 'cloud-dsp-stub',
+      neuralReady: true,
+      neuralBackend: 'Neural TFLite · LiteRT',
+      neuralModelBytes: 312560,
+      engines: const <String>['PBFDAF', 'NLMS'],
+      roundTripMs: 32.0,
+    );
+    return AppSuccess(_status);
+  }
+
+  @override
+  Future<AppResult<DemoAudioSignals>> generateDemoSignals({
+    int sampleRate = 16000,
+    double durationS = 3.5,
+    double delayMs = 25.0,
+  }) async {
+    final n = 1024;
+    return AppSuccess(
+      DemoAudioSignals(
+        xFar: Float64List(n),
+        dMic: Float64List(n),
+        sNear: Float64List(n),
+      ),
+    );
+  }
+
+  @override
+  Future<AppResult<AecResult>> runDspPipeline({
+    required DemoAudioSignals signals,
+    required AecConfig config,
+  }) async {
+    final n = signals.dMic.length;
+    return AppSuccess(
+      AecResult(
+        xFar: signals.xFar,
+        dMic: signals.dMic,
+        eOut: Float64List(n),
+        yHat: Float64List(n),
+        dtdMask: List<bool>.filled(n, false),
+        delaySamples: 400,
+        erleDb: 18.75,
+        dtdRatioPct: 21.5,
+        elapsedMs: 120.0,
+        postFilterBackend: 'Neural TFLite · LiteRT',
+        postFilterMs: 95.0,
+        executionOrigin: 'Python DSP (cloud-dsp-stub · https://dsp.example.com/aec-dsp)',
+        erleCurveDb: const <double>[6.0, 14.5, 18.75],
+      ),
+    );
+  }
+
+  @override
+  Stream<Uint8List> get liveMicPcmStream => const Stream<Uint8List>.empty();
+
+  @override
+  Future<AppResult<bool>> startLiveProbeRecording({
+    required Float64List probeSignal,
+    bool speakerphone = true,
+  }) async => const AppSuccess(true);
+
+  @override
+  Future<AppResult<Float64List>> stopLiveProbeRecording() async =>
+      AppSuccess(Float64List(0));
+
+  @override
+  Future<AppResult<bool>> playAudioSignal(
+    Float64List signal, {
+    bool speakerphone = true,
+  }) async => const AppSuccess(true);
+
+  @override
+  Future<void> stopAudioPlayback() async {}
+
+  @override
+  Future<NativeAecCapabilities> getHardwareCapabilities() async =>
+      NativeAecCapabilities.fallback;
+
+  @override
+  Future<bool> setAudioRoute(AudioRouteType route) async => true;
+
+  @override
+  Future<AppResult<bool>> startHardwareLoopback({
+    required bool enableAec,
+    required bool enableNs,
+    required AudioRouteType route,
+  }) async => const AppSuccess(true);
+
+  @override
+  Future<void> stopHardwareLoopback() async {}
+}
+
 void main() {
-  group('Data & Core DSP — AecRepositoryImpl (NLMS & PBFDAF)', () {
-    test('NLMS & PBFDAF đạt ERLE > 10 dB, căn đúng trễ 25 ms và bảo toàn giọng nói đè', () {
-      const sr = 16000;
-      final config = AppConfig.defaults();
-      final repo = AecRepositoryImpl(
-        dspService: AecDspService(),
-        demoService: DemoSignalService(),
-        nativeAudioService: NativeAudioChannelService(appConfig: config),
+  group('Pure Thin Client — PythonDspApiService & AecRepositoryImpl', () {
+    test('buildEndpointUri hỗ trợ chuẩn Cloud subpath, HTTPS URL và IP:Port LAN', () {
+      expect(
+        PythonDspApiService.buildEndpointUri(
+          hostOrUrl: 'http://dsp.example.com/aec-dsp',
+          port: 80,
+          path: '/api/v1/health',
+        ).toString(),
+        'http://dsp.example.com/aec-dsp/api/v1/health',
       );
-
-      final signals = repo.generateDemoSignals(
-        sampleRate: sr,
-        durationS: 3.5,
-        delayMs: 25.0,
+      expect(
+        PythonDspApiService.buildEndpointUri(
+          hostOrUrl: 'https://aec-dsp.example.com/',
+          port: 443,
+          path: '/api/v1/aec/process',
+        ).toString(),
+        'https://aec-dsp.example.com/api/v1/aec/process',
       );
+      expect(
+        PythonDspApiService.buildEndpointUri(
+          hostOrUrl: '192.168.0.104',
+          port: 8780,
+          path: '/api/v1/health',
+        ).toString(),
+        'http://192.168.0.104:8780/api/v1/health',
+      );
+    });
 
-      for (final engine in [AecEngineType.nlms, AecEngineType.pbfdaf]) {
-        final cfg = AecConfig(
-          sampleRate: sr,
-          engine: engine,
-          filterLength: 1024,
-          stepSize: 0.30,
-          enableAec: true,
-          enableHighPass: true,
-          enableDelayAlign: true,
-          enableDtd: true,
-          postFilterMode: PostFilterMode.wienerStft,
-        );
-        final res = repo.runDspPipeline(signals: signals, config: cfg);
+    test('PCM16 Base64 & Bit-packed DTD Mask codec khớp bit với Python backend', () {
+      final original = Float64List.fromList(<double>[
+        -0.95,
+        -0.5,
+        0.0,
+        0.25,
+        0.75,
+        0.99,
+      ]);
+      final encoded = PythonDspApiService.encodePcm16Base64(original);
+      final restored = PythonDspApiService.decodePcm16Base64(encoded);
+      expect(restored.length, original.length);
+      for (var i = 0; i < original.length; i++) {
+        expect((restored[i] - original[i]).abs(), lessThan(1e-3));
+      }
 
-        expect(
-          (res.delaySamples - 400).abs(),
-          lessThanOrEqualTo(30),
-          reason: '${engine.code} sai lệch căn trễ: ${res.delaySamples}',
-        );
-        expect(
-          res.erleDb,
-          greaterThan(10.0),
-          reason: '${engine.code} ERLE quá thấp: ${res.erleDb.toStringAsFixed(2)} dB',
-        );
+      // Byte 0b00101011 = 0x2B -> bits [1, 1, 0, 1, 0, 1, 0, 0] (LSB-first)
+      final maskB64 = base64Encode(Uint8List.fromList(<int>[0x2B, 0x01]));
+      final mask = PythonDspApiService.decodeBoolMaskBase64(maskB64, 9);
+      expect(mask, <bool>[true, true, false, true, false, true, false, false, true]);
+    });
 
-        final dtStart = (1.9 * sr).round();
-        final dtEnd = (2.7 * sr).round();
-        var nearPow = 0.0;
-        var outPow = 0.0;
-        for (var i = dtStart; i < dtEnd; i++) {
-          nearPow += signals.sNear[i] * signals.sNear[i];
-          outPow += res.eOut[i] * res.eOut[i];
+    test('AecRepositoryImpl gọi HTTP API đầy đủ (/health, /demo/generate, /aec/process)', () async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = prevOverrides);
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      final demoSignal = Float64List.fromList(
+        List<double>.generate(512, (i) => 0.4 * ((i % 16) / 16.0 - 0.5)),
+      );
+      final demoB64 = PythonDspApiService.encodePcm16Base64(demoSignal);
+      final cleanB64 = PythonDspApiService.encodePcm16Base64(Float64List(512));
+      final maskB64 = base64Encode(Uint8List(64));
+
+      server.listen((req) async {
+        final path = req.uri.path;
+        req.response.headers.contentType = ContentType.json;
+        if (path == '/aec-dsp/api/v1/health') {
+          req.response.write(
+            jsonEncode(<String, dynamic>{
+              'status': 'ok',
+              'service': 'dgt501_python_dsp_backend',
+              'version': '1.0.0',
+              'hostname': 'cloud-dsp-test',
+              'lan_ips': <String>['127.0.0.1'],
+              'http_port': server.port,
+              'discovery_port': 8781,
+              'engines': <String>['PBFDAF', 'NLMS'],
+              'postfilter_modes': <String>['neural_tflite', 'wiener_stft', 'off'],
+              'neural_ready': true,
+              'neural_backend': 'Neural TFLite · LiteRT',
+              'neural_model_bytes': 312560,
+            }),
+          );
+        } else if (path == '/aec-dsp/api/v1/demo/generate') {
+          req.response.write(
+            jsonEncode(<String, dynamic>{
+              'sample_rate': 16000,
+              'num_samples': 512,
+              'x_far_pcm16_b64': demoB64,
+              'd_mic_pcm16_b64': demoB64,
+              's_near_pcm16_b64': cleanB64,
+            }),
+          );
+        } else if (path == '/aec-dsp/api/v1/aec/process') {
+          req.response.write(
+            jsonEncode(<String, dynamic>{
+              'sample_rate': 16000,
+              'num_samples': 512,
+              'x_far_pcm16_b64': demoB64,
+              'd_mic_pcm16_b64': demoB64,
+              'e_out_pcm16_b64': cleanB64,
+              'y_hat_pcm16_b64': demoB64,
+              'dtd_mask_bits_b64': maskB64,
+              'delay_samples': 406,
+              'erle_db': 14.53,
+              'dtd_ratio_pct': 27.8,
+              'elapsed_ms': 336.7,
+              'postfilter_backend': 'Neural TFLite · LiteRT',
+              'postfilter_ms': 310.0,
+              'execution_host': 'cloud-dsp-test',
+              'erle_curve_db': <double>[4.5, 12.1, 14.53],
+            }),
+          );
+        } else {
+          req.response.statusCode = 404;
+          req.response.write(jsonEncode(<String, dynamic>{'detail': 'Not found'}));
         }
-        expect(
-          outPow,
-          greaterThan(0.25 * nearPow),
-          reason: '${engine.code} xóa mất giọng người nói gần trong đoạn Double-Talk',
-        );
-      }
-    });
+        await req.response.close();
+      });
 
-    test('PBFDAF hội tụ ổn định (ERLE > 10 dB) ngay cả ở bước học cao μ = 0.50 và 0.75', () {
-      const sr = 16000;
-      final config = AppConfig.defaults();
+      final baseUrl = 'http://127.0.0.1:${server.port}/aec-dsp';
+      final cfg = AppConfig(
+        defaultDspApiHost: baseUrl,
+        defaultDspApiPort: server.port,
+      );
       final repo = AecRepositoryImpl(
-        dspService: AecDspService(),
-        demoService: DemoSignalService(),
-        nativeAudioService: NativeAudioChannelService(appConfig: config),
-      );
-      final signals = repo.generateDemoSignals(
-        sampleRate: sr,
-        durationS: 3.5,
-        delayMs: 25.0,
+        apiService: PythonDspApiService(appConfig: cfg),
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        appConfig: cfg,
       );
 
-      for (final mu in [0.15, 0.30, 0.50, 0.75]) {
-        final res = repo.runDspPipeline(
+      final health = _unwrap(
+        await repo.connectPythonBackend(host: baseUrl, port: server.port),
+      );
+      expect(health.connected, isTrue);
+      expect(health.hostname, 'cloud-dsp-test');
+      expect(health.neuralReady, isTrue);
+
+      final signals = _unwrap(await repo.generateDemoSignals());
+      expect(signals.xFar.length, 512);
+
+      final proc = _unwrap(
+        await repo.runDspPipeline(
           signals: signals,
-          config: AecConfig(
-            sampleRate: sr,
-            engine: AecEngineType.pbfdaf,
-            filterLength: 1024,
-            stepSize: mu,
-            enableAec: true,
-            enableHighPass: true,
-            enableDelayAlign: true,
-            enableDtd: true,
-            postFilterMode: PostFilterMode.wienerStft,
-          ),
-        );
-        expect(
-          res.erleDb,
-          greaterThan(10.0),
-          reason: 'PBFDAF mất ổn định ở μ = $mu: ERLE = ${res.erleDb.toStringAsFixed(2)} dB',
-        );
-      }
+          config: const AecConfig(),
+        ),
+      );
+      expect(proc.erleDb, closeTo(14.53, 1e-6));
+      expect(proc.delaySamples, 406);
+      expect(proc.executionOrigin, contains('Python DSP'));
+      expect(proc.postFilterBackend, 'Neural TFLite · LiteRT');
+      expect(proc.erleCurveDb, <double>[4.5, 12.1, 14.53]);
     });
 
-    test('Neural-Hybrid AEC (PBFDAF + Neural RES TFLite) nạp model thật, đạt ERLE cao & giữ giọng nói đè', () {
-      const sr = 16000;
-      final dspService = AecDspService();
-      final info = dspService.loadNeuralModelFromFile('assets/models/neural_res_aec.tflite');
-
-      expect(
-        info.isLoaded,
-        isTrue,
-        reason: 'Không nạp được mô hình TFLite: ${info.backendLabel} (${info.errorDetail})',
+    test('Trả AppError minh bạch khi không kết nối được Python Backend', () async {
+      const cfg = AppConfig(
+        defaultDspApiHost: '127.0.0.1',
+        defaultDspApiPort: 1,
       );
-      expect(info.modelSizeBytes, greaterThan(50 * 1024));
-
-      final config = AppConfig.defaults();
       final repo = AecRepositoryImpl(
-        dspService: dspService,
-        demoService: DemoSignalService(),
-        nativeAudioService: NativeAudioChannelService(appConfig: config),
-      );
-      final signals = repo.generateDemoSignals(
-        sampleRate: sr,
-        durationS: 3.5,
-        delayMs: 25.0,
+        apiService: PythonDspApiService(appConfig: cfg),
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        appConfig: cfg,
       );
 
-      final resWiener = repo.runDspPipeline(
-        signals: signals,
-        config: const AecConfig(
-          sampleRate: sr,
-          engine: AecEngineType.pbfdaf,
-          filterLength: 1024,
-          stepSize: 0.30,
-          postFilterMode: PostFilterMode.wienerStft,
-        ),
-      );
-      final resNeural = repo.runDspPipeline(
-        signals: signals,
-        config: const AecConfig(
-          sampleRate: sr,
-          engine: AecEngineType.pbfdaf,
-          filterLength: 1024,
-          stepSize: 0.30,
-          postFilterMode: PostFilterMode.neuralTflite,
-        ),
-      );
-
-      expect(resNeural.postFilterBackend, startsWith('Neural TFLite'));
-      expect(
-        resNeural.erleDb,
-        greaterThan(13.0),
-        reason: 'Neural-Hybrid AEC ERLE quá thấp: ${resNeural.erleDb.toStringAsFixed(2)} dB',
-      );
-      expect(
-        resNeural.erleDb,
-        greaterThan(resWiener.erleDb),
-        reason:
-            'Neural RES (${resNeural.erleDb.toStringAsFixed(2)} dB) phải vượt trội hơn Wiener STFT (${resWiener.erleDb.toStringAsFixed(2)} dB)',
-      );
-
-      // Đo ERLE thuần trên đoạn chỉ có tiếng vang (0.4s..1.75s, trước khi nói đè)
-      final stStart = (0.4 * sr).round();
-      final stEnd = (1.75 * sr).round();
-      var stInPow = 0.0;
-      var stOutPow = 0.0;
-      for (var i = stStart; i < stEnd; i++) {
-        stInPow += resNeural.dMic[i] * resNeural.dMic[i];
-        stOutPow += resNeural.eOut[i] * resNeural.eOut[i];
-      }
-      final pureSingleTalkErle = 10.0 * (stInPow > 0 && stOutPow > 0 ? (stInPow / stOutPow) : 1.0);
-      expect(
-        stInPow / (stOutPow + 1e-12),
-        greaterThan(100.0), // > 20 dB suy giảm vang thuần
-        reason: 'Suy giảm vang thuần của Neural RES phải > 20 dB (ratio=${pureSingleTalkErle.toStringAsFixed(1)})',
-      );
-
-      final dtStart = (1.9 * sr).round();
-      final dtEnd = (2.7 * sr).round();
-      var nearPow = 0.0;
-      var outPow = 0.0;
-      for (var i = dtStart; i < dtEnd; i++) {
-        nearPow += signals.sNear[i] * signals.sNear[i];
-        outPow += resNeural.eOut[i] * resNeural.eOut[i];
-      }
-      expect(
-        outPow,
-        greaterThan(0.25 * nearPow),
-        reason: 'Neural RES làm mất giọng người nói gần trong đoạn Double-Talk!',
-      );
-      dspService.dispose();
+      final res = await repo.generateDemoSignals();
+      expect(res, isA<AppError<DemoAudioSignals>>());
     });
   });
 
-  group('Presentation & AppShell — Feature-First Flutter UI', () {
-    testWidgets('AppShell hiển thị DSP Studio và chuyển sang tab Live Hardware mượt mà',
+  group('Presentation & AppShell — Pure Thin Client Flutter UI', () {
+    testWidgets('AppShell hiển thị Python Backend Card, chỉ số ERLE từ Cloud và chuyển tab mượt mà',
         (tester) async {
-      final deps = await AppBootstrap.initialize(loadNativeCapabilities: false);
+      final deps = await AppBootstrap.initialize(
+        loadNativeCapabilities: false,
+        autoConnectOnStart: true,
+        customRepository: _StubThinClientRepository(),
+      );
 
       await tester.pumpWidget(AecMobileApp(dependencies: deps));
       await tester.pump();
 
       expect(deps.studioController.state.status, ScreenStatus.ready);
+      expect(deps.studioController.state.pythonBackendStatus.connected, isTrue);
       expect(deps.studioController.state.result, isNotNull);
-      expect(deps.studioController.state.result!.erleDb, greaterThan(10.0));
+      expect(deps.studioController.state.result!.erleDb, closeTo(18.75, 1e-6));
       expect(find.text('AEC Mobile Studio · DGT501'), findsOneWidget);
+      expect(find.text('Python DSP Backend (Thin Client)'), findsOneWidget);
       expect(find.text('ERLE (giảm vang)'), findsOneWidget);
 
-      // Chuyển sang tab Feature 2: Live Hardware AEC
       await tester.tap(find.text('Live Hardware'));
       await tester.pump();
 

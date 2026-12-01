@@ -1,25 +1,16 @@
 ---
 trigger: always_on
-description: "Protect Neural-Hybrid AEC mathematical parity, TFLite NPU verification via flutter_litert, and PBFDAF stability across mobile and desktop."
+description: "Enforce pure Thin UI Client boundary in aec_mobile_app: zero Dart DSP math, 100% DSP delegated to Python backend (aec_dsp_backend + aec_dsp_core)."
 ---
 
-# AEC-RULE-DSP-NEURAL-PARITY (Mobile Flutter)
+# AEC-RULE-DSP-NEURAL-PARITY (Mobile Pure Thin Client)
 
-## 1. Hợp Đồng Lõi Neural-Hybrid AEC (`lib/core/dsp/`)
-- **Tầng 1 (DSP Tuyến tính):** `ButterworthHighPass (< 85 Hz)` -> `DelayEstimator (FFT)` -> `PbfdafFilter` / `NlmsFilter` + `GeigelDtd`.
-  - Mọi thay đổi ở `PbfdafFilter` phải duy trì `regFloor` thích nghi và giới hạn bước học hiệu dụng để ổn định ở mọi `μ ∈ [0.05, 0.80]`.
-- **Tầng 2 (Neural RES TFLite — mặc định `PostFilterMode.neuralTflite`):**
-  - Import duy nhất `package:flutter_litert/native.dart` (không import kèm `flutter_litert.dart` trong cùng file).
-  - Giữ cố định 100% thông số với `../scripts/train_neural_res_tflite.py` và `../aec_desktop_app/services/dsp_modules.py`:
-    - `sampleRate = 16000`, `frameSize = 512`, `hopSize = 256`, Hann tuần hoàn.
-    - 32 dải tần ERB (`erbBandEdges`, 33 phần tử `0..257`), 6 đặc trưng âm học, 5 khung nhân quả.
-    - Tensor tĩnh `[1, 5, 32, 6]` float32 -> `[1, 1, 32, 1]` float32.
+## 1. Tách Tuyệt Đối DSP Khỏi Flutter (`0% Dart DSP`)
+- `aec_mobile_app/` đóng vai trò **Pure Thin UI Client**: chỉ đảm nhiệm giao diện, vẽ sóng âm (`CustomPainter`), thu Micro thật / phát Loa và bật Hardware OS AEC (`VoiceProcessingIO` / `AcousticEchoCanceler`).
+- **CẤM** thêm lại thuật toán DSP viết bằng Dart (`lib/core/dsp/`), `flutter_litert` hay file `.tflite` vào `aec_mobile_app/`. Mọi thuật toán DSP (NLMS, PBFDAF, Geigel DTD, Neural RES LiteRT, Wiener STFT) nằm tập trung tại `../aec_dsp_core/` và phục vụ qua `../aec_dsp_backend/`.
 
-## 2. Thác Tăng Tốc NPU & Tự Kiểm Chứng Số Học
-- Luôn ưu tiên theo thứ tự:
-  1. `CompiledModelConfig.npuWithCpuFallback()` + `verifyCompiledModel()` (Apple Neural Engine / Android NPU)
-  2. `fromBufferWithGpuFallback()` + `verifyCompiledModel()` (Metal / OpenCL GPU)
-  3. `Accelerator.cpu` (XNNPACK)
-- **CẤM** dùng backend NPU/GPU nếu `verifyCompiledModel().agrees == false`.
-- Luôn giữ 3 chế độ chọn nhanh (`Neural TFLite` | `Wiener STFT` | `Tắt`) để đối chứng thực nghiệm.
-- Không lưu file âm thanh thử nghiệm ra đĩa ở Tab 1 — giữ hoàn toàn trên RAM (`Float64List`).
+## 2. Giao Tiếp Chuẩn Với Python DSP Backend
+- Mọi lời gọi HTTP/HTTPS & UDP Discovery đi qua `lib/data/services/python_dsp_api_service.dart` và `lib/data/repositories/aec_repository_impl.dart`.
+- Đồng bộ chuẩn codec với `aec_dsp_backend/audio_codec.py`: PCM16 little-endian Base64 (`[-1, 1] <-> [-32767, 32767]`) và bit-packed DTD mask (LSB-first).
+- Luôn giữ `AppConfig.envDspApiUrl` (`--dart-define=DSP_API_URL=...`) và chuẩn hóa URL qua `PythonDspApiService.buildEndpointUri(...)` (hỗ trợ cả subpath Cloud như `https://dsp.example.com/aec-dsp`, `https://...` lẫn LAN IP:Port).
+- Khi backend mất kết nối, báo `AppError` minh bạch cho người dùng — tuyệt đối không giả lập kết quả.

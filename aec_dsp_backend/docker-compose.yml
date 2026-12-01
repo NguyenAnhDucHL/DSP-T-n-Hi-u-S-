@@ -1,0 +1,16 @@
+services:
+  aec-dsp-backend:
+    build:
+      context: ..
+      dockerfile: aec_dsp_backend/Dockerfile
+    image: dgt501-dsp-backend:latest
+    container_name: aec-dsp-backend
+    restart: unless-stopped
+    environment:
+      PORT: "${PORT:-8780}"
+      ENABLE_UDP_DISCOVERY: "${ENABLE_UDP_DISCOVERY:-0}"
+      DSP_API_KEY: "${DSP_API_KEY:-}"
+    ports:
+      - "${HOST_PORT:-8780}:${PORT:-8780}"
+    mem_limit: 768m
+    cpus: 1.5

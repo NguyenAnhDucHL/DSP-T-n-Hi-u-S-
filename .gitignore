@@ -17,6 +17,10 @@ __pycache__/
 *.so
 !**/__init__.py
 .env
+.env.*
+!.env.example
+*.local.json
+docker-compose.override.yml
 venv/
 env/
 

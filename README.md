@@ -8,23 +8,36 @@ Repository tổng hợp toàn bộ bài tập, báo cáo nghiên cứu chuyên �
 
 ```text
 DSP-T-n-Hi-u-S-/
-├── aec_desktop_app/                          # Ứng dụng Desktop App Python khử tiếng vang (Kiến trúc 4 tầng)
-│   ├── app.py                                # Điểm khởi chạy ứng dụng (Entry Point)
-│   ├── views/                                # [Tầng 1: View] Giao diện PyQt5 & 4 đồ thị Matplotlib Spectrogram
-│   ├── controllers/                          # [Tầng 2: Controller] Kết nối sự kiện View <-> Service <-> Model
-│   ├── services/                             # [Tầng 3: Service] NLMS, PBFDAF, Wiener, Audio I/O, Demo Generator
+├── aec_dsp_core/                             # [GÓI LÕI DSP PYTHON THUẦN — 0 PyQt5, 0 FastAPI, chuẩn django-crm]
+│   ├── assets/neural_res_aec.tflite          # Mô hình 4D NHWC Neural Residual Echo Suppressor (~93 KB)
+│   ├── constants.py · base.py · models.py    # Hằng số ERB/STFT, BaseAdaptiveFilter, AECConfig, AECResult
+│   ├── filters/                              # NLMSFilter (miền thời gian) & PBFDAFFilter (Overlap-Save FFT)
+│   ├── processors/                           # HighPass, DelayEstimator, GeigelDTD, Wiener, NeuralRES, ERLE Curve
+│   ├── services/                             # AECService, DemoGeneratorService, StreamingPBFDAFAEC (16 ms)
+│   └── tests/                                # pytest: đóng gói hatchling, AST import 1 chiều & DSP parity
+├── aec_dsp_backend/                          # [BACKEND SERVER] FastAPI + Binary WebSocket + LiteRT (chuẩn django-crm)
+│   ├── config/                               # settings.py, urls.py (/healthz/, /schema/, /swagger-ui/), asgi.py
+│   ├── common/                               # SecurityHeadersMiddleware, DSP_API_KEY auth, PCM16/WS Binary codecs
+│   ├── discovery/                            # UDP LAN Auto-Discovery (8781) + /healthz/ + /api/v1/health
+│   ├── studio/                               # REST /api/v1/demo/generate, /aec/process, /aec/demo-and-process
+│   ├── streaming/                            # Binary WebSocket 16 ms (/api/v1/ws/stream-aec)
+│   ├── Dockerfile & docker/entrypoint.sh     # python:3.12-slim-bookworm + /opt/venv deploy Cloud / VPS
+│   └── tests/                                # pytest: packaging AST, paired auth tests, REST, WS & UDP
+├── aec_desktop_app/                          # Ứng dụng Desktop Client Python (Kiến trúc 4 tầng MVC)
+│   ├── app.py                                # Entry Point (đọc DSP_API_URL từ biến môi trường / .env cục bộ)
+│   ├── views/                                # [Tầng 1: View] Giao diện PyQt5, Panel Server Cloud & 4 đồ thị Spectrogram
+│   ├── controllers/                          # [Tầng 2: Controller] Điều phối RemoteDspBackendService <-> Local dự phòng
+│   ├── services/                             # [Tầng 3: Service] RemoteDspBackendService (HTTP/WS) + Audio I/O + aec_dsp_core
 │   ├── models/                               # [Tầng 4: Model] AECConfig, AECResult, AudioSessionState
-│   ├── tests/                                # Bộ kiểm thử tự động theo từng tầng (pytest)
-│   └── README.md                             # Hướng dẫn chi tiết chạy app và kiến trúc 4 tầng
-├── aec_mobile_app/                           # Ứng dụng Mobile Flutter (Android & iOS — kiến trúc Neural-Hybrid AEC)
-│   ├── assets/models/neural_res_aec.tflite   # Mô hình Neural Residual Echo Suppressor (~305 KB, chạy NPU Apple Neural Engine)
+│   └── tests/                                # Bộ kiểm thử tự động 4 tầng MVC (cả Remote Backend lẫn Offline)
+├── aec_mobile_app/                           # Ứng dụng Mobile Flutter Pure Thin Client (Android & iOS <-> Python DSP Backend)
 │   ├── lib/app/                              # App, AppShell (3 tab), Bootstrap, Router & Design Tokens Theme
-│   ├── lib/core/                             # AppConfig, AppFailure/AppResult & Lõi Neural-Hybrid DSP (FFT, NLMS, PBFDAF, Neural RES TFLite, Wiener)
-│   ├── lib/data/                             # Data Services (DSP, Demo, MethodChannel, LAN Socket) & Repository Pattern
-│   ├── lib/features/                         # Feature-First: aec_studio/, live_hardware/ & lan_call/ (domain/application/presentation)
+│   ├── lib/core/                             # AppConfig (--dart-define=DSP_API_URL / --dart-define-from-file) & AppResult
+│   ├── lib/data/                             # PythonDspApiService (HTTP/WS/UDP), RemotePythonAecRepository, MethodChannel
+│   ├── lib/features/                         # Feature-First: aec_studio/ (PythonBackendCard), live_hardware/ & lan_call/
 │   ├── lib/shared/                           # ScreenStatus & Shared Widgets (MetricCard, StatusBadge, AppErrorBanner)
-│   ├── android/ & ios/                       # Native Hardware AEC: Android AcousticEchoCanceler & iOS VoiceProcessingIO
-│   └── test/                                 # Unit Test Neural-Hybrid DSP (NPU verified), LAN Call & Widget Test Flutter (100% pass)
+│   ├── android/ & ios/                       # Native Hardware AEC (Android AcousticEchoCanceler & iOS VoiceProcessingIO)
+│   └── test/                                 # Unit Test Thin Client HTTP/Codec & Widget Test Flutter
 ├── scripts/train_neural_res_tflite.py        # Script huấn luyện, xuất `.tflite` và benchmark Neural-Hybrid AEC vs Wiener STFT
 ├── DGT501/                                   # Bài giảng, slide gốc và tài liệu học tập DGT501
 ├── Ho_So_Thuyet_Trinh_Nguoi_1_STFT_Spectrogram/  # Kịch bản thuyết trình chi tiết bài toán UAV (STFT/Spectrogram)

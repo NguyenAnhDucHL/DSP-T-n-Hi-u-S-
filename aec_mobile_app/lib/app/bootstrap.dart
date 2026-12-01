@@ -1,10 +1,11 @@
+import 'dart:async';
+
 import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository.dart';
 import 'package:aec_mobile_app/data/repositories/aec_repository_impl.dart';
-import 'package:aec_mobile_app/data/services/aec_dsp_service.dart';
-import 'package:aec_mobile_app/data/services/demo_signal_service.dart';
 import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
+import 'package:aec_mobile_app/data/services/python_dsp_api_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/application/aec_studio_controller.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller.dart';
 import 'package:aec_mobile_app/features/live_hardware/application/live_hardware_controller.dart';
@@ -27,26 +28,41 @@ class AppDependencies {
 }
 
 /// Khởi tạo hệ thống theo chuẩn `lib/app/bootstrap.dart` của SourceCodeLeos.
+///
+/// 100% Thin UI Client: Flutter chỉ kết nối tầng Python DSP Backend (`aec_dsp_backend`)
+/// và Native Audio Channel, không mang lõi DSP hay runtime TFLite trên điện thoại.
 class AppBootstrap {
   AppBootstrap._();
 
-  static Future<AppDependencies> initialize({bool loadNativeCapabilities = true}) async {
-    final config = AppConfig.defaults();
+  static Future<AppDependencies> initialize({
+    bool loadNativeCapabilities = true,
+    bool autoConnectOnStart = true,
+    AppConfig? customConfig,
+    AecRepository? customRepository,
+  }) async {
+    final config = customConfig ?? AppConfig.defaults();
     final nativeAudioService = NativeAudioChannelService(appConfig: config);
-    final repository = AecRepositoryImpl(
-      dspService: AecDspService(),
-      demoService: DemoSignalService(),
-      nativeAudioService: nativeAudioService,
-    );
-
-    if (loadNativeCapabilities) {
-      await repository.initializeNeuralPostFilter();
-    }
+    final repository =
+        customRepository ??
+        AecRepositoryImpl(
+          apiService: PythonDspApiService(appConfig: config),
+          nativeAudioService: nativeAudioService,
+          appConfig: config,
+        );
 
     final studioController = AecStudioController(
       repository: repository,
       appConfig: config,
-    )..initialize();
+    );
+
+    if (autoConnectOnStart) {
+      if (loadNativeCapabilities) {
+        // Kết nối bất đồng bộ để mở UI tức thì không chặn khung hình đầu tiên
+        unawaited(studioController.initialize());
+      } else {
+        await studioController.initialize();
+      }
+    }
 
     final liveController = LiveHardwareController(repository: repository);
     if (loadNativeCapabilities) {
