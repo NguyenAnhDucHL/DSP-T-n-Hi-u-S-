@@ -560,7 +560,10 @@ Desktop hiện có 3 tab:
 | 6 | `2b2136f` | feat | Cả 4 tầng (tab mới) | Tab 3 Live Streaming 16 ms: WebSocket lên Server, tự dự phòng cục bộ |
 | 7 | `a509245` | fix | Entry `app.py` + `tflite_preload.py` + tests | Nạp LiteRT trước PyQt5, tránh crash trên Windows |
 | 8 | `00a6022` | docs | Tài liệu | Thêm nhật ký commit và bảng đối chiếu Desktop – Mobile |
-| 9 | *(commit sửa giao diện Tab 2)* | fix | View: `views/lan_call_view.py` | Cột trái Tab 2 (Gọi LAN) không còn bị tràn và cắt chữ |
+| 9 | `56995b7` | fix | View: `views/lan_call_view.py` | Cột trái Tab 2 (Gọi LAN) không còn bị tràn và cắt chữ |
+| 10 | *(commit này)* | docs | Tài liệu | Điền mã commit 9, ghi nhận merge commit 1–10 vào `main` |
+
+> **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
 ### 9.3. Chi tiết từng commit
 
