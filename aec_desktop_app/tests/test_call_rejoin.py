@@ -163,7 +163,7 @@ def test_desktop_rejoins_room_that_phone_kept_open(backend: tuple[str, object]) 
         titles = [t for _lvl, t in events]
         assert titles[0].startswith("Mất kết nối mạng")
         assert titles[-1] == "Đã vào lại phòng"
-        assert "Đã vào lại phòng Cloud #REJOIN1" in view.lbl_conn_status.text()
+        assert "Đã vào lại phòng #REJOIN1" in view.lbl_conn_status.text()
     finally:
         ctrl.shutdown()
         view.close()

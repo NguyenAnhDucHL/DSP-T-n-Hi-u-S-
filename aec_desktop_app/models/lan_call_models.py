@@ -32,6 +32,21 @@ class LanCallConfig:
     cloud_room_id: str = "DGT501"
     cloud_api_key: str = ""
     cloud_room_action: str = "auto"  # "create", "join" hoặc "auto" (tương thích ngược)
+    lan_join_host: str = ""  # Chế độ "lan_join": IP máy đã mở phòng LAN
+    lan_join_port: int = 8765
+
+
+@dataclass(frozen=True)
+class LanRoomInfo:
+    """Một phòng LAN đang mở tìm thấy qua UDP `DGT501_AEC_DISCOVER`."""
+
+    host: str
+    port: int
+    name: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} ({self.host}:{self.port})"
 
 
 CLOUD_ROOM_CAPACITY = 8  # Khớp `MAX_PEERS_PER_ROOM` của aec_dsp_backend/streaming/call_relay.py

@@ -72,6 +72,9 @@ def lan_demo_guide_html() -> str:
             ],
             start=3,
         )
+        + f"<p style='color:{_MUTED}; margin:2px 0 4px 14px;'>Gọi giữa <b>hai máy tính</b>: máy thứ hai "
+        "dùng mục <b>Hoặc vào phòng LAN của máy khác</b> → <b>Tìm phòng LAN</b> (hoặc nhập IP) → "
+        "<b>Vào Phòng LAN</b>.</p>"
         + _TRY_AEC
         + _TECH_NOTE
     )

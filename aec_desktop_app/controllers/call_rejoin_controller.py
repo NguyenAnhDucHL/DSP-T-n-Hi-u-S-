@@ -29,6 +29,13 @@ from services.call_rejoin import (
 from services.cloud_call_transport import CloudRoomJoinError
 
 
+def room_label(cfg: LanCallConfig) -> str:
+    """Tên phòng để hiển thị: `#MÃ` (Cloud) hoặc `LAN ip:cổng` (vào phòng LAN của máy khác)."""
+    if cfg.transport_mode == "lan_join":
+        return f"LAN {cfg.lan_join_host}:{cfg.lan_join_port}"
+    return f"#{cfg.cloud_room_id}"
+
+
 class RejoinAttemptWorker(QThread):
     """Một lần thử vào lại phòng ở luồng nền; trả về mã lỗi rỗng nếu thành công."""
 
@@ -90,7 +97,7 @@ class CloudRejoinCoordinator(QObject):
         self.notice.emit(
             NOTIFY_WARN,
             "Mất kết nối mạng — đang tự vào lại phòng",
-            f"{reason}\nSẽ thử vào lại phòng #{cfg.cloud_room_id} tối đa {first.max_attempts} lần "
+            f"{reason}\nSẽ thử vào lại phòng {room_label(cfg)} tối đa {first.max_attempts} lần "
             f"trong khoảng {self._policy.total_wait_s:.0f} giây.",
         )
         self._schedule(first)
@@ -118,7 +125,7 @@ class CloudRejoinCoordinator(QObject):
         attempt_cfg = replace(cfg, cloud_room_action=decision.action)
         verb = "mở lại" if decision.action == ACTION_CREATE else "vào lại"
         self.progress.emit(
-            f"Đang {verb} phòng #{cfg.cloud_room_id} (lần {decision.attempt}/{decision.max_attempts})..."
+            f"Đang {verb} phòng {room_label(cfg)} (lần {decision.attempt}/{decision.max_attempts})..."
         )
         worker = RejoinAttemptWorker(self._seq, self._start_fn, attempt_cfg)
         worker.done.connect(self._on_attempt_done)
@@ -136,17 +143,17 @@ class CloudRejoinCoordinator(QObject):
         self._worker = None
         if seq != self._seq or self._policy is None or self._cfg is None:
             return
-        room = self._cfg.cloud_room_id
+        room = room_label(self._cfg)
         if not code:
             self._policy = None
-            self.notice.emit(NOTIFY_SUCCESS, "Đã vào lại phòng", f"Đã kết nối lại phòng #{room}.")
+            self.notice.emit(NOTIFY_SUCCESS, "Đã vào lại phòng", f"Đã kết nối lại phòng {room}.")
             self.rejoined.emit(room)
             return
         decision = self._policy.after_failure(code)
         if decision.should_stop:
             self._policy = None
             reason = (
-                f"Không vào lại được phòng #{room} sau {decision.max_attempts} lần thử: {message}"
+                f"Không vào lại được phòng {room} sau {decision.max_attempts} lần thử: {message}"
             )
             self.notice.emit(NOTIFY_ERROR, "Không vào lại được phòng", reason)
             self.gave_up.emit(reason)
@@ -156,7 +163,7 @@ class CloudRejoinCoordinator(QObject):
             "room_not_found": "phòng đã trống, sẽ mở lại với cùng mã",
         }.get(code, "chưa có mạng")
         self.progress.emit(
-            f"Chưa vào lại được phòng #{room}: {hint}. Thử lại sau {decision.delay_s:.0f} s "
+            f"Chưa vào lại được phòng {room}: {hint}. Thử lại sau {decision.delay_s:.0f} s "
             f"(lần {decision.attempt}/{decision.max_attempts})."
         )
         self._schedule(decision)

@@ -574,7 +574,8 @@ Desktop hiện có 3 tab:
 | 20 | `b492544` | feat | View: `remote_video_grid.py`, `lan_call_view.py` + model | Lưới phòng họp 8 người: ô "Bạn" trong lưới, xếp 4×2, mã phòng và số thiết bị |
 | 21 | `5f49975` | feat | Model `call_diagnosis.py` + driver/service + View Tab 2 | Chẩn đoán AEC trực tiếp trong cuộc gọi; báo lỗi micro/loa lâu dài; giải thích AEC bật/tắt |
 | 22 | `974324b` | feat | Service `call_rejoin.py` + Controller `call_rejoin_controller.py` + View/app | Tự vào lại phòng Cloud sau khi chính máy này mất mạng, có thông báo; cảnh báo không chặn màn hình |
-| 23 | *(commit này)* | feat | Model + transport/service + `notification_controller.py` | Thông báo từng thiết bị vào phòng, rời phòng, hoặc bị mất kết nối mạng |
+| 23 | `4f82699` | feat | Model + transport/service + `notification_controller.py` | Thông báo từng thiết bị vào phòng, rời phòng, hoặc bị mất kết nối mạng |
+| 24 | *(commit này)* | feat | Cả 4 tầng: `lan_join_transport.py`, `lan_join_panel.py`, service, controller | Desktop vào phòng LAN do máy khác mở: tìm phòng qua UDP, Vào/Rời phòng, tự vào lại khi rớt kết nối |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -792,7 +793,7 @@ Desktop hiện có 3 tab:
 - **Kiểm chứng:** `tests/test_call_rejoin.py` (5 test, dùng backend uvicorn thật): chính sách thử lại; điện thoại vẫn trong phòng khi Desktop rớt mạng → Desktop tự vào lại và hai bên gặp lại nhau; Desktop rớt mạng thật (đóng thẳng socket) khi phòng chỉ có mình → phòng trống → tự **mở lại** cùng mã; máy chủ sập hẳn → dừng sau đủ số lần và báo "Không vào lại được phòng"; người dùng tự bấm nút thì chuỗi tự vào lại bị hủy. Toàn bộ desktop **72/72** (chạy 2 lần), pyrefly không tăng (41), `test_dsp_aec.py` PASS.
 - **Giới hạn:** chế độ LAN nội bộ vẫn là gọi 1–1 (Desktop làm máy chủ TCP, chưa có heartbeat); phòng nhiều người và tự vào lại chỉ áp dụng cho Cloud Relay. Muốn phòng 8 người trong cùng Wi-Fi: chạy backend trên một máy trong LAN rồi dùng chế độ Cloud Relay trỏ tới máy đó.
 
-#### Commit 23 — feat(desktop): thông báo từng thiết bị vào / rời / mất mạng trong phòng
+#### Commit 23 — `4f82699` feat(desktop): thông báo từng thiết bị vào / rời / mất mạng trong phòng
 
 - **Trước đây:** trung tâm thông báo chỉ báo khi cuộc gọi chuyển giữa "có người" và "không có ai". Trong phòng nhiều người, thêm người hay một người mất mạng chỉ hiện ở dòng trạng thái Tab 2 rồi bị dòng sau đè. Máy chủ có gửi lý do `peer_network_lost` khi loại một thiết bị im lặng (mất mạng), nhưng lý do này không đi tới chỉ số.
 - **Sửa:**
@@ -800,6 +801,19 @@ Desktop hiện có 3 tab:
   - `LanCallService` ghi vào 2 trường mới của `LanCallMetrics`: `last_left_peer_id`, `last_left_network_lost`.
   - `NotificationController` so danh sách thiết bị trước/sau: "**X đã vào phòng** (phòng hiện có N/8)", "**X bị mất kết nối mạng** (họ có thể vào lại bằng cùng mã, các thiết bị còn lại vẫn gọi)", "**X đã rời phòng**". Người cuối cùng rời vì mất mạng thì báo "Thiết bị bị mất kết nối mạng — phòng vẫn mở". Người vào lại sau khi mất mạng sẽ được báo "đã vào phòng" lần nữa.
 - **Kiểm chứng:** test mới trong `test_notifications.py` (chuỗi vào/rời/mất mạng của 3 thiết bị) và `test_call_rejoin.py` (backend thật: 2 điện thoại vào phòng, một máy ngừng gửi tín hiệu → máy chủ loại với lý do mất mạng → Desktop nhận đúng `last_left_network_lost`). Toàn bộ desktop **74/74** (chạy 2 lần), pyrefly không tăng (41).
+
+#### Commit 24 — feat(desktop): vào phòng LAN của máy khác
+
+- **Trước đây:** ở chế độ LAN, Desktop chỉ có "Mở Phòng Gọi LAN" (làm máy chủ TCP), chỉ điện thoại vào được phòng. Hai máy tính không gọi nhau qua LAN được.
+- **Sửa (không đổi định dạng khung nào, nên không phải sửa Mobile):**
+  - `services/lan_join_transport.py` (mới): `LanTcpJoinTransport` kế thừa `LanTcpPeerTransport`, chỉ thay "chờ người kết nối" bằng "tự kết nối tới máy chủ phòng" và dùng lại nguyên luồng nhận/gửi; `discover_lan_rooms()` gửi gói `DGT501_AEC_DISCOVER` (UDP 8766) giống nút "Tìm máy tính LAN" của điện thoại và gom phản hồi của các máy đang mở phòng.
+  - Model: `LanRoomInfo` và `LanCallConfig.lan_join_host` / `lan_join_port`, chế độ `transport_mode = "lan_join"`.
+  - `LanCallService`: nhánh `lan_join` khi bắt đầu; rớt kết nối tới phòng thì báo như mất mạng; chủ phòng gửi `bye` (chủ động kết thúc) thì dừng và **không** tự vào lại (`last_end_allows_rejoin = False`).
+  - View: `views/lan_join_panel.py` (mới) đặt dưới nút "Mở Phòng Gọi LAN", chỉ hiện ở chế độ LAN: danh sách phòng tìm được hoặc nhập IP, cổng, "Tìm phòng LAN", "Vào/Rời Phòng LAN". Đang là khách thì khóa nút tự mở phòng và ô chọn chế độ; đang làm chủ phòng thì khóa nút vào phòng khác.
+  - Controller: `handle_join_lan_room`, `handle_scan_lan_rooms` (tìm phòng chạy trong `LanRoomScanWorker(QThread)`); rớt kết nối tới phòng LAN dùng lại chuỗi tự vào lại của commit 22 (nhãn phòng "LAN ip:cổng").
+  - Kịch bản demo LAN thêm hướng dẫn gọi giữa hai máy tính.
+- **Kiểm chứng:** `tests/test_lan_join.py` (5 test, hai `LanCallService` thật gọi nhau qua TCP): đọc phản hồi tìm phòng; tìm thấy phòng đang mở qua UDP; khách vào phòng, hai bên nhận ra nhau là "Desktop Python", âm thanh từ chủ phòng tới được khách; chủ phòng kết thúc thì khách dừng và không tự vào lại; chủ phòng rớt mạng rồi mở lại phòng thì khách tự vào lại, sau đó bấm "Rời Phòng LAN" thì nút tự mở phòng được bật lại. Chụp giao diện: cột trái không tràn (nội dung 390 px = khung 390 px). Toàn bộ desktop **79/79** (2 lần), pyrefly không tăng (41).
+- **Giới hạn:** phòng LAN vẫn là cuộc gọi 1–1; phòng nhiều người (tối đa 8) dùng Cloud Relay.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

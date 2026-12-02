@@ -40,6 +40,7 @@ from PyQt5.QtWidgets import (
 )
 
 from views.help_texts import cloud_demo_guide_html, lan_demo_guide_html
+from views.lan_join_panel import LanJoinPanel
 from views.remote_video_grid import RemoteVideoGridWidget
 from views.responsive_helpers import (
     configure_responsive_combo,
@@ -130,6 +131,9 @@ class LanCallView(QWidget):
         self.port_spin.setRange(1024, 65535)
         self.port_spin.setValue(8765)
         lan_form.addRow("Cổng TCP:", self.port_spin)
+        # Vào phòng LAN do một Desktop khác mở (như điện thoại vẫn làm)
+        self.lan_join_panel = LanJoinPanel()
+        self._lan_joined = False
         net_layout.addWidget(self.lan_addr_panel)
 
         # Panel chế độ Cloud Relay (Mã phòng + Máy chủ Cloud đồng bộ từ Tab 1)
@@ -178,6 +182,8 @@ class LanCallView(QWidget):
         configure_wrapping_label(self.lbl_conn_status)
         set_role(self.lbl_conn_status, "hint")
         net_form.addRow(self.lbl_conn_status)
+        # Đặt sau nút Mở phòng: phần "vào phòng của máy khác" tách hẳn phần tự mở phòng
+        net_form.addRow(self.lan_join_panel)
         net_layout.addLayout(net_form)
         side_layout.addWidget(net_group)
 
@@ -419,6 +425,7 @@ class LanCallView(QWidget):
     def _on_transport_mode_changed(self, _index: int) -> None:
         is_cloud = self.is_cloud_relay_mode()
         self.lan_addr_panel.setVisible(not is_cloud)
+        self.lan_join_panel.setVisible(not is_cloud)
         self.cloud_relay_panel.setVisible(is_cloud)
         self._refresh_mode_copy()
 
@@ -513,7 +520,17 @@ class LanCallView(QWidget):
             transport_mode=mode,
             cloud_server_url=cloud_server_url.strip(),
             cloud_room_id=self.room_id_edit.text().strip().upper() or "DGT501",
+            lan_join_host=self.lan_join_panel.target()[0],
+            lan_join_port=self.lan_join_panel.target()[1],
         )
+
+    def set_lan_joined(self, joined: bool) -> None:
+        """Đang là KHÁCH trong phòng LAN của máy khác: khóa nút tự mở phòng và đổi chế độ."""
+        self._lan_joined = joined
+        self.lan_join_panel.set_joined(joined)
+        self.btn_server.setEnabled(not joined)
+        self.transport_mode_combo.setEnabled(not joined)
+        self.port_spin.setEnabled(not joined)
 
     @staticmethod
     def _format_call_duration(seconds: float) -> str:

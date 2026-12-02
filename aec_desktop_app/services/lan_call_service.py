@@ -35,6 +35,7 @@ from services.lan_call_protocol import (  # noqa: E402
     recv_exact,
 )
 from services.lan_call_transport import LanTcpPeerTransport  # noqa: E402
+from services.lan_join_transport import LanTcpJoinTransport  # noqa: E402
 
 
 class LanCallService:
@@ -85,6 +86,16 @@ class LanCallService:
             on_rx_peer_video=self._on_rx_peer_video_jpeg,
             on_connection_lost=self._on_cloud_connection_lost,
         )
+        # Desktop VÀO phòng LAN của máy khác (TCP client, cùng giao thức với điện thoại)
+        self._lan_join_transport = LanTcpJoinTransport(
+            on_peer_connected=self._on_peer_connected,
+            on_peer_disconnected=self._on_lan_join_disconnected,
+            on_rx_audio_pcm=self._on_rx_audio_pcm,
+            on_rx_video_jpeg=self._on_rx_video_jpeg,
+            on_rx_control_json=self._handle_control_json,
+        )
+        # False khi phiên kết thúc vì chủ phòng chủ động đóng (không nên tự vào lại)
+        self.last_end_allows_rejoin: bool = True
         self._transport: LanTcpPeerTransport | CloudRelayPeerTransport = self._lan_transport
 
         self._stop_event = threading.Event()
@@ -141,8 +152,16 @@ class LanCallService:
             )
 
         is_cloud = config.transport_mode == "cloud_relay"
+        is_lan_join = config.transport_mode == "lan_join"
+        self.last_end_allows_rejoin = True
         try:
-            if is_cloud:
+            if is_lan_join:
+                self._transport = self._lan_join_transport
+                self._lan_join_transport.start_client(
+                    host=config.lan_join_host, port=config.lan_join_port
+                )
+                self._bound_port = config.lan_join_port
+            elif is_cloud:
                 self._transport = self._cloud_transport
                 server_url = config.cloud_server_url.strip() or DEFAULT_CLOUD_DSP_URL
                 api_key = config.cloud_api_key.strip() or DEFAULT_CLOUD_API_KEY
@@ -179,6 +198,12 @@ class LanCallService:
                     self._metrics.audio_error = self._audio_driver.last_error
             if config.enable_video:
                 self._start_video_thread()
+
+        if is_lan_join:
+            target = f"{config.lan_join_host}:{config.lan_join_port}"
+            self._emit_status(f"Đã vào phòng LAN tại {target}.")
+            self._emit_metrics()
+            return [target], config.lan_join_port
 
         if is_cloud:
             room_label = f"Cloud #{self._cloud_transport.room_id}"
@@ -221,6 +246,7 @@ class LanCallService:
         self._stop_event.set()
         self._audio_driver.stop()
         self._lan_transport.stop()
+        self._lan_join_transport.stop()
         self._cloud_transport.stop()
         for t in self._aux_threads:
             if t is not threading.current_thread():
@@ -241,6 +267,13 @@ class LanCallService:
             if self._on_local_video is not None:
                 self._on_local_video(b"")
         self._emit_metrics()
+
+    def _on_lan_join_disconnected(self, _host: str) -> None:
+        """Mất kết nối tới phòng LAN đang tham gia: dừng phiên và báo lên như khi mất mạng Cloud."""
+        reason = self._lan_join_transport.last_disconnect_reason
+        if self.last_end_allows_rejoin:
+            reason = f"Mất kết nối tới phòng LAN ({reason or 'máy chủ phòng không phản hồi'})."
+        self._on_cloud_connection_lost(reason)
 
     def _on_cloud_connection_lost(self, reason: str) -> None:
         """Tự dừng phiên gọi sạch sẽ khi chính máy tính bị mất kết nối mạng tới máy chủ Cloud."""
@@ -511,6 +544,11 @@ class LanCallService:
         if msg.get("type") == "bye":
             # Trong phòng Cloud đa người có gắn peer_id, để relay_peer_left xử lý riêng từng thành viên
             if "peer_id" in msg and self._transport is self._cloud_transport:
+                return
+            if self._transport is self._lan_join_transport:
+                # Chủ phòng chủ động kết thúc: không tự vào lại
+                self.last_end_allows_rejoin = False
+                self._transport.close_peer(notify=True, reason="Chủ phòng đã kết thúc cuộc gọi.")
                 return
             self._transport.close_peer(notify=True, reason="Mobile bấm kết thúc")
             return

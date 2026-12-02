@@ -16,6 +16,7 @@ aec_desktop_app/
 │   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN + Tab 3 Live + Tab 4 Thiết bị)
 │   ├── backend_server_panel.py         # BackendServerPanel (Remote/Offline, URL, nút "Tìm LAN", trạng thái)
 │   ├── lan_call_view.py                # LanCallView (Video 2 chiều, công tắc AEC nóng & Telemetry)
+│   ├── lan_join_panel.py               # LanJoinPanel: tìm phòng LAN / nhập IP, Vào–Rời phòng LAN của máy khác
 │   ├── remote_video_grid.py            # Lưới video phòng họp tối đa 8 người (ô "Bạn" + 7 thiết bị, 4×2)
 │   ├── live_stream_view.py             # LiveStreamView (Tab 3: stream 16 ms, công tắc nóng, ERLE/DTD/mức âm)
 │   ├── device_test_view.py             # DeviceTestView (Tab 4: thử Micro/Loa, đo đường tiếng vọng Loa→Micro)
@@ -40,6 +41,7 @@ aec_desktop_app/
 │   ├── lan_call_protocol.py            # Đóng/tách khung nhị phân (>BI) & UDP Discovery LAN Call
 │   ├── lan_call_media.py               # FullDuplexAudioDriver (sounddevice) & vòng lặp Webcam JPEG
 │   ├── lan_call_transport.py           # LanTcpPeerTransport (TCP Server Accept / RX / TX Queue)
+│   ├── lan_join_transport.py           # LanTcpJoinTransport (Desktop vào phòng LAN, TCP client) + discover_lan_rooms (UDP)
 │   ├── lan_call_service.py             # LanCallService: Nhạc trưởng điều phối phòng gọi LAN 2 chiều
 │   ├── live_stream_service.py          # LiveStreamService: khối 16 ms qua WebSocket Cloud / Local StreamingPBFDAFAEC
 │   ├── cloud_call_transport.py         # CloudRelayPeerTransport: phòng Cloud nhiều người (WS), heartbeat phát hiện mất mạng
@@ -52,7 +54,7 @@ aec_desktop_app/
 │   ├── device_test_models.py           # AudioDeviceStatus, MicTestResult, EchoPathResult
 │   ├── call_diagnosis.py               # diagnose_call_aec(): giải thích trạng thái AEC trong cuộc gọi
 │   └── notification_models.py          # AppNotification, NotificationLog (lịch sử + số chưa đọc)
-└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py, test_notifications.py, test_call_grid.py, test_call_aec.py, test_call_rejoin.py & test_tflite_qt_preload.py (+ conftest.py)
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py, test_notifications.py, test_call_grid.py, test_call_aec.py, test_call_rejoin.py, test_lan_join.py & test_tflite_qt_preload.py (+ conftest.py)
 ```
 
 ---
