@@ -568,7 +568,8 @@ Desktop hiện có 3 tab:
 | 14 | `e73efa5` | docs | Tài liệu | Điền mã commit 13 |
 | 15 | `6e4f423` | style | View (+ `app.py` bật theme) | Thiết kế lại giao diện: hệ màu chung, dải thẻ kết quả Tab 1, tên tab gọn |
 | 16 | `6bf957b` | docs | View: nội dung hướng dẫn | Viết lại kịch bản demo cho người xem phổ thông, giải thích biểu đồ và chỉ số theo số đo thật |
-| 17 | *(commit này)* | style | View: `theme.py` + cỡ chữ các tab | Tăng cỡ chữ toàn app, đánh số bước demo liền mạch |
+| 17 | `e696022` | style | View: `theme.py` + cỡ chữ các tab | Tăng cỡ chữ toàn app, đánh số bước demo liền mạch |
+| 18 | *(commit này)* | style + test | `theme.py`, `tests/test_live_stream.py` | Chữ thường 14 px theo chuẩn Windows 11; nới thời gian chờ test WebSocket |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -728,12 +729,19 @@ Desktop hiện có 3 tab:
   Lúc đầu dự định ghi theo lý thuyết ("L ngắn thì ERLE giảm", "tắt căn trễ thì ERLE giảm mạnh", "μ ảnh hưởng rõ"), nhưng đo thật thì sai với tín hiệu demo nên đã sửa; phần lý thuyết cho phòng thật được ghi rõ là "theo lý thuyết".
 - **Kiểm chứng:** chụp Tab 1, Tab 2 (LAN và Cloud) và hộp thoại trên Windows thật; nhập mã phòng có ký tự `<b>` vẫn hiển thị đúng dạng chữ. Ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), desktop 43/44 (chỉ còn test responsive có sẵn), core 7/7, backend 17/17, `test_dsp_aec.py` PASS.
 
-#### Commit 17 — style(desktop): tăng cỡ chữ cho dễ đọc
+#### Commit 17 — `e696022` style(desktop): tăng cỡ chữ cho dễ đọc
 
 - **Vấn đề:** chữ toàn app 9 pt, chữ phụ chỉ 10–11 px, chữ trên đồ thị 7–8 pt nên khó đọc, nhất là khi trình chiếu. Kịch bản demo ở Tab 2 bị **đánh số lại từ 1** ở mỗi phần (bộ hiển thị chữ của Qt bỏ qua `<ol start>`).
 - **Thang chữ mới (một chỗ trong `views/theme.py`):** chữ thường 9 → 10 pt; tiêu đề nhóm 10,5 pt đậm; chữ phụ 8,5 → 9,5 pt; giá trị thẻ chỉ số 11 → 12,5 pt; ERLE lớn 22 → 26 pt; tiêu đề trang 13 → 15 pt; thanh tab 10,5 pt (đặt cho cả thanh để Qt tính đúng độ rộng, không cắt chữ). Các cỡ chữ cứng theo px trong Tab 2, 3, 4, panel máy chủ và toast tăng theo bảng 10→12, 11→13, 12→13, 14→15, 16→18 px. Chữ trên đồ thị Matplotlib tăng 1 pt ở mọi mức co giãn; chú thích 7,5 → 8,5 pt.
 - **Sửa đánh số:** các bước trong kịch bản demo đánh số thủ công, liền mạch 1 → 7. Tiêu đề Tab 2 rút gọn còn "Gọi video & thoại" để không xuống dòng.
 - **Kiểm chứng:** chụp các tab trên Windows thật ở 1400×900. Ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), core 7/7, backend 17/17, **desktop 44/44** — test `test_tab1_sidebar_scrollable...` fail từ trước nay đã đạt vì nhãn đủ cao (≥ 12 px) với cỡ chữ mới, `test_dsp_aec.py` PASS.
+
+#### Commit 18 — style(desktop): cỡ chữ theo chuẩn Windows 11
+
+- **Đối chiếu với chuẩn:** màn hình chính 1920×1080, Windows scale 100% (96 DPI), nên 1 pt = 1,33 px. So với thang chữ Fluent Design của Windows 11 (font Segoe UI): tiêu đề nhóm và thanh tab 14 px đậm = Body Strong; chữ phụ 12–13 px ≥ Caption 12 px; tiêu đề trang 20 px = Subtitle; giá trị thẻ 16,7 px gần Body Large 18 px; ERLE 34,7 px nằm giữa Title 28 px và Title Large 40 px. **Chỉ chữ thường 13,3 px (10 pt) thấp hơn chuẩn Body 14 px.**
+- **Sửa:** chữ thường 10 → **10,5 pt = 14 px** (đặt bằng `setPointSizeF` vì `QFont` chỉ nhận cỡ nguyên). Chụp lại ở 1400×900 và 1100×700: không chữ nào bị cắt, cột trái vẫn vừa.
+- **Test không ổn định tìm thấy khi kiểm chứng:** `test_remote_stream_over_real_websocket_and_hot_params` (viết ở commit 6) đòi xử lý 150 khối qua WebSocket trong 20 s; khi máy bận (bộ test chạy 51 s thay vì 26 s) thì quá giờ. Đã nới lên 60 s trong commit riêng `test(desktop)`. Ngoài ra có 1 lần tiến trình test dừng đột ngột ở `test_notifications.py` nhưng chạy lại 6 lần không tái hiện, faulthandler không ghi nhận gì — ghi lại để theo dõi.
+- **Kiểm chứng:** ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), core 7/7, backend 17/17, desktop 44/44 ở 4/6 lần chạy liên tiếp (2 lần còn lại như mô tả ở trên).
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

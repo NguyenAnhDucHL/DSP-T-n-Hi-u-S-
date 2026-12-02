@@ -107,7 +107,7 @@ QGroupBox {{
     background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px;
     margin-top: 26px; padding: 8px 10px 10px 10px; font-weight: 700; font-size: 10.5pt;
 }}
-QGroupBox QWidget {{ font-weight: normal; font-size: 10pt; }}
+QGroupBox QWidget {{ font-weight: normal; font-size: 10.5pt; }}
 QGroupBox::title {{
     subcontrol-origin: margin; subcontrol-position: top left; left: 4px; top: 4px;
     padding: 0 4px; color: {TEXT};
@@ -196,7 +196,10 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 def apply_app_theme(app: QApplication) -> None:
     """Áp dụng font + bảng màu + QSS cho toàn ứng dụng (gọi một lần khi khởi động)."""
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
+    # Chuẩn Windows 11 (Fluent): Body = Segoe UI 14 px = 10,5 pt ở 96 DPI (scale 100%)
+    font = QFont("Segoe UI")
+    font.setPointSizeF(10.5)
+    app.setFont(font)
     app.setStyleSheet(build_stylesheet())
 
 
