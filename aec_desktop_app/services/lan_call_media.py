@@ -46,21 +46,30 @@ class FullDuplexAudioDriver:
         self._on_tx_audio = on_tx_audio
         self._on_status = on_status
         self._rx_lock = threading.Lock()
-        self._rx_samples: deque[float] = deque(maxlen=4096)
+        self._rx_by_peer: dict[str, deque[float]] = {}
         self._stream: Any = None
         self.mute_mic: bool = False
 
-    def push_remote_pcm_bytes(self, payload: bytes) -> None:
+    def push_remote_pcm_bytes(self, payload: bytes, *, peer_id: str = "default") -> None:
         even_len = len(payload) - (len(payload) % 2)
         if even_len <= 0:
             return
         samples = np.frombuffer(payload[:even_len], dtype="<i2").astype(np.float32) / 32768.0
+        key = peer_id or "default"
         with self._rx_lock:
-            self._rx_samples.extend(samples.tolist())
+            buf = self._rx_by_peer.get(key)
+            if buf is None:
+                buf = deque(maxlen=4096)
+                self._rx_by_peer[key] = buf
+            buf.extend(samples.tolist())
+
+    def remove_peer_buffer(self, peer_id: str) -> None:
+        with self._rx_lock:
+            self._rx_by_peer.pop(peer_id, None)
 
     def clear_buffer(self) -> None:
         with self._rx_lock:
-            self._rx_samples.clear()
+            self._rx_by_peer.clear()
 
     def start(self, config: LanCallConfig) -> None:
         self.mute_mic = config.mute_mic
@@ -106,10 +115,20 @@ class FullDuplexAudioDriver:
         _status: object,
     ) -> None:
         x_far = np.zeros(frames, dtype=np.float32)
+        active_sources = 0
         with self._rx_lock:
-            take = min(frames, len(self._rx_samples))
-            if take > 0:
-                x_far[:take] = [self._rx_samples.popleft() for _ in range(take)]
+            for buf in self._rx_by_peer.values():
+                take = min(frames, len(buf))
+                if take > 0:
+                    active_sources += 1
+                    x_far[:take] += np.fromiter(
+                        (buf.popleft() for _ in range(take)),
+                        dtype=np.float32,
+                        count=take,
+                    )
+        if active_sources > 1:
+            # Giới hạn mềm (soft clip) khi nhiều người nói cùng lúc để loa không vỡ tiếng và giữ AEC tuyến tính
+            x_far = np.tanh(x_far).astype(np.float32)
         outdata[:, 0] = x_far
 
         d_mic = indata[:, 0].astype(np.float64, copy=True)

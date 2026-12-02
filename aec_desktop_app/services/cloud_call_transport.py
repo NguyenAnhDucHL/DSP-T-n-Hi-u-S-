@@ -1,7 +1,7 @@
-"""Tầng vận chuyển WebSocket Cloud Relay 2 chiều cho phòng gọi khác mạng (`services/cloud_call_transport.py`).
+"""Tầng vận chuyển WebSocket Cloud Relay đa người dùng cho phòng họp khác mạng (`services/cloud_call_transport.py`).
 
-Kết nối `WS /api/v1/ws/call/{room_id}?role=desktop` trên `aec_dsp_backend` và tái sử dụng
-100% định dạng khung nhị phân `[1B msg_type][4B uint32 BE len][payload]` của LAN Call.
+Kết nối `WS /api/v1/ws/call/{room_id}?role=desktop&multi=1` trên `aec_dsp_backend` để cho phép
+nhiều máy tính Desktop (Windows/Mac) và điện thoại Mobile (iOS/Android) cùng tham gia một mã phòng.
 Không phụ thuộc PyQt5 để kiểm thử độc lập ở môi trường CLI.
 """
 
@@ -20,7 +20,10 @@ from services.lan_call_protocol import (
     MAX_PACKET_SIZE,
     MSG_AUDIO_PCM,
     MSG_CONTROL_JSON,
+    MSG_PEER_AUDIO_PCM,
+    MSG_PEER_VIDEO_JPEG,
     MSG_VIDEO_JPEG,
+    decode_peer_media_payload,
     encode_packet,
 )
 
@@ -42,15 +45,17 @@ def build_call_relay_ws_url(
     room_id: str,
     *,
     role: str = "desktop",
+    multi_peer: bool = True,
 ) -> str:
-    """Tạo URL WebSocket `/api/v1/ws/call/{room_id}?role=...` bảo toàn subpath reverse-proxy."""
+    """Tạo URL WebSocket `/api/v1/ws/call/{room_id}?role=...&multi=1` bảo toàn subpath reverse-proxy."""
     clean_room = normalize_cloud_room_id(room_id)
     base_ws = HttpApiClient(base_url=server_url).build_ws_url(f"/api/v1/ws/call/{clean_room}")
-    return f"{base_ws}?role={role}"
+    suffix = "&multi=1" if multi_peer else ""
+    return f"{base_ws}?role={role}{suffix}"
 
 
 class CloudRelayPeerTransport:
-    """Quản lý kết nối WebSocket tới Cloud Call Relay (giao diện tương thích `LanTcpPeerTransport`)."""
+    """Quản lý kết nối WebSocket tới Cloud Call Relay hỗ trợ phòng nhiều người (Desktop + Mobile)."""
 
     def __init__(
         self,
@@ -61,6 +66,9 @@ class CloudRelayPeerTransport:
         on_rx_video_jpeg: Callable[[bytes], None],
         on_rx_control_json: Callable[[bytes], None],
         on_status: Callable[[str], None] | None = None,
+        on_peer_roster_changed: Callable[[dict[str, str], str, str], None] | None = None,
+        on_rx_peer_audio: Callable[[str, bytes], None] | None = None,
+        on_rx_peer_video: Callable[[str, bytes], None] | None = None,
     ) -> None:
         self._on_peer_connected = on_peer_connected
         self._on_peer_disconnected = on_peer_disconnected
@@ -68,6 +76,9 @@ class CloudRelayPeerTransport:
         self._on_rx_video_jpeg = on_rx_video_jpeg
         self._on_rx_control_json = on_rx_control_json
         self._on_status = on_status
+        self._on_peer_roster_changed = on_peer_roster_changed
+        self._on_rx_peer_audio = on_rx_peer_audio
+        self._on_rx_peer_video = on_rx_peer_video
 
         self._ws: Any = None
         self._ws_lock = threading.Lock()
@@ -75,7 +86,7 @@ class CloudRelayPeerTransport:
         self._tx_queue: queue.Queue[bytes] = queue.Queue(maxsize=48)
         self._stop_event = threading.Event()
         self._threads: list[threading.Thread] = []
-        self._peer_present: bool = False
+        self._peers: dict[str, str] = {}
         self._room_id: str = ""
         self._ws_url: str = ""
         self._last_disconnect_reason: str = ""
@@ -94,7 +105,12 @@ class CloudRelayPeerTransport:
 
     @property
     def has_peer(self) -> bool:
-        return self._ws is not None and self._peer_present
+        return self._ws is not None and len(self._peers) > 0
+
+    @property
+    def peer_count(self) -> int:
+        with self._ws_lock:
+            return len(self._peers)
 
     @property
     def tx_queue_size(self) -> int:
@@ -118,7 +134,7 @@ class CloudRelayPeerTransport:
         self._stop_event.clear()
 
         clean_room = normalize_cloud_room_id(room_id)
-        ws_url = build_call_relay_ws_url(server_url, clean_room, role="desktop")
+        ws_url = build_call_relay_ws_url(server_url, clean_room, role="desktop", multi_peer=True)
         headers = {"Token": api_key.strip()} if api_key.strip() else {}
 
         ws = ws_connect(
@@ -131,7 +147,7 @@ class CloudRelayPeerTransport:
             self._ws = ws
             self._room_id = clean_room
             self._ws_url = ws_url
-            self._peer_present = False
+            self._peers = {}
             self._last_disconnect_reason = ""
         self.clear_queue()
 
@@ -147,7 +163,7 @@ class CloudRelayPeerTransport:
         with self._ws_lock:
             ws = self._ws
             self._ws = None
-            self._peer_present = False
+            self._peers = {}
         if ws is not None:
             try:
                 ws.close()
@@ -192,10 +208,10 @@ class CloudRelayPeerTransport:
                 pass
 
     def close_peer(self, *, notify: bool = False, reason: str = "") -> None:
-        """Đánh dấu đầu kia đã rời phòng nhưng giữ nguyên WebSocket để đón cuộc gọi kế tiếp."""
+        """Xóa toàn bộ danh sách đối phương khi mất kết nối nhưng giữ WebSocket nếu còn mở."""
         with self._ws_lock:
-            was_present = self._peer_present
-            self._peer_present = False
+            was_present = len(self._peers) > 0
+            self._peers = {}
             room_label = f"Cloud #{self._room_id}" if self._room_id else "Cloud"
             if reason:
                 self._last_disconnect_reason = reason
@@ -207,6 +223,19 @@ class CloudRelayPeerTransport:
         if self._on_status is not None:
             self._on_status(message)
 
+    @staticmethod
+    def _parse_peer_list(msg: dict[str, object]) -> dict[str, str]:
+        raw_list = msg.get("peer_list")
+        if not isinstance(raw_list, list):
+            return {}
+        parsed: dict[str, str] = {}
+        for item in raw_list:
+            if isinstance(item, dict):
+                pid = str(item.get("peer_id") or "").strip()
+                if pid:
+                    parsed[pid] = str(item.get("role") or "peer")
+        return parsed
+
     def _handle_relay_control(self, payload: bytes) -> None:
         try:
             msg = json.loads(payload.decode("utf-8"))
@@ -217,22 +246,53 @@ class CloudRelayPeerTransport:
 
         msg_type = str(msg.get("type", ""))
         room_label = f"Cloud #{self._room_id}"
+
         if msg_type == "relay_peer_joined":
+            joined_id = str(msg.get("peer_id") or "peer")
+            joined_role = str(msg.get("peer_role") or "peer")
+            parsed_list = self._parse_peer_list(msg)
             with self._ws_lock:
-                already = self._peer_present
-                self._peer_present = True
+                was_empty = len(self._peers) == 0
+                if parsed_list:
+                    self._peers = parsed_list
+                else:
+                    self._peers[joined_id] = joined_role
+                roster_snapshot = dict(self._peers)
                 self._last_disconnect_reason = ""
-            if not already:
+            if self._on_peer_roster_changed is not None:
+                self._on_peer_roster_changed(roster_snapshot, "joined", joined_id)
+            if was_empty:
                 self._on_peer_connected(room_label, 0)
             return
+
         if msg_type == "relay_peer_left":
-            self.close_peer(notify=True, reason="Mobile đã rời phòng Cloud")
+            left_id = str(msg.get("peer_id") or "")
+            parsed_list = self._parse_peer_list(msg)
+            with self._ws_lock:
+                was_present = len(self._peers) > 0
+                if "peer_list" in msg:
+                    self._peers = parsed_list
+                elif left_id:
+                    self._peers.pop(left_id, None)
+                else:
+                    self._peers = {}
+                roster_snapshot = dict(self._peers)
+                now_empty = len(self._peers) == 0
+                if now_empty:
+                    self._last_disconnect_reason = "Tất cả thành viên đã rời phòng Cloud"
+            if self._on_peer_roster_changed is not None:
+                self._on_peer_roster_changed(roster_snapshot, "left", left_id)
+            if now_empty and was_present:
+                self.clear_queue()
+                self._on_peer_disconnected(room_label)
             return
+
         if msg_type == "room_full":
-            detail = str(msg.get("detail") or f"Phòng gọi {room_label} đã đủ 2 thiết bị.")
+            detail = str(msg.get("detail") or f"Phòng gọi {room_label} đã đầy.")
             self._last_disconnect_reason = detail
             self._emit_status(detail)
             return
+
         if msg_type == "relay_status":
             return
 
@@ -261,7 +321,21 @@ class CloudRelayPeerTransport:
                 continue
             payload = bytes(raw[HEADER_STRUCT.size : HEADER_STRUCT.size + payload_len])
 
-            if msg_type == MSG_AUDIO_PCM and len(payload) >= 2:
+            if msg_type == MSG_PEER_AUDIO_PCM and payload:
+                pid, pcm = decode_peer_media_payload(payload)
+                if len(pcm) >= 2:
+                    if self._on_rx_peer_audio is not None:
+                        self._on_rx_peer_audio(pid or "cloud", pcm)
+                    else:
+                        self._on_rx_audio_pcm(pcm)
+            elif msg_type == MSG_PEER_VIDEO_JPEG and payload:
+                pid, jpeg = decode_peer_media_payload(payload)
+                if jpeg:
+                    if self._on_rx_peer_video is not None:
+                        self._on_rx_peer_video(pid or "cloud", jpeg)
+                    else:
+                        self._on_rx_video_jpeg(jpeg)
+            elif msg_type == MSG_AUDIO_PCM and len(payload) >= 2:
                 self._on_rx_audio_pcm(payload)
             elif msg_type == MSG_VIDEO_JPEG and payload:
                 self._on_rx_video_jpeg(payload)
@@ -276,7 +350,7 @@ class CloudRelayPeerTransport:
                 continue
             with self._ws_lock:
                 ws = self._ws
-                active = self._peer_present
+                active = len(self._peers) > 0
             if ws is None or not active:
                 continue
             with self._send_lock:

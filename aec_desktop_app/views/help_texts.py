@@ -84,8 +84,8 @@ def cloud_demo_guide_html(room_code: str) -> str:
         _section("Chuẩn bị")
         + _steps(
             [
-                "Máy tính và điện thoại có thể ở <b>KHÁC MẠNG</b> (ví dụ điện thoại dùng 4G/5G, "
-                "máy tính dùng Wi-Fi); cả hai chỉ cần truy cập được máy chủ.",
+                "Nhiều máy tính (Windows/Mac) và điện thoại (Android/iOS) có thể ở <b>KHÁC MẠNG</b> "
+                "(4G/5G ↔ Wi-Fi), cùng vào chung 1 mã phòng (tối đa <b>8 thiết bị</b>).",
                 "Máy tính bật <b>loa ngoài</b> (không đeo tai nghe). Nên thử micro và loa ở tab "
                 "<b>4 · Kiểm tra Micro &amp; Loa</b> trước.",
             ]

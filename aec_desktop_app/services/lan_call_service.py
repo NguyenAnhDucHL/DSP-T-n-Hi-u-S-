@@ -16,7 +16,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from models.lan_call_models import LanCallConfig, LanCallMetrics  # noqa: E402
+from models.lan_call_models import LanCallConfig, LanCallMetrics, RemotePeerInfo  # noqa: E402
 
 from aec_dsp_core.services.streaming_service import StreamingPBFDAFAEC  # noqa: E402
 from services.cloud_call_transport import CloudRelayPeerTransport  # noqa: E402
@@ -46,12 +46,14 @@ class LanCallService:
         on_metrics: Callable[[LanCallMetrics], None] | None = None,
         on_local_video: Callable[[bytes], None] | None = None,
         on_remote_video: Callable[[bytes], None] | None = None,
+        on_peer_video: Callable[[str, bytes], None] | None = None,
         on_status: Callable[[str], None] | None = None,
         enable_hardware_io: bool = True,
     ) -> None:
         self._on_metrics = on_metrics
         self._on_local_video = on_local_video
         self._on_remote_video = on_remote_video
+        self._on_peer_video = on_peer_video
         self._on_status = on_status
         self._enable_hardware_io = enable_hardware_io
 
@@ -76,12 +78,16 @@ class LanCallService:
             on_rx_video_jpeg=self._on_rx_video_jpeg,
             on_rx_control_json=self._handle_control_json,
             on_status=self._emit_status,
+            on_peer_roster_changed=self._on_cloud_roster_changed,
+            on_rx_peer_audio=self._on_rx_peer_audio_pcm,
+            on_rx_peer_video=self._on_rx_peer_video_jpeg,
         )
         self._transport: LanTcpPeerTransport | CloudRelayPeerTransport = self._lan_transport
 
         self._stop_event = threading.Event()
         self._state_lock = threading.Lock()
         self._metrics = LanCallMetrics()
+        self._remote_peers: dict[str, RemotePeerInfo] = {}
         self._aux_threads: list[threading.Thread] = []
         self._video_thread: threading.Thread | None = None
         self._bound_port: int = self._config.port
@@ -206,6 +212,7 @@ class LanCallService:
         self._audio_driver.clear_buffer()
 
         with self._state_lock:
+            self._remote_peers.clear()
             self._metrics = LanCallMetrics(
                 server_running=False,
                 local_aec_enabled=self._config.enable_aec,
@@ -320,19 +327,76 @@ class LanCallService:
         if self._transport.has_peer:
             self.send_video_jpeg_frame(jpeg_bytes)
 
+    def _sync_metrics_from_peers_locked(self) -> None:
+        peers_tuple = tuple(self._remote_peers.values())
+        self._metrics.remote_peers = peers_tuple
+        self._metrics.peer_count = len(peers_tuple)
+        if peers_tuple:
+            primary = peers_tuple[0]
+            self._metrics.peer_platform = primary.platform or primary.display_name
+            self._metrics.peer_aec_enabled = primary.aec_enabled
+            self._metrics.peer_aec_mode = primary.aec_mode
+            self._metrics.peer_erle_db = primary.erle_db
+            self._metrics.peer_video_enabled = primary.video_enabled
+        else:
+            self._metrics.peer_platform = ""
+            self._metrics.peer_aec_enabled = False
+            self._metrics.peer_aec_mode = "off"
+            self._metrics.peer_erle_db = 0.0
+            self._metrics.peer_video_enabled = True
+
+    def _on_cloud_roster_changed(
+        self,
+        roster: dict[str, str],
+        event_kind: str,
+        changed_peer_id: str,
+    ) -> None:
+        removed_ids: list[str] = []
+        with self._state_lock:
+            for pid in list(self._remote_peers.keys()):
+                if pid not in roster:
+                    self._remote_peers.pop(pid, None)
+                    removed_ids.append(pid)
+            for pid, role in roster.items():
+                if pid not in self._remote_peers:
+                    self._remote_peers[pid] = RemotePeerInfo(peer_id=pid, role=role)
+            self._sync_metrics_from_peers_locked()
+            total_in_room = len(self._remote_peers) + 1
+
+        for pid in removed_ids:
+            self._audio_driver.remove_peer_buffer(pid)
+            if self._on_peer_video is not None:
+                self._on_peer_video(pid, b"")
+
+        if event_kind == "joined" and len(roster) >= 1:
+            self._send_telemetry_now()
+            if len(roster) > 1:
+                self._emit_status(
+                    f"Thành viên mới đã vào phòng Cloud #{self._cloud_transport.room_id} "
+                    f"(hiện có {total_in_room} thiết bị)."
+                )
+        elif event_kind == "left" and len(roster) >= 1:
+            self._emit_status(
+                f"Một thành viên ({changed_peer_id[:6]}) đã rời phòng — "
+                f"còn {total_in_room} thiết bị đang gọi."
+            )
+        self._emit_metrics()
+
     def _on_peer_connected(self, peer_ip: str, peer_port: int) -> None:
         self._audio_driver.clear_buffer()
         with self._state_lock:
             self._metrics.connected = True
             self._metrics.peer_address = f"{peer_ip}:{peer_port}" if peer_port > 0 else peer_ip
-            self._metrics.peer_video_enabled = True
+            if not self._remote_peers:
+                self._remote_peers["lan"] = RemotePeerInfo(peer_id="lan", role="mobile")
+            self._sync_metrics_from_peers_locked()
             self._metrics.rx_audio_frames = 0
             self._metrics.tx_audio_frames = 0
             self._metrics.rx_video_frames = 0
             self._metrics.tx_video_frames = 0
         self._aec.reset()
         self._emit_status(
-            f"Đã kết nối với điện thoại ({peer_ip}) — cuộc gọi đang hoạt động!"
+            f"Đã kết nối phòng gọi ({peer_ip}) — cuộc gọi đang hoạt động!"
         )
         self._send_telemetry_now()
         self._emit_metrics()
@@ -342,12 +406,10 @@ class LanCallService:
         self._transport.clear_queue()
         self._aec.reset()
         with self._state_lock:
+            self._remote_peers.clear()
             self._metrics.connected = False
             self._metrics.peer_address = ""
-            self._metrics.peer_platform = ""
-            self._metrics.peer_aec_mode = ""
-            self._metrics.peer_erle_db = 0.0
-            self._metrics.peer_video_enabled = True
+            self._sync_metrics_from_peers_locked()
             self._metrics.far_rms_db = -60.0
             self._metrics.mic_rms_db = -60.0
             self._metrics.out_rms_db = -60.0
@@ -359,24 +421,44 @@ class LanCallService:
         reason = self._transport.last_disconnect_reason
         reason_note = f" ({reason})" if reason and reason != "stopped" else ""
         self._emit_status(
-            f"Cuộc gọi với Mobile ({peer_ip}) đã kết thúc{reason_note} — đang chờ kết nối mới..."
+            f"Cuộc gọi ({peer_ip}) đã kết thúc{reason_note} — đang chờ kết nối mới..."
         )
         self._emit_metrics()
 
-    def _on_rx_audio_pcm(self, payload: bytes) -> None:
-        self._audio_driver.push_remote_pcm_bytes(payload)
+    def _on_rx_peer_audio_pcm(self, peer_id: str, payload: bytes) -> None:
+        self._audio_driver.push_remote_pcm_bytes(payload, peer_id=peer_id)
         with self._state_lock:
             self._metrics.rx_audio_frames += 1
+
+    def _on_rx_audio_pcm(self, payload: bytes) -> None:
+        self._on_rx_peer_audio_pcm("lan", payload)
+
+    def _on_rx_peer_video_jpeg(self, peer_id: str, payload: bytes) -> None:
+        if not self._transport.has_peer:
+            return
+        with self._state_lock:
+            peer_info = self._remote_peers.get(peer_id)
+            if peer_info is None:
+                peer_info = RemotePeerInfo(peer_id=peer_id, role="peer")
+                self._remote_peers[peer_id] = peer_info
+                self._sync_metrics_from_peers_locked()
+            if not peer_info.video_enabled:
+                return
+            self._metrics.rx_video_frames += 1
+            is_single_or_primary = (
+                len(self._remote_peers) <= 1 or next(iter(self._remote_peers)) == peer_id
+            )
+        if self._on_peer_video is not None:
+            self._on_peer_video(peer_id, payload)
+        if is_single_or_primary and self._on_remote_video is not None:
+            self._on_remote_video(payload)
 
     def _on_rx_video_jpeg(self, payload: bytes) -> None:
         if not self._transport.has_peer:
             return
         with self._state_lock:
-            if not self._metrics.peer_video_enabled:
-                return
-            self._metrics.rx_video_frames += 1
-        if self._on_remote_video is not None:
-            self._on_remote_video(payload)
+            primary_id = next(iter(self._remote_peers), "lan")
+        self._on_rx_peer_video_jpeg(primary_id, payload)
 
     def _handle_control_json(self, payload: bytes) -> None:
         try:
@@ -386,31 +468,52 @@ class LanCallService:
         if not isinstance(msg, dict):
             return
         if msg.get("type") == "bye":
+            # Trong phòng Cloud đa người có gắn peer_id, để relay_peer_left xử lý riêng từng thành viên
+            if "peer_id" in msg and self._transport is self._cloud_transport:
+                return
             self._transport.close_peer(notify=True, reason="Mobile bấm kết thúc")
             return
+
         peer_video_changed = False
         peer_video_enabled = True
+        is_primary = True
         with self._state_lock:
-            if "platform" in msg:
-                self._metrics.peer_platform = str(msg["platform"])
-            if "aec_enabled" in msg:
-                self._metrics.peer_aec_enabled = bool(msg["aec_enabled"])
-            if "aec_mode" in msg:
-                self._metrics.peer_aec_mode = str(msg["aec_mode"])
+            pid = str(msg.get("peer_id") or next(iter(self._remote_peers), "lan"))
+            role = str(msg.get("peer_role") or "mobile")
+            current = self._remote_peers.get(pid) or RemotePeerInfo(peer_id=pid, role=role)
+            next_platform = str(msg["platform"]) if "platform" in msg else current.platform
+            next_aec = bool(msg["aec_enabled"]) if "aec_enabled" in msg else current.aec_enabled
+            next_mode = str(msg["aec_mode"]) if "aec_mode" in msg else current.aec_mode
+            next_erle = current.erle_db
             if "erle_db" in msg:
                 try:
-                    self._metrics.peer_erle_db = float(msg["erle_db"])
+                    next_erle = float(msg["erle_db"])
                 except (TypeError, ValueError):
                     pass
-            if "video_enabled" in msg:
-                next_video = bool(msg["video_enabled"])
-                if next_video != self._metrics.peer_video_enabled:
-                    peer_video_changed = True
-                self._metrics.peer_video_enabled = next_video
+            next_video = (
+                bool(msg["video_enabled"]) if "video_enabled" in msg else current.video_enabled
+            )
+            if next_video != current.video_enabled:
+                peer_video_changed = True
                 peer_video_enabled = next_video
+            self._remote_peers[pid] = RemotePeerInfo(
+                peer_id=pid,
+                role=current.role if current.role != "peer" else role,
+                platform=next_platform,
+                aec_enabled=next_aec,
+                aec_mode=next_mode,
+                erle_db=next_erle,
+                video_enabled=next_video,
+            )
+            self._sync_metrics_from_peers_locked()
+            is_primary = next(iter(self._remote_peers), pid) == pid
+
         if peer_video_changed:
-            if not peer_video_enabled and self._on_remote_video is not None:
-                self._on_remote_video(b"")
+            if not peer_video_enabled:
+                if self._on_peer_video is not None:
+                    self._on_peer_video(pid, b"")
+                if is_primary and self._on_remote_video is not None:
+                    self._on_remote_video(b"")
             self._emit_metrics()
 
     def _telemetry_loop(self) -> None:

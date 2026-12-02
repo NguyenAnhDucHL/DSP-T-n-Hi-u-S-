@@ -14,6 +14,8 @@ class LanPacketCodec {
   static const int msgAudioPcm = 0x01;
   static const int msgVideoJpeg = 0x02;
   static const int msgControlJson = 0x03;
+  static const int msgPeerAudioPcm = 0x11;
+  static const int msgPeerVideoJpeg = 0x12;
   static const int headerSize = 5;
   static const int maxPacketSize = 2 * 1024 * 1024;
   static const String discoveryProbe = 'DGT501_AEC_DISCOVER';
@@ -30,6 +32,25 @@ class LanPacketCodec {
   static Uint8List encodeControlJson(Map<String, dynamic> map) {
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(map)));
     return encode(msgControlJson, bytes);
+  }
+
+  static Uint8List encodePeerMedia(int msgType, String peerId, Uint8List mediaBytes) {
+    final idBytes = utf8.encode(peerId);
+    final idLen = idBytes.length > 255 ? 255 : idBytes.length;
+    final body = Uint8List(1 + idLen + mediaBytes.length);
+    body[0] = idLen;
+    body.setRange(1, 1 + idLen, idBytes);
+    body.setRange(1 + idLen, body.length, mediaBytes);
+    return encode(msgType, body);
+  }
+
+  static ({String peerId, Uint8List data})? decodePeerMediaPayload(Uint8List body) {
+    if (body.isEmpty) return null;
+    final idLen = body[0];
+    if (body.length < 1 + idLen) return null;
+    final peerId = utf8.decode(body.sublist(1, 1 + idLen), allowMalformed: true);
+    final data = Uint8List.sublistView(body, 1 + idLen);
+    return (peerId: peerId, data: data);
   }
 }
 
@@ -99,11 +120,19 @@ class LanCallSocketService {
 
   final _audioController = StreamController<Uint8List>.broadcast();
   final _videoController = StreamController<Uint8List>.broadcast();
+  final _peerAudioController =
+      StreamController<({String peerId, Uint8List pcm})>.broadcast();
+  final _peerVideoController =
+      StreamController<({String peerId, Uint8List jpeg})>.broadcast();
   final _controlController = StreamController<Map<String, dynamic>>.broadcast();
   final _disconnectController = StreamController<String>.broadcast();
 
   Stream<Uint8List> get onAudioReceived => _audioController.stream;
   Stream<Uint8List> get onVideoReceived => _videoController.stream;
+  Stream<({String peerId, Uint8List pcm})> get onPeerAudioReceived =>
+      _peerAudioController.stream;
+  Stream<({String peerId, Uint8List jpeg})> get onPeerVideoReceived =>
+      _peerVideoController.stream;
   Stream<Map<String, dynamic>> get onControlReceived => _controlController.stream;
   Stream<String> get onDisconnected => _disconnectController.stream;
 
@@ -158,8 +187,22 @@ class LanCallSocketService {
   void _dispatchDecodedPacket(LanDecodedPacket pkt) {
     if (pkt.msgType == LanPacketCodec.msgAudioPcm) {
       _audioController.add(pkt.payload);
+      _peerAudioController.add((peerId: 'lan', pcm: pkt.payload));
     } else if (pkt.msgType == LanPacketCodec.msgVideoJpeg) {
       _videoController.add(pkt.payload);
+      _peerVideoController.add((peerId: 'lan', jpeg: pkt.payload));
+    } else if (pkt.msgType == LanPacketCodec.msgPeerAudioPcm) {
+      final decoded = LanPacketCodec.decodePeerMediaPayload(pkt.payload);
+      if (decoded != null && decoded.data.isNotEmpty) {
+        _audioController.add(decoded.data);
+        _peerAudioController.add((peerId: decoded.peerId, pcm: decoded.data));
+      }
+    } else if (pkt.msgType == LanPacketCodec.msgPeerVideoJpeg) {
+      final decoded = LanPacketCodec.decodePeerMediaPayload(pkt.payload);
+      if (decoded != null && decoded.data.isNotEmpty) {
+        _videoController.add(decoded.data);
+        _peerVideoController.add((peerId: decoded.peerId, jpeg: decoded.data));
+      }
     } else if (pkt.msgType == LanPacketCodec.msgControlJson) {
       try {
         final decoded = jsonDecode(utf8.decode(pkt.payload));
@@ -194,7 +237,7 @@ class LanCallSocketService {
       path: '/api/v1/ws/call/$cleanRoom',
     );
     final wsUri = baseUri.replace(
-      queryParameters: const <String, String>{'role': 'mobile'},
+      queryParameters: const <String, String>{'role': 'mobile', 'multi': '1'},
     );
 
     final headers = <String, dynamic>{};
@@ -401,6 +444,8 @@ class LanCallSocketService {
     await disconnect(notify: false);
     await _audioController.close();
     await _videoController.close();
+    await _peerAudioController.close();
+    await _peerVideoController.close();
     await _controlController.close();
     await _disconnectController.close();
   }

@@ -20,6 +20,7 @@ class LanCallController(QObject):
     _metrics_signal = pyqtSignal(object)
     _local_video_signal = pyqtSignal(bytes)
     _remote_video_signal = pyqtSignal(bytes)
+    _peer_video_signal = pyqtSignal(str, bytes)
     _status_signal = pyqtSignal(str)
 
     def __init__(
@@ -38,6 +39,7 @@ class LanCallController(QObject):
             on_metrics=self._metrics_signal.emit,
             on_local_video=self._local_video_signal.emit,
             on_remote_video=self._remote_video_signal.emit,
+            on_peer_video=self._peer_video_signal.emit,
             on_status=self._status_signal.emit,
             enable_hardware_io=enable_hardware_io,
         )
@@ -55,6 +57,7 @@ class LanCallController(QObject):
         self._metrics_signal.connect(self.view.update_metrics)
         self._local_video_signal.connect(self.view.update_local_video)
         self._remote_video_signal.connect(self.view.update_remote_video)
+        self._peer_video_signal.connect(self.view.update_peer_video)
         self._status_signal.connect(self.view.set_status)
 
         self.view.toggle_server_requested.connect(self.handle_toggle_server)

@@ -16,7 +16,15 @@ from aec_dsp_backend.common.codecs import (
 from aec_dsp_backend.common.status import WS_1008_POLICY_VIOLATION
 from aec_dsp_backend.streaming.call_relay import (
     MAX_RELAY_FRAME_BYTES,
+    MSG_AUDIO_PCM,
+    MSG_CONTROL_JSON,
+    MSG_PEER_AUDIO_PCM,
+    MSG_PEER_VIDEO_JPEG,
+    MSG_VIDEO_JPEG,
+    PACKET_HEADER,
     CallRelayHub,
+    RelayPeer,
+    encode_peer_media_packet,
     encode_relay_control_packet,
     normalize_role,
     normalize_room_id,
@@ -114,10 +122,35 @@ async def _safe_send_bytes(websocket: WebSocket, payload: bytes) -> bool:
         return False
 
 
-async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
-    """WebSocket Cloud Call Relay (`/api/v1/ws/call/{room_id}?role=desktop|mobile`).
+def _build_forwarded_frame(sender: RelayPeer, target: RelayPeer, raw_bytes: bytes) -> bytes:
+    """Chuyển đổi khung nhị phân theo khả năng `multi_peer` của thiết bị nhận."""
+    if not target.multi_peer or len(raw_bytes) < PACKET_HEADER.size:
+        return raw_bytes
+    msg_type, payload_len = PACKET_HEADER.unpack(raw_bytes[: PACKET_HEADER.size])
+    if len(raw_bytes) < PACKET_HEADER.size + payload_len:
+        return raw_bytes
+    payload = raw_bytes[PACKET_HEADER.size : PACKET_HEADER.size + payload_len]
+    if msg_type == MSG_AUDIO_PCM:
+        return encode_peer_media_packet(MSG_PEER_AUDIO_PCM, sender.peer_id, payload)
+    if msg_type == MSG_VIDEO_JPEG:
+        return encode_peer_media_packet(MSG_PEER_VIDEO_JPEG, sender.peer_id, payload)
+    if msg_type == MSG_CONTROL_JSON:
+        try:
+            decoded = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return raw_bytes
+        if isinstance(decoded, dict):
+            tagged: dict[str, object] = dict(decoded)
+            tagged["peer_id"] = sender.peer_id
+            tagged["peer_role"] = sender.role
+            return encode_relay_control_packet(tagged)
+    return raw_bytes
 
-    Chuyển tiếp khung nhị phân `[1B msg_type][4B uint32 BE len][payload]` giữa 2 đầu cuối
+
+async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
+    """WebSocket Cloud Call Relay (`/api/v1/ws/call/{room_id}?role=desktop|mobile&multi=1`).
+
+    Hỗ trợ phòng họp nhiều người (tối đa `MAX_PEERS_PER_ROOM` thiết bị Desktop & Mobile)
     ở khác mạng Internet / 4G / 5G ↔ Wi-Fi thông qua chung một mã phòng.
     """
     if not verify_ws_api_key(websocket):
@@ -136,15 +169,18 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
         websocket.app.state.call_relay_hub = hub
 
     role = normalize_role(websocket.query_params.get("role", "peer"))
+    multi_peer = websocket.query_params.get("multi", "0").strip().lower() in {"1", "true", "yes"}
     await websocket.accept()
 
-    peer, other, join_error = await hub.join(
+    peer, other_peers, join_error = await hub.join(
         clean_room,
         websocket,
         role=role,
         require_host=(role == "mobile"),
+        multi_peer=multi_peer,
     )
     if peer is None:
+        err_payload: dict[str, object]
         if join_error == "room_not_found":
             err_payload = {
                 "type": "room_not_found",
@@ -158,22 +194,29 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
             err_payload = {
                 "type": "room_full",
                 "room_id": clean_room,
-                "detail": f"Phòng gọi {clean_room} đã đủ 2 thiết bị.",
+                "max_peers": hub.max_peers_per_room,
+                "detail": (
+                    f"Phòng gọi Cloud #{clean_room} đã đủ {hub.max_peers_per_room} thiết bị."
+                ),
             }
         await _safe_send_bytes(websocket, encode_relay_control_packet(err_payload))
         await websocket.close(code=WS_1008_POLICY_VIOLATION)
         return
 
     try:
-        if other is None:
+        total_peers = len(other_peers) + 1
+        if not other_peers:
             await _safe_send_bytes(
                 websocket,
                 encode_relay_control_packet(
                     {
                         "type": "relay_status",
                         "room_id": clean_room,
+                        "self_peer_id": peer.peer_id,
                         "peers": 1,
+                        "max_peers": hub.max_peers_per_room,
                         "peer_connected": False,
+                        "peer_list": [],
                     }
                 ),
             )
@@ -184,22 +227,33 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
                     {
                         "type": "relay_peer_joined",
                         "room_id": clean_room,
-                        "peer_role": other.role,
-                        "peers": 2,
+                        "self_peer_id": peer.peer_id,
+                        "peer_id": other_peers[0].peer_id,
+                        "peer_role": other_peers[0].role,
+                        "peers": total_peers,
+                        "max_peers": hub.max_peers_per_room,
+                        "peer_list": [p.to_public_dict() for p in other_peers],
                     }
                 ),
             )
-            await _safe_send_bytes(
-                other.websocket,
-                encode_relay_control_packet(
-                    {
-                        "type": "relay_peer_joined",
-                        "room_id": clean_room,
-                        "peer_role": peer.role,
-                        "peers": 2,
-                    }
-                ),
-            )
+            all_peers = [*other_peers, peer]
+            for other in other_peers:
+                others_for_target = [
+                    p.to_public_dict() for p in all_peers if p.peer_id != other.peer_id
+                ]
+                await _safe_send_bytes(
+                    other.websocket,
+                    encode_relay_control_packet(
+                        {
+                            "type": "relay_peer_joined",
+                            "room_id": clean_room,
+                            "peer_id": peer.peer_id,
+                            "peer_role": peer.role,
+                            "peers": total_peers,
+                            "peer_list": others_for_target,
+                        }
+                    ),
+                )
 
         while True:
             event = await websocket.receive()
@@ -212,22 +266,32 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
             if not raw_bytes or len(raw_bytes) > MAX_RELAY_FRAME_BYTES:
                 continue
 
-            target = await hub.get_other_peer(clean_room, peer.peer_id)
-            if target is not None:
-                await _safe_send_bytes(target.websocket, raw_bytes)
+            targets = await hub.get_other_peers(clean_room, peer.peer_id)
+            for target in targets:
+                forwarded = _build_forwarded_frame(peer, target, raw_bytes)
+                await _safe_send_bytes(target.websocket, forwarded)
     except WebSocketDisconnect:
         return
     finally:
         remaining = await hub.leave(clean_room, peer.peer_id)
-        if remaining is not None:
-            await _safe_send_bytes(
-                remaining.websocket,
-                encode_relay_control_packet(
-                    {
-                        "type": "relay_peer_left",
-                        "room_id": clean_room,
-                        "peer_role": peer.role,
-                        "reason": "peer_disconnected",
-                    }
-                ),
-            )
+        if remaining:
+            has_desktop = any(p.role == "desktop" for p in remaining)
+            for rem in remaining:
+                others_for_rem = [
+                    p.to_public_dict() for p in remaining if p.peer_id != rem.peer_id
+                ]
+                await _safe_send_bytes(
+                    rem.websocket,
+                    encode_relay_control_packet(
+                        {
+                            "type": "relay_peer_left",
+                            "room_id": clean_room,
+                            "peer_id": peer.peer_id,
+                            "peer_role": peer.role,
+                            "peers": len(remaining),
+                            "has_desktop_host": has_desktop,
+                            "peer_list": others_for_rem,
+                            "reason": "peer_disconnected",
+                        }
+                    ),
+                )

@@ -29,6 +29,7 @@ class LanCallState {
     this.localMicDb = -60.0,
     this.remoteAudioDb = -60.0,
     this.peerTelemetry = const PeerTelemetry(),
+    this.remotePeers = const <String, RemotePeerParticipant>{},
     this.txAudioFrames = 0,
     this.rxAudioFrames = 0,
     this.txVideoFrames = 0,
@@ -54,6 +55,7 @@ class LanCallState {
   final double localMicDb;
   final double remoteAudioDb;
   final PeerTelemetry peerTelemetry;
+  final Map<String, RemotePeerParticipant> remotePeers;
   final int txAudioFrames;
   final int rxAudioFrames;
   final int txVideoFrames;
@@ -63,6 +65,8 @@ class LanCallState {
 
   bool get isConnected => connectionStatus == LanCallConnectionStatus.connected;
   bool get isCloudRelayMode => transportMode == CallTransportMode.cloudRelay;
+  int get totalParticipants =>
+      isConnected ? (remotePeers.isEmpty ? 2 : remotePeers.length + 1) : 0;
   bool get isBusy =>
       connectionStatus == LanCallConnectionStatus.discovering ||
       connectionStatus == LanCallConnectionStatus.connecting;
@@ -86,6 +90,7 @@ class LanCallState {
     double? localMicDb,
     double? remoteAudioDb,
     PeerTelemetry? peerTelemetry,
+    Map<String, RemotePeerParticipant>? remotePeers,
     int? txAudioFrames,
     int? rxAudioFrames,
     int? txVideoFrames,
@@ -111,6 +116,7 @@ class LanCallState {
       localMicDb: localMicDb ?? this.localMicDb,
       remoteAudioDb: remoteAudioDb ?? this.remoteAudioDb,
       peerTelemetry: peerTelemetry ?? this.peerTelemetry,
+      remotePeers: remotePeers ?? this.remotePeers,
       txAudioFrames: txAudioFrames ?? this.txAudioFrames,
       rxAudioFrames: rxAudioFrames ?? this.rxAudioFrames,
       txVideoFrames: txVideoFrames ?? this.txVideoFrames,

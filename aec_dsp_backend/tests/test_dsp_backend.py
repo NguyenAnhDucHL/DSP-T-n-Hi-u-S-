@@ -217,7 +217,7 @@ def test_udp_discovery_responder() -> None:
 
 
 def test_websocket_call_relay_room_two_peers_and_leave() -> None:
-    """Kiểm thử Cloud Call Relay `/api/v1/ws/call/{room_id}`: ghép cặp 2 đầu, chuyển tiếp nhị phân, báo rời phòng & chặn người thứ 3."""
+    """Kiểm thử Cloud Call Relay tương thích ngược 1-1: ghép cặp 2 đầu, chuyển tiếp nhị phân nguyên vẹn & báo rời phòng."""
     from aec_dsp_backend.streaming.call_relay import PACKET_HEADER
 
     app = create_application(BackendSettings(enable_udp_discovery=False))
@@ -239,7 +239,7 @@ def test_websocket_call_relay_room_two_peers_and_leave() -> None:
                 assert json.loads(joined_m[5:].decode("utf-8"))["type"] == "relay_peer_joined"
                 assert json.loads(joined_d[5:].decode("utf-8"))["type"] == "relay_peer_joined"
 
-                # Chuyển tiếp khung âm thanh nhị phân 2 chiều nguyên vẹn từng byte
+                # Client 1-1 cũ (không truyền ?multi=1) vẫn nhận khung 0x01/0x02 nguyên vẹn từng byte
                 fake_audio = PACKET_HEADER.pack(0x01, 4) + b"\x01\x02\x03\x04"
                 ws_desktop.send_bytes(fake_audio)
                 assert ws_mobile.receive_bytes() == fake_audio
@@ -248,16 +248,116 @@ def test_websocket_call_relay_room_two_peers_and_leave() -> None:
                 ws_mobile.send_bytes(fake_video)
                 assert ws_desktop.receive_bytes() == fake_video
 
-                # Người thứ 3 cùng mã phòng bị báo room_full và đóng kết nối
-                with client.websocket_connect("/api/v1/ws/call/DGT501?role=peer") as ws_third:
-                    full_pkt = ws_third.receive_bytes()
-                    assert json.loads(full_pkt[5:].decode("utf-8"))["type"] == "room_full"
-
             # Khi Mobile ngắt -> Desktop nhận ngay relay_peer_left
             left_pkt = ws_desktop.receive_bytes()
             left_msg = json.loads(left_pkt[5:].decode("utf-8"))
             assert left_msg["type"] == "relay_peer_left"
             assert left_msg["room_id"] == "DGT501"
+            assert left_msg["peers"] == 1
+
+
+def test_websocket_call_relay_multi_peer_three_devices_and_room_full() -> None:
+    """Kiểm thử phòng họp nhiều người (2 Desktop + 1 Mobile): fan-out 0x11/0x12/0x03, rời từng người và giới hạn phòng."""
+    from aec_dsp_backend.streaming.call_relay import (
+        MAX_PEERS_PER_ROOM,
+        MSG_PEER_AUDIO_PCM,
+        MSG_PEER_VIDEO_JPEG,
+        PACKET_HEADER,
+        CallRelayHub,
+        decode_peer_media_payload,
+    )
+
+    assert MAX_PEERS_PER_ROOM == 8
+
+    app = create_application(BackendSettings(enable_udp_discovery=False))
+    # Giảm ngưỡng tạm về 3 máy trên hub của app test để kiểm chứng cả 3 máy gọi chung lẫn máy thứ 4 bị room_full
+    app.state.call_relay_hub = CallRelayHub(max_peers_per_room=3)
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/v1/ws/call/meet3?role=desktop&multi=1") as ws_d1:
+            st1 = json.loads(ws_d1.receive_bytes()[5:].decode("utf-8"))
+            assert st1["type"] == "relay_status"
+            assert st1["max_peers"] == 3
+            d1_id = st1["self_peer_id"]
+
+            # Desktop thứ 2 tham gia cùng mã phòng MEET3
+            with client.websocket_connect("/api/v1/ws/call/MEET3?role=desktop&multi=1") as ws_d2:
+                j_d2 = json.loads(ws_d2.receive_bytes()[5:].decode("utf-8"))
+                j_d1 = json.loads(ws_d1.receive_bytes()[5:].decode("utf-8"))
+                assert j_d2["type"] == "relay_peer_joined"
+                assert j_d2["peers"] == 2
+                assert j_d1["peers"] == 2
+                d2_id = j_d2["self_peer_id"]
+                assert d2_id != d1_id
+
+                # Mobile thứ 3 tham gia cùng phòng với 2 Desktop
+                with client.websocket_connect("/api/v1/ws/call/MEET3?role=mobile&multi=1") as ws_m1:
+                    j_m1 = json.loads(ws_m1.receive_bytes()[5:].decode("utf-8"))
+                    j_d1_2 = json.loads(ws_d1.receive_bytes()[5:].decode("utf-8"))
+                    j_d2_2 = json.loads(ws_d2.receive_bytes()[5:].decode("utf-8"))
+                    assert j_m1["type"] == "relay_peer_joined"
+                    assert j_m1["peers"] == 3
+                    assert len(j_m1["peer_list"]) == 2
+                    assert j_d1_2["peers"] == 3
+                    assert j_d2_2["peers"] == 3
+                    m1_id = j_m1["self_peer_id"]
+
+                    # Máy thứ 4 vượt quá giới hạn phòng (3) -> nhận room_full
+                    with client.websocket_connect("/api/v1/ws/call/MEET3?role=mobile&multi=1") as ws_4:
+                        full_msg = json.loads(ws_4.receive_bytes()[5:].decode("utf-8"))
+                        assert full_msg["type"] == "room_full"
+                        assert full_msg["max_peers"] == 3
+
+                    # 1. Desktop 1 gửi âm thanh 0x01 -> Desktop 2 & Mobile 1 cùng nhận 0x11 gắn peer_id=d1_id
+                    raw_pcm = b"\x10\x00\x20\x00\x30\x00"
+                    ws_d1.send_bytes(PACKET_HEADER.pack(0x01, len(raw_pcm)) + raw_pcm)
+                    for peer_ws in (ws_d2, ws_m1):
+                        pkt = peer_ws.receive_bytes()
+                        mtype, plen = PACKET_HEADER.unpack(pkt[:5])
+                        assert mtype == MSG_PEER_AUDIO_PCM
+                        sender_id, media = decode_peer_media_payload(pkt[5 : 5 + plen])
+                        assert sender_id == d1_id
+                        assert media == raw_pcm
+
+                    # 2. Mobile 1 gửi video 0x02 -> Desktop 1 & Desktop 2 cùng nhận 0x12 gắn peer_id=m1_id
+                    raw_jpeg = b"\xff\xd8\xff\xe0MULTI_CAM\xff\xd9"
+                    ws_m1.send_bytes(PACKET_HEADER.pack(0x02, len(raw_jpeg)) + raw_jpeg)
+                    for peer_ws in (ws_d1, ws_d2):
+                        pkt = peer_ws.receive_bytes()
+                        mtype, plen = PACKET_HEADER.unpack(pkt[:5])
+                        assert mtype == MSG_PEER_VIDEO_JPEG
+                        sender_id, media = decode_peer_media_payload(pkt[5 : 5 + plen])
+                        assert sender_id == m1_id
+                        assert media == raw_jpeg
+
+                    # 3. Desktop 2 gửi telemetry 0x03 -> Desktop 1 & Mobile 1 nhận JSON gắn peer_id=d2_id
+                    tel_bytes = json.dumps({"type": "telemetry", "platform": "Windows PC"}).encode("utf-8")
+                    ws_d2.send_bytes(PACKET_HEADER.pack(0x03, len(tel_bytes)) + tel_bytes)
+                    for peer_ws in (ws_d1, ws_m1):
+                        pkt = peer_ws.receive_bytes()
+                        mtype, plen = PACKET_HEADER.unpack(pkt[:5])
+                        assert mtype == 0x03
+                        ctrl = json.loads(pkt[5 : 5 + plen].decode("utf-8"))
+                        assert ctrl["peer_id"] == d2_id
+                        assert ctrl["peer_role"] == "desktop"
+                        assert ctrl["platform"] == "Windows PC"
+
+                # Mobile 1 rời phòng -> Desktop 1 & Desktop 2 nhận relay_peer_left(peers=2) và vẫn gọi với nhau
+                left_d1 = json.loads(ws_d1.receive_bytes()[5:].decode("utf-8"))
+                left_d2 = json.loads(ws_d2.receive_bytes()[5:].decode("utf-8"))
+                assert left_d1["type"] == "relay_peer_left"
+                assert left_d1["peer_id"] == m1_id
+                assert left_d1["peers"] == 2
+                assert left_d1["has_desktop_host"] is True
+                assert left_d2["peers"] == 2
+
+                # Hai Desktop còn lại vẫn gửi nhận âm thanh bình thường sau khi Mobile rời đi
+                ws_d2.send_bytes(PACKET_HEADER.pack(0x01, 4) + b"\xaa\xbb\xcc\xdd")
+                pkt_still = ws_d1.receive_bytes()
+                assert pkt_still[0] == MSG_PEER_AUDIO_PCM
+                sender_id, media = decode_peer_media_payload(pkt_still[5:])
+                assert sender_id == d2_id
+                assert media == b"\xaa\xbb\xcc\xdd"
 
 
 def test_websocket_call_relay_rejects_mobile_when_desktop_room_not_opened() -> None:

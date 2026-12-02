@@ -8,6 +8,7 @@ import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
+import 'package:aec_mobile_app/features/lan_call/application/peer_audio_mixer.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 
 /// Controller quản lý phiên Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile).
@@ -25,6 +26,7 @@ class LanCallController extends ChangeNotifier {
           port: appConfig.defaultLanPort,
           cloudServerUrl: appConfig.initialDspEndpoint,
         ) {
+    _audioMixer = PeerAudioMixer(onMixedFrame: _handleMixedRemoteAudio);
     _bindSocketStreams();
   }
 
@@ -32,12 +34,13 @@ class LanCallController extends ChangeNotifier {
   final LanCallSocketService _socket;
   final AppConfig _config;
   final bool _enableNativeMedia;
+  late final PeerAudioMixer _audioMixer;
 
   LanCallState _state;
   LanCallState get state => _state;
 
-  StreamSubscription<Uint8List>? _remoteAudioSub;
-  StreamSubscription<Uint8List>? _remoteVideoSub;
+  StreamSubscription<({String peerId, Uint8List pcm})>? _remoteAudioSub;
+  StreamSubscription<({String peerId, Uint8List jpeg})>? _remoteVideoSub;
   StreamSubscription<Map<String, dynamic>>? _controlSub;
   StreamSubscription<String>? _disconnectSub;
   StreamSubscription<Uint8List>? _localMicSub;
@@ -52,20 +55,62 @@ class LanCallController extends ChangeNotifier {
   double _lastRemoteAudioDb = -60.0;
   bool _awaitingCloudHandshake = false;
 
-  void _bindSocketStreams() {
-    _remoteAudioSub = _socket.onAudioReceived.listen((pcmBytes) {
-      _rxAudioCount++;
-      _lastRemoteAudioDb = computePcm16RmsDb(pcmBytes);
-      if (_enableNativeMedia && _state.isConnected) {
-        _nativeAudio.writeRemoteAudio(pcmBytes);
+  void _handleMixedRemoteAudio(Uint8List mixedPcm) {
+    _lastRemoteAudioDb = computePcm16RmsDb(mixedPcm);
+    if (_enableNativeMedia && _state.isConnected) {
+      _nativeAudio.writeRemoteAudio(mixedPcm);
+    }
+  }
+
+  Map<String, RemotePeerParticipant> _mergePeerRoster(
+    Map<String, RemotePeerParticipant> current,
+    Map<String, dynamic> msg, {
+    bool replaceAll = false,
+  }) {
+    final rawList = msg['peer_list'];
+    if (rawList is List) {
+      final next = <String, RemotePeerParticipant>{};
+      for (final item in rawList) {
+        if (item is Map) {
+          final pid = item['peer_id']?.toString().trim() ?? '';
+          if (pid.isEmpty) continue;
+          final role = item['role']?.toString() ?? 'peer';
+          final existing = current[pid];
+          next[pid] = existing != null
+              ? existing.copyWith(role: role)
+              : RemotePeerParticipant(peerId: pid, role: role);
+        }
       }
+      return next;
+    }
+    final next = Map<String, RemotePeerParticipant>.of(current);
+    final pid = msg['peer_id']?.toString().trim() ?? '';
+    final role = msg['peer_role']?.toString() ?? 'desktop';
+    if (!replaceAll && pid.isNotEmpty) {
+      next.putIfAbsent(pid, () => RemotePeerParticipant(peerId: pid, role: role));
+    }
+    return next;
+  }
+
+  void _bindSocketStreams() {
+    _remoteAudioSub = _socket.onPeerAudioReceived.listen((frame) {
+      _rxAudioCount++;
+      _audioMixer.pushPcm16(frame.peerId, frame.pcm);
     });
 
-    _remoteVideoSub = _socket.onVideoReceived.listen((jpegBytes) {
-      if (!_state.peerTelemetry.videoEnabled) return;
+    _remoteVideoSub = _socket.onPeerVideoReceived.listen((frame) {
+      final pid = frame.peerId.isEmpty ? 'lan' : frame.peerId;
+      final peers = Map<String, RemotePeerParticipant>.of(_state.remotePeers);
+      final existing = peers[pid] ?? RemotePeerParticipant(peerId: pid);
+      if (!existing.telemetry.videoEnabled) return;
+      if (peers.length <= 1 && !_state.peerTelemetry.videoEnabled) return;
+
       _rxVideoCount++;
+      peers[pid] = existing.copyWith(videoFrame: frame.jpeg);
+      final isPrimary = peers.keys.first == pid;
       _state = _state.copyWith(
-        remoteVideoFrame: jpegBytes,
+        remotePeers: peers,
+        remoteVideoFrame: isPrimary ? frame.jpeg : null,
         rxVideoFrames: _rxVideoCount,
       );
       notifyListeners();
@@ -74,7 +119,10 @@ class LanCallController extends ChangeNotifier {
     _controlSub = _socket.onControlReceived.listen((jsonMap) {
       if (_awaitingCloudHandshake) return;
       final msgType = jsonMap['type']?.toString() ?? '';
-      if (msgType == 'bye' || msgType == 'relay_peer_left') {
+      if (msgType == 'bye') {
+        if (jsonMap.containsKey('peer_id') && _state.isCloudRelayMode) {
+          return;
+        }
         _stopLocalMediaAndTimers();
         unawaited(_socket.disconnect(notify: false));
         _state = _state.copyWith(
@@ -83,8 +131,47 @@ class LanCallController extends ChangeNotifier {
               ? 'Desktop đã kết thúc cuộc gọi Cloud.'
               : 'Desktop đã kết thúc cuộc gọi LAN.',
           peerTelemetry: const PeerTelemetry(),
+          remotePeers: const <String, RemotePeerParticipant>{},
           clearRemoteVideo: true,
           clearLocalVideo: true,
+        );
+        notifyListeners();
+        return;
+      }
+      if (msgType == 'relay_peer_left') {
+        final leftId = jsonMap['peer_id']?.toString().trim() ?? '';
+        if (leftId.isNotEmpty) {
+          _audioMixer.removePeer(leftId);
+        }
+        final nextPeers = jsonMap.containsKey('peer_list')
+            ? _mergePeerRoster(_state.remotePeers, jsonMap, replaceAll: true)
+            : (Map<String, RemotePeerParticipant>.of(_state.remotePeers)
+                ..remove(leftId));
+        final hasDesktopHost = jsonMap['has_desktop_host'] != false;
+        if (nextPeers.isEmpty || !hasDesktopHost) {
+          _stopLocalMediaAndTimers();
+          unawaited(_socket.disconnect(notify: false));
+          _state = _state.copyWith(
+            connectionStatus: LanCallConnectionStatus.idle,
+            statusMessage: !hasDesktopHost
+                ? 'Máy chủ Desktop đã đóng phòng gọi Cloud.'
+                : 'Tất cả thành viên đã rời phòng gọi Cloud.',
+            peerTelemetry: const PeerTelemetry(),
+            remotePeers: const <String, RemotePeerParticipant>{},
+            clearRemoteVideo: true,
+            clearLocalVideo: true,
+          );
+          notifyListeners();
+          return;
+        }
+        final primary = nextPeers.values.first;
+        _state = _state.copyWith(
+          remotePeers: nextPeers,
+          peerTelemetry: primary.telemetry,
+          remoteVideoFrame: primary.videoFrame,
+          clearRemoteVideo: primary.videoFrame == null,
+          statusMessage:
+              'Một thành viên đã rời phòng — còn ${nextPeers.length + 1} thiết bị đang gọi.',
         );
         notifyListeners();
         return;
@@ -94,7 +181,7 @@ class LanCallController extends ChangeNotifier {
         unawaited(_socket.disconnect(notify: false));
         final fallback = msgType == 'room_not_found'
             ? 'Phòng gọi Cloud #${_state.roomId} chưa được mở trên Desktop.'
-            : 'Phòng gọi Cloud đã đủ 2 thiết bị.';
+            : 'Phòng gọi Cloud đã đầy.';
         final rawDetail = jsonMap['detail']?.toString().trim() ?? '';
         final detail = rawDetail.isNotEmpty ? rawDetail : fallback;
         _state = _state.copyWith(
@@ -102,6 +189,7 @@ class LanCallController extends ChangeNotifier {
           statusMessage: detail,
           errorMessage: detail,
           peerTelemetry: const PeerTelemetry(),
+          remotePeers: const <String, RemotePeerParticipant>{},
           clearRemoteVideo: true,
           clearLocalVideo: true,
         );
@@ -121,6 +209,7 @@ class LanCallController extends ChangeNotifier {
             statusMessage: detail,
             errorMessage: detail,
             peerTelemetry: const PeerTelemetry(),
+            remotePeers: const <String, RemotePeerParticipant>{},
             clearRemoteVideo: true,
             clearLocalVideo: true,
           );
@@ -130,17 +219,33 @@ class LanCallController extends ChangeNotifier {
       }
       if (msgType == 'relay_peer_joined') {
         final room = jsonMap['room_id']?.toString() ?? _state.roomId;
+        final nextPeers = _mergePeerRoster(_state.remotePeers, jsonMap);
         _sendTelemetryNow();
         _state = _state.copyWith(
-          statusMessage: 'Đã ghép cặp Video & Thoại với Desktop trong phòng Cloud #$room!',
+          remotePeers: nextPeers,
+          statusMessage: nextPeers.length >= 2
+              ? 'Phòng Cloud #$room hiện có ${nextPeers.length + 1} thiết bị đang gọi!'
+              : 'Đã ghép cặp Video & Thoại với Desktop trong phòng Cloud #$room!',
         );
         notifyListeners();
         return;
       }
       final telemetry = PeerTelemetry.fromJson(jsonMap);
+      final pid = jsonMap['peer_id']?.toString().trim() ??
+          (_state.remotePeers.isNotEmpty ? _state.remotePeers.keys.first : 'lan');
+      final role = jsonMap['peer_role']?.toString() ?? 'desktop';
+      final peers = Map<String, RemotePeerParticipant>.of(_state.remotePeers);
+      final existing = peers[pid] ?? RemotePeerParticipant(peerId: pid, role: role);
+      peers[pid] = existing.copyWith(
+        role: existing.role == 'peer' ? role : existing.role,
+        telemetry: telemetry,
+        clearVideoFrame: !telemetry.videoEnabled,
+      );
+      final isPrimary = peers.keys.first == pid;
       _state = _state.copyWith(
-        peerTelemetry: telemetry,
-        clearRemoteVideo: !telemetry.videoEnabled,
+        remotePeers: peers,
+        peerTelemetry: isPrimary ? telemetry : null,
+        clearRemoteVideo: isPrimary && !telemetry.videoEnabled,
       );
       notifyListeners();
     });
@@ -152,6 +257,7 @@ class LanCallController extends ChangeNotifier {
         connectionStatus: LanCallConnectionStatus.idle,
         statusMessage: reason,
         peerTelemetry: const PeerTelemetry(),
+        remotePeers: const <String, RemotePeerParticipant>{},
         clearRemoteVideo: true,
         clearLocalVideo: true,
       );
@@ -241,6 +347,7 @@ class LanCallController extends ChangeNotifier {
   }) async {
     final isCloud = _state.isCloudRelayMode;
     var connectedTargetLabel = '';
+    var initialPeers = <String, RemotePeerParticipant>{};
 
     if (isCloud) {
       final cleanRoom = normalizeCloudRoomId(roomIdOverride ?? _state.roomId);
@@ -331,7 +438,7 @@ class LanCallController extends ChangeNotifier {
           } else if (msgType == 'room_full') {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
-                : 'Phòng gọi Cloud #$cleanRoom đã đủ 2 thiết bị.';
+                : 'Phòng gọi Cloud #$cleanRoom đã đầy.';
           } else {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
@@ -342,12 +449,17 @@ class LanCallController extends ChangeNotifier {
             statusMessage: rejectDetail,
             errorMessage: rejectDetail,
             peerTelemetry: const PeerTelemetry(),
+            remotePeers: const <String, RemotePeerParticipant>{},
             clearLocalVideo: true,
             clearRemoteVideo: true,
           );
           notifyListeners();
           return;
         }
+        initialPeers = _mergePeerRoster(
+          const <String, RemotePeerParticipant>{},
+          firstMsg,
+        );
         connectedTargetLabel = 'phòng Cloud #$cleanRoom';
       } catch (exc) {
         await _socket.disconnect(notify: false);
@@ -442,8 +554,15 @@ class LanCallController extends ChangeNotifier {
 
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.connected,
+      remotePeers: initialPeers.isNotEmpty
+          ? initialPeers
+          : const <String, RemotePeerParticipant>{
+              'lan': RemotePeerParticipant(peerId: 'lan', role: 'desktop'),
+            },
       statusMessage: isCloud
-          ? 'Đã ghép cặp Video & Thoại với Desktop trong $connectedTargetLabel!'
+          ? (initialPeers.length >= 2
+                ? 'Đã vào $connectedTargetLabel (${initialPeers.length + 1} thiết bị đang gọi)!'
+                : 'Đã ghép cặp Video & Thoại với Desktop trong $connectedTargetLabel!')
           : 'Đã kết nối Video & Thoại với $connectedTargetLabel!',
       errorMessage: mediaWarning,
       clearError: mediaWarning == null,
@@ -453,13 +572,14 @@ class LanCallController extends ChangeNotifier {
 
   Future<void> disconnectCall() async {
     _stopLocalMediaAndTimers();
-    await _socket.disconnect(notify: false, sendBye: true);
+    await _socket.disconnect(notify: false, sendBye: !_state.isCloudRelayMode);
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.idle,
       statusMessage: _state.isCloudRelayMode
           ? 'Đã rời phòng gọi Cloud.'
           : 'Đã kết thúc cuộc gọi LAN.',
       peerTelemetry: const PeerTelemetry(),
+      remotePeers: const <String, RemotePeerParticipant>{},
       clearLocalVideo: true,
       clearRemoteVideo: true,
       clearError: true,
@@ -596,6 +716,7 @@ class LanCallController extends ChangeNotifier {
     _localMicSub = null;
     _localCamSub?.cancel();
     _localCamSub = null;
+    _audioMixer.clear();
     if (_enableNativeMedia) {
       _nativeAudio.stopLanAudio();
       _nativeAudio.stopLanCamera();

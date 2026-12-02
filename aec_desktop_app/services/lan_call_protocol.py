@@ -16,6 +16,8 @@ import time
 MSG_AUDIO_PCM = 0x01
 MSG_VIDEO_JPEG = 0x02
 MSG_CONTROL_JSON = 0x03
+MSG_PEER_AUDIO_PCM = 0x11
+MSG_PEER_VIDEO_JPEG = 0x12
 HEADER_STRUCT = struct.Struct(">BI")
 MAX_PACKET_SIZE = 2 * 1024 * 1024
 DISCOVERY_PROBE = b"DGT501_AEC_DISCOVER"
@@ -24,6 +26,17 @@ DISCOVERY_PROBE = b"DGT501_AEC_DISCOVER"
 def encode_packet(msg_type: int, payload: bytes) -> bytes:
     """Đóng gói bản tin nhị phân `[msg_type:u8][length:u32be][payload]`."""
     return HEADER_STRUCT.pack(msg_type & 0xFF, len(payload)) + payload
+
+
+def decode_peer_media_payload(body: bytes) -> tuple[str, bytes]:
+    """Giải mã thân gói đa người `0x11`/`0x12`: `[1B id_len][peer_id UTF-8][media_bytes]`."""
+    if not body:
+        return "", b""
+    id_len = body[0]
+    if len(body) < 1 + id_len:
+        return "", b""
+    peer_id = body[1 : 1 + id_len].decode("utf-8", errors="ignore")
+    return peer_id, body[1 + id_len :]
 
 
 def send_all_packet(

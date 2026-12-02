@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
 )
 
 from views.help_texts import cloud_demo_guide_html, lan_demo_guide_html
+from views.remote_video_grid import RemoteVideoGridWidget
 from views.responsive_helpers import (
     configure_responsive_combo,
     configure_responsive_form,
@@ -272,8 +273,8 @@ class LanCallView(QWidget):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(10)
 
-        # Khung Video lớn (Camera từ Mobile)
-        remote_box = QGroupBox("Video từ điện thoại")
+        # Khung Video lớn (1 đối phương toàn khung hoặc lưới nhiều người khi phòng có 3+ máy)
+        remote_box = QGroupBox("Video phòng gọi (Desktop & Mobile)")
         remote_v = QVBoxLayout(remote_box)
         self.lbl_call_banner = QLabel("● Phòng gọi LAN đang đóng")
         configure_wrapping_label(self.lbl_call_banner)
@@ -282,21 +283,13 @@ class LanCallView(QWidget):
             "padding: 6px 10px; border-radius: 6px;"
         )
         remote_v.addWidget(self.lbl_call_banner)
-        self.remote_video_lbl = QLabel(
-            "Chờ hình ảnh từ điện thoại...\n\n"
+        self.remote_video_grid = RemoteVideoGridWidget(
+            "Chờ hình ảnh từ các thành viên khác...\n\n"
             "Mở tab 'Gọi LAN' trên ứng dụng AEC Mobile Studio (Android/iOS)\n"
-            "cùng mạng Wi-Fi để kết nối Video & Thoại."
+            "hoặc máy tính Desktop khác để tham gia Video & Thoại."
         )
-        self.remote_video_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.remote_video_lbl.setWordWrap(True)
-        self.remote_video_lbl.setMinimumSize(320, 240)
-        self.remote_video_lbl.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
-        )
-        self.remote_video_lbl.setStyleSheet(
-            "background: #0F172A; color: #CBD5E1; font-size: 15px; border-radius: 8px; padding: 16px;"
-        )
-        remote_v.addWidget(self.remote_video_lbl, stretch=1)
+        self.remote_video_lbl = self.remote_video_grid.single_label
+        remote_v.addWidget(self.remote_video_grid, stretch=1)
         right_layout.addWidget(remote_box, stretch=3)
 
         # Hàng dưới: Camera Desktop (PiP) + Hướng dẫn demo 3 bước (cuộn được khi cửa sổ thấp)
@@ -542,6 +535,7 @@ class LanCallView(QWidget):
             self._peer_connected = False
             self._peer_video_enabled = True
             self._call_started_at = None
+            self.remote_video_grid.clear_all_peers()
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText(
                 "Đang mở Webcam Desktop..." if self._video_enabled else "Camera Desktop đang TẮT"
@@ -575,6 +569,7 @@ class LanCallView(QWidget):
             self._peer_connected = False
             self._peer_video_enabled = True
             self._call_started_at = None
+            self.remote_video_grid.clear_all_peers()
             self.btn_server.setText(
                 "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
             )
@@ -619,45 +614,73 @@ class LanCallView(QWidget):
         self._peer_video_enabled = metrics.peer_video_enabled
 
         if metrics.connected:
+            self.remote_video_grid.sync_peers(metrics.remote_peers)
             peer_aec = "BẬT" if metrics.peer_aec_enabled else "TẮT"
             platform = metrics.peer_platform or "Mobile"
-            self._last_peer_label = (
-                f"{platform} ({metrics.peer_address})" if metrics.peer_address else platform
-            )
+            remote_count = max(1, metrics.peer_count or len(metrics.remote_peers))
+            total_devices = remote_count + 1
+            if remote_count >= 2:
+                self._last_peer_label = (
+                    f"Phòng {total_devices} thiết bị ({metrics.peer_address})"
+                    if metrics.peer_address
+                    else f"Phòng {total_devices} thiết bị"
+                )
+            else:
+                self._last_peer_label = (
+                    f"{platform} ({metrics.peer_address})" if metrics.peer_address else platform
+                )
             if not was_connected:
                 self._call_started_at = time.monotonic()
-            if not metrics.peer_video_enabled:
-                self.remote_video_lbl.setPixmap(QPixmap())
-                self.remote_video_lbl.setText(
-                    "Camera đầu Mobile đang TẮT\n\n"
-                    f"{self._last_peer_label} đã tắt camera.\n"
-                    "Âm thanh 2 chiều và bộ lọc AEC vẫn đang hoạt động bình thường."
-                )
-            elif not was_connected or not was_peer_video_enabled:
-                if self.remote_video_lbl.pixmap() is None or self.remote_video_lbl.pixmap().isNull():
+            if remote_count == 1:
+                if not metrics.peer_video_enabled:
+                    self.remote_video_lbl.setPixmap(QPixmap())
                     self.remote_video_lbl.setText(
-                        f"Đã kết nối với {self._last_peer_label}\nĐang chờ khung hình Video..."
+                        "Camera đầu Mobile đang TẮT\n\n"
+                        f"{self._last_peer_label} đã tắt camera.\n"
+                        "Âm thanh 2 chiều và bộ lọc AEC vẫn đang hoạt động bình thường."
                     )
+                elif not was_connected or not was_peer_video_enabled:
+                    if (
+                        self.remote_video_lbl.pixmap() is None
+                        or self.remote_video_lbl.pixmap().isNull()
+                    ):
+                        self.remote_video_lbl.setText(
+                            f"Đã kết nối với {self._last_peer_label}\nĐang chờ khung hình Video..."
+                        )
             dur = self._format_call_duration(
                 time.monotonic() - (self._call_started_at or time.monotonic())
             )
-            cam_tag = "" if metrics.peer_video_enabled else " · Cam Mobile TẮT"
-            self._set_call_banner(
-                f"● ĐANG GỌI TRỰC TIẾP · {self._last_peer_label}{cam_tag} · {dur}",
-                "#059669",
-            )
-            erle_note = (
-                f" · ERLE: {metrics.peer_erle_db:+.1f} dB"
-                if metrics.peer_erle_db != 0.0
-                else ""
-            )
-            self.lbl_peer_info.setText(
-                f"{platform} ({metrics.peer_address})\n"
-                f"AEC trên điện thoại: {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
-            )
+            if remote_count >= 2:
+                self._set_call_banner(
+                    f"● PHÒNG HỌP TRỰC TIẾP · {total_devices} thiết bị ({metrics.peer_address}) · {dur}",
+                    "#059669",
+                )
+                peer_lines = [
+                    f"• {p.display_name} (AEC: {'BẬT' if p.aec_enabled else 'TẮT'})"
+                    for p in metrics.remote_peers
+                ]
+                self.lbl_peer_info.setText(
+                    f"{remote_count} thiết bị khác đang trong phòng:\n" + "\n".join(peer_lines)
+                )
+            else:
+                cam_tag = "" if metrics.peer_video_enabled else " · Cam Mobile TẮT"
+                self._set_call_banner(
+                    f"● ĐANG GỌI TRỰC TIẾP · {self._last_peer_label}{cam_tag} · {dur}",
+                    "#059669",
+                )
+                erle_note = (
+                    f" · ERLE: {metrics.peer_erle_db:+.1f} dB"
+                    if metrics.peer_erle_db != 0.0
+                    else ""
+                )
+                self.lbl_peer_info.setText(
+                    f"{platform} ({metrics.peer_address})\n"
+                    f"AEC trên điện thoại: {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
+                )
         else:
             self._peer_video_enabled = True
-            self.lbl_peer_info.setText("Chưa có điện thoại nào kết nối")
+            self.remote_video_grid.clear_all_peers()
+            self.lbl_peer_info.setText("Chưa có thiết bị nào kết nối")
             if was_connected and metrics.server_running:
                 elapsed = (
                     time.monotonic() - self._call_started_at
@@ -710,3 +733,8 @@ class LanCallView(QWidget):
                 Qt.TransformationMode.FastTransformation,
             )
             self.remote_video_lbl.setPixmap(scaled)
+
+    def update_peer_video(self, peer_id: str, jpeg_bytes: bytes) -> None:
+        if not self._peer_connected:
+            return
+        self.remote_video_grid.update_peer_frame(peer_id, jpeg_bytes)

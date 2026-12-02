@@ -326,7 +326,9 @@ def test_desktop_cloud_relay_call_end_to_end_over_real_backend() -> None:
         assert bound_port == 0
         assert labels == ["Cloud #DGT501"]
 
-        mobile_ws_url = build_call_relay_ws_url(base_url, "DGT501", role="mobile")
+        mobile_ws_url = build_call_relay_ws_url(
+            base_url, "DGT501", role="mobile", multi_peer=False
+        )
         with ws_connect(
             mobile_ws_url,
             additional_headers={"Token": "cloud-call-key"},
@@ -559,3 +561,197 @@ def test_lan_call_view_clears_frozen_pixmap_when_peer_video_off() -> None:
     view.transport_mode_combo.setCurrentIndex(0)
     assert "Mạng LAN nội bộ" in view.guide_box.title()
     assert "Phòng gọi LAN đang đóng" in view.lbl_call_banner.text()
+
+
+def test_full_duplex_audio_driver_mixes_multiple_peers() -> None:
+    """Bộ trộn âm FullDuplexAudioDriver cộng dồn luồng từ nhiều peer_id và giải phóng khi peer rời đi."""
+    from services.lan_call_media import FullDuplexAudioDriver
+
+    aec = StreamingPBFDAFAEC(sample_rate=16000, block_size=256, enable_aec=False, enable_highpass=False)
+    far_levels: list[float] = []
+
+    def _on_tx(
+        _e_out: np.ndarray,
+        _mic_db: float,
+        far_db: float,
+        _out_db: float,
+        _erle_db: float,
+        _dtd: bool,
+    ) -> None:
+        far_levels.append(far_db)
+
+    driver = FullDuplexAudioDriver(
+        aec=aec,
+        on_tx_audio=_on_tx,
+        on_status=lambda _msg: None,
+    )
+    pcm_a = (np.full(256, 8000, dtype=np.int16)).tobytes()
+    pcm_b = (np.full(256, 8000, dtype=np.int16)).tobytes()
+    driver.push_remote_pcm_bytes(pcm_a, peer_id="peer_a")
+    driver.push_remote_pcm_bytes(pcm_b, peer_id="peer_b")
+
+    outdata = np.zeros((256, 1), dtype=np.float32)
+    indata = np.zeros((256, 1), dtype=np.float32)
+    driver._callback(indata, outdata, 256, None, None)
+
+    assert len(far_levels) == 1
+    expected_single = 8000.0 / 32768.0
+    expected_mixed = float(np.tanh(2.0 * expected_single))
+    assert np.allclose(outdata[:, 0], expected_mixed, atol=1e-4)
+
+    # Xóa peer_b -> chỉ còn peer_a phát nguyên bản không nén tanh
+    driver.remove_peer_buffer("peer_b")
+    driver.push_remote_pcm_bytes(pcm_a, peer_id="peer_a")
+    driver._callback(indata, outdata, 256, None, None)
+    assert np.allclose(outdata[:, 0], expected_single, atol=1e-4)
+
+
+def test_desktop_cloud_relay_multi_peer_three_devices_and_video_grid() -> None:
+    """Kiểm thử 3 máy (Desktop host + Desktop 2 + Mobile) trong 1 phòng Cloud & lưới video nhiều ô."""
+    import uvicorn
+    from models.lan_call_models import RemotePeerInfo
+    from PyQt5.QtCore import QBuffer, QIODevice
+    from PyQt5.QtGui import QImage
+    from PyQt5.QtWidgets import QApplication
+    from services.cloud_call_transport import build_call_relay_ws_url
+    from views.lan_call_view import LanCallView
+    from websockets.sync.client import connect as ws_connect
+
+    from aec_dsp_backend.config import BackendSettings
+    from aec_dsp_backend.config import create_application as create_backend_app
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        http_port = int(s.getsockname()[1])
+
+    backend_app = create_backend_app(BackendSettings(enable_udp_discovery=False))
+    server = uvicorn.Server(
+        uvicorn.Config(backend_app, host="127.0.0.1", port=http_port, log_level="error")
+    )
+    srv_thread = threading.Thread(target=server.run, daemon=True)
+    srv_thread.start()
+    deadline = time.monotonic() + 5.0
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started
+
+    base_url = f"http://127.0.0.1:{http_port}"
+    peer_videos: dict[str, bytes] = {}
+    both_videos_ready = threading.Event()
+
+    def _on_peer_video(peer_id: str, jpeg_bytes: bytes) -> None:
+        if jpeg_bytes:
+            peer_videos[peer_id] = jpeg_bytes
+            if len(peer_videos) >= 2:
+                both_videos_ready.set()
+
+    service = LanCallService(on_peer_video=_on_peer_video, enable_hardware_io=False)
+    try:
+        service.start(
+            LanCallConfig(
+                transport_mode="cloud_relay",
+                cloud_server_url=base_url,
+                cloud_room_id="NHOM8",
+                enable_video=False,
+            )
+        )
+        ws_url_d2 = build_call_relay_ws_url(base_url, "NHOM8", role="desktop", multi_peer=True)
+        ws_url_m1 = build_call_relay_ws_url(base_url, "NHOM8", role="mobile", multi_peer=True)
+
+        with ws_connect(ws_url_d2, open_timeout=4.0) as ws_d2:
+            _ = ws_d2.recv(timeout=2.0)
+            ws_d2.send(
+                encode_packet(
+                    MSG_CONTROL_JSON,
+                    json.dumps({"type": "telemetry", "platform": "Windows Laptop", "aec_enabled": True}).encode("utf-8"),
+                )
+            )
+            ws_d2.send(encode_packet(MSG_VIDEO_JPEG, b"\xff\xd8\xff\xe0WIN_FRAME\xff\xd9"))
+            ws_d2.send(encode_packet(MSG_AUDIO_PCM, (np.ones(256, dtype=np.int16) * 500).tobytes()))
+
+            with ws_connect(ws_url_m1, open_timeout=4.0) as ws_m1:
+                _ = ws_m1.recv(timeout=2.0)
+                ws_m1.send(
+                    encode_packet(
+                        MSG_CONTROL_JSON,
+                        json.dumps({"type": "telemetry", "platform": "iPhone (iOS)", "aec_enabled": True}).encode("utf-8"),
+                    )
+                )
+                ws_m1.send(encode_packet(MSG_VIDEO_JPEG, b"\xff\xd8\xff\xe0IOS_FRAME\xff\xd9"))
+                ws_m1.send(encode_packet(MSG_AUDIO_PCM, (np.ones(256, dtype=np.int16) * 600).tobytes()))
+
+                assert both_videos_ready.wait(timeout=3.0), "Desktop không nhận đủ video từ 2 máy đồng thời!"
+                t_end = time.monotonic() + 2.0
+                while time.monotonic() < t_end:
+                    m = service.get_metrics()
+                    platforms = {p.platform for p in m.remote_peers}
+                    if (
+                        m.peer_count == 2
+                        and m.rx_audio_frames >= 2
+                        and "Windows Laptop" in platforms
+                        and "iPhone (iOS)" in platforms
+                    ):
+                        break
+                    time.sleep(0.02)
+
+                m = service.get_metrics()
+                assert m.connected is True
+                assert m.peer_count == 2
+                assert len(m.remote_peers) == 2
+                assert m.rx_audio_frames >= 2
+
+            # Mobile rời phòng -> Desktop vẫn giữ kết nối với Desktop 2 (peer_count == 1)
+            t_end = time.monotonic() + 2.0
+            while time.monotonic() < t_end and service.get_metrics().peer_count != 1:
+                time.sleep(0.02)
+            m_after = service.get_metrics()
+            assert m_after.connected is True
+            assert m_after.peer_count == 1
+    finally:
+        service.stop()
+        server.should_exit = True
+        srv_thread.join(timeout=3.0)
+
+    # Kiểm thử RemoteVideoGridWidget chuyển sang chế độ lưới 2 ô khi có >= 2 máy đối phương
+    _qapp = QApplication.instance() or QApplication([])
+    img = QImage(32, 24, QImage.Format.Format_RGB32)
+    img.fill(0xFF0D9488)
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "JPG")
+    jpeg_data = bytes(buf.data())
+
+    view = LanCallView()
+    view.set_server_running(True)
+    p1 = RemotePeerInfo(peer_id="p1", role="desktop", platform="Windows PC", aec_enabled=True, video_enabled=True)
+    p2 = RemotePeerInfo(peer_id="p2", role="mobile", platform="iPhone 15", aec_enabled=False, video_enabled=False)
+    view.update_metrics(
+        LanCallMetrics(
+            server_running=True,
+            connected=True,
+            peer_address="Cloud #NHOM8",
+            peer_count=2,
+            remote_peers=(p1, p2),
+        )
+    )
+    assert view.remote_video_grid.is_grid_mode is True
+    assert view.remote_video_grid.tile_count == 2
+    assert "3 thiết bị" in view.lbl_call_banner.text()
+
+    view.update_peer_video("p1", jpeg_data)
+    view.update_peer_video("p2", jpeg_data)  # p2 video_enabled=False -> giữ trạng thái tắt cam
+
+    # Hạ về 1 đối phương -> tự quay về khung đơn toàn màn hình
+    view.update_metrics(
+        LanCallMetrics(
+            server_running=True,
+            connected=True,
+            peer_address="Cloud #NHOM8",
+            peer_count=1,
+            remote_peers=(p1,),
+            peer_platform="Windows PC",
+            peer_video_enabled=True,
+        )
+    )
+    assert view.remote_video_grid.is_grid_mode is False
+    view.close()

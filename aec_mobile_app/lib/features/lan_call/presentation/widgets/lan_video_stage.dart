@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:aec_mobile_app/app/theme/app_colors.dart';
 import 'package:aec_mobile_app/app/theme/app_tokens.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
+import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 
-/// Khung hiển thị Video 2 chiều (Desktop toàn khung + PiP Camera điện thoại + huy hiệu AEC).
+/// Khung hiển thị Video 2 chiều / Phòng họp nhiều người (1 đối phương toàn khung hoặc lưới nhiều ô).
 class LanVideoStage extends StatelessWidget {
   const LanVideoStage({super.key, required this.state});
 
@@ -14,15 +15,21 @@ class LanVideoStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = state;
     final aecOn = s.aecMode.isEnabled;
+    final peers = s.remotePeers.values.toList(growable: false);
+    final isMultiGrid = s.isConnected && peers.length >= 2;
+    final stageHeight = isMultiGrid ? (peers.length > 2 ? 330.0 : 270.0) : 270.0;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: Container(
-        height: 270,
+        height: stageHeight,
         color: const Color(0xFF0F172A),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (s.remoteVideoFrame != null && s.peerTelemetry.videoEnabled)
+            if (isMultiGrid)
+              _buildMultiPeerGrid(peers)
+            else if (s.remoteVideoFrame != null && s.peerTelemetry.videoEnabled)
               Image.memory(
                 s.remoteVideoFrame!,
                 fit: BoxFit.cover,
@@ -53,7 +60,7 @@ class LanVideoStage extends StatelessWidget {
                                   ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ Webcam Desktop)'
                                   : 'Camera Desktop đang TẮT\n(Âm thanh 2 chiều và AEC vẫn đang hoạt động)')
                             : (s.isCloudRelayMode
-                                  ? 'Gọi Video & Thoại qua Cloud Relay (Khác mạng)\n4G/5G ↔ Wi-Fi · Mã phòng #${s.roomId.isEmpty ? "DGT501" : s.roomId}'
+                                  ? 'Phòng họp Cloud Relay (Khác mạng) · tối đa 8 máy\n4G/5G ↔ Wi-Fi · Mã phòng #${s.roomId.isEmpty ? "DGT501" : s.roomId}'
                                   : 'Gọi Video & Thoại qua Wi-Fi LAN nội bộ\nDesktop Python ↔ Mobile Android/iOS'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(
@@ -100,7 +107,30 @@ class LanVideoStage extends StatelessWidget {
                 ),
               ),
             ),
-            if (s.isConnected)
+            if (isMultiGrid)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    '${s.totalParticipants} máy trong phòng',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            if (s.isConnected && !isMultiGrid)
               Positioned(
                 bottom: 10,
                 left: 10,
@@ -128,8 +158,8 @@ class LanVideoStage extends StatelessWidget {
               right: 10,
               bottom: 10,
               child: Container(
-                width: 92,
-                height: 122,
+                width: isMultiGrid ? 72 : 92,
+                height: isMultiGrid ? 96 : 122,
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E293B),
                   borderRadius: BorderRadius.circular(AppRadius.md),
@@ -151,9 +181,104 @@ class LanVideoStage extends StatelessWidget {
                               ? Icons.photo_camera_front
                               : Icons.videocam_off,
                           color: const Color(0xFF94A3B8),
-                          size: 24,
+                          size: 22,
                         ),
                       ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMultiPeerGrid(List<RemotePeerParticipant> peers) {
+    final rowCount = (peers.length / 2).ceil();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 40, 6, 6),
+      child: Column(
+        children: List<Widget>.generate(rowCount, (rowIdx) {
+          final start = rowIdx * 2;
+          final end = (start + 2 > peers.length) ? peers.length : start + 2;
+          final rowPeers = peers.sublist(start, end);
+          return Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: rowIdx == 0 ? 0 : 6),
+              child: Row(
+                children: [
+                  for (var i = 0; i < rowPeers.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(child: _buildPeerTile(rowPeers[i])),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildPeerTile(RemotePeerParticipant peer) {
+    final hasVideo = peer.videoFrame != null && peer.telemetry.videoEnabled;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Container(
+        color: const Color(0xFF1E293B),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasVideo)
+              Image.memory(
+                peer.videoFrame!,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              )
+            else
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      peer.telemetry.videoEnabled
+                          ? Icons.videocam_outlined
+                          : Icons.videocam_off_outlined,
+                      color: const Color(0xFF94A3B8),
+                      size: 26,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      peer.telemetry.videoEnabled
+                          ? 'Đang chờ video...'
+                          : 'Cam đang TẮT',
+                      style: const TextStyle(
+                        color: Color(0xFFCBD5E1),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Positioned(
+              left: 6,
+              right: 6,
+              bottom: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.68),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Text(
+                  '${peer.displayName} · AEC ${peer.telemetry.aecEnabled ? "BẬT" : "TẮT"}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ],

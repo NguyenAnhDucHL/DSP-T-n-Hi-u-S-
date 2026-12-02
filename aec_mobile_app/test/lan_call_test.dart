@@ -11,8 +11,11 @@ import 'package:aec_mobile_app/core/config/app_config.dart';
 import 'package:aec_mobile_app/data/services/lan_call_socket_service.dart';
 import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller.dart';
+import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
+import 'package:aec_mobile_app/features/lan_call/application/peer_audio_mixer.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/lan_call_screen.dart';
+import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_video_stage.dart';
 
 void main() {
   group('LAN Call Binary Framing & TCP Socket Service', () {
@@ -379,6 +382,196 @@ void main() {
         scrollable: lanScrollable.first,
       );
       expect(find.textContaining('Cloud Relay (Khác mạng)'), findsOneWidget);
+    });
+  });
+
+  group('Multi-Peer Cloud Room — Audio Mixer, 3-Device Relay & Grid UI', () {
+    test('PeerAudioMixer truyền thẳng 1 nguồn và trộn cộng dồn + bão hòa khi có 2 nguồn', () async {
+      final emitted = <Uint8List>[];
+      final mixer = PeerAudioMixer(onMixedFrame: emitted.add);
+
+      Uint8List makePcm(int value, int samples) {
+        final data = ByteData(samples * 2);
+        for (var i = 0; i < samples; i++) {
+          data.setInt16(i * 2, value, Endian.little);
+        }
+        return data.buffer.asUint8List();
+      }
+
+      // 1 peer -> đi thẳng ngay lập tức không qua timer
+      final single = makePcm(4000, 320);
+      mixer.pushPcm16('p1', single);
+      expect(emitted.length, 1);
+      expect(emitted.first, single);
+
+      // 2 peers -> bật chế độ trộn 20 ms và cộng dồn biên độ (20000 + 20000 -> clamp 32767)
+      emitted.clear();
+      mixer.pushPcm16('p2', makePcm(20000, 320));
+      mixer.pushPcm16('p1', makePcm(20000, 320));
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+
+      expect(emitted, isNotEmpty);
+      final mixedView = ByteData.sublistView(emitted.first);
+      expect(mixedView.getInt16(0, Endian.little), 32767);
+
+      mixer.removePeer('p2');
+      mixer.clear();
+    });
+
+    test('LanCallController xử lý phòng Cloud 3 máy (0x11/0x12/0x03) và giữ kết nối khi 1 máy rời đi',
+        () async {
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      WebSocket? serverWs;
+      final wsReady = Completer<void>();
+
+      httpServer.listen((HttpRequest req) async {
+        expect(req.uri.queryParameters['multi'], '1');
+        serverWs = await WebSocketTransformer.upgrade(req);
+        if (!wsReady.isCompleted) wsReady.complete();
+        serverWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_joined',
+            'room_id': 'NHOM8',
+            'self_peer_id': 'm1',
+            'peer_id': 'm1',
+            'peer_role': 'mobile',
+            'peers': 3,
+            'has_desktop_host': true,
+            'peer_list': [
+              {'peer_id': 'd1', 'role': 'desktop'},
+              {'peer_id': 'm2', 'role': 'mobile'},
+            ],
+          }),
+        );
+      });
+
+      final cfg = AppConfig.defaults();
+      final controller = LanCallController(
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        socketService: LanCallSocketService(),
+        appConfig: cfg,
+        enableNativeMedia: false,
+      );
+      controller.setTransportMode(CallTransportMode.cloudRelay);
+      controller.setCloudServerUrl('http://127.0.0.1:${httpServer.port}');
+
+      try {
+        await controller.connectAndStartCall(roomIdOverride: 'NHOM8');
+        await wsReady.future.timeout(const Duration(seconds: 3));
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.remotePeers.length, 2);
+        expect(controller.state.totalParticipants, 3);
+
+        // Nhận video 0x12 và telemetry 0x03 của từng peer_id
+        serverWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'telemetry',
+            'peer_id': 'd1',
+            'peer_role': 'desktop',
+            'platform': 'Windows Host',
+            'aec_enabled': true,
+            'erle_db': 18.4,
+            'video_enabled': true,
+          }),
+        );
+        serverWs!.add(
+          LanPacketCodec.encodePeerMedia(
+            LanPacketCodec.msgPeerVideoJpeg,
+            'd1',
+            Uint8List.fromList([0xFF, 0xD8, 0x10, 0x20, 0xFF, 0xD9]),
+          ),
+        );
+        serverWs!.add(
+          LanPacketCodec.encodePeerMedia(
+            LanPacketCodec.msgPeerVideoJpeg,
+            'm2',
+            Uint8List.fromList([0xFF, 0xD8, 0x30, 0x40, 0xFF, 0xD9]),
+          ),
+        );
+        serverWs!.add(
+          LanPacketCodec.encodePeerMedia(
+            LanPacketCodec.msgPeerAudioPcm,
+            'd1',
+            Uint8List(640),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 550));
+
+        expect(controller.state.remotePeers['d1']?.telemetry.platform, 'Windows Host');
+        expect(controller.state.remotePeers['d1']?.videoFrame, isNotNull);
+        expect(controller.state.remotePeers['m2']?.videoFrame, isNotNull);
+        expect(controller.state.rxAudioFrames, greaterThanOrEqualTo(1));
+
+        // Mobile thứ 2 (m2) rời phòng nhưng Desktop host (d1) vẫn còn -> giữ kết nối!
+        serverWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_left',
+            'room_id': 'NHOM8',
+            'peer_id': 'm2',
+            'peer_role': 'mobile',
+            'peers': 2,
+            'has_desktop_host': true,
+            'peer_list': [
+              {'peer_id': 'd1', 'role': 'desktop'},
+            ],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.remotePeers.length, 1);
+        expect(controller.state.remotePeers.containsKey('d1'), isTrue);
+
+        // Desktop host (d1) đóng phòng -> Mobile tự ngắt sạch sẽ
+        serverWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_left',
+            'room_id': 'NHOM8',
+            'peer_id': 'd1',
+            'peer_role': 'desktop',
+            'peers': 1,
+            'has_desktop_host': false,
+            'peer_list': <Map<String, dynamic>>[],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(controller.state.isConnected, isFalse);
+      } finally {
+        controller.dispose();
+        await serverWs?.close();
+        await httpServer.close(force: true);
+      }
+    });
+
+    testWidgets('LanVideoStage hiển thị lưới nhiều ô khi có từ 2 máy đối phương', (tester) async {
+      const multiState = LanCallState(
+        connectionStatus: LanCallConnectionStatus.connected,
+        transportMode: CallTransportMode.cloudRelay,
+        roomId: 'NHOM8',
+        remotePeers: {
+          'd1': RemotePeerParticipant(
+            peerId: 'd1',
+            role: 'desktop',
+            telemetry: PeerTelemetry(platform: 'Windows Host', aecEnabled: true, videoEnabled: false),
+          ),
+          'm2': RemotePeerParticipant(
+            peerId: 'm2',
+            role: 'mobile',
+            telemetry: PeerTelemetry(platform: 'iPhone 15', aecEnabled: true, videoEnabled: false),
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: LanVideoStage(state: multiState),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('3 máy trong phòng'), findsOneWidget);
+      expect(find.textContaining('Windows Host'), findsOneWidget);
+      expect(find.textContaining('iPhone 15'), findsOneWidget);
     });
   });
 }

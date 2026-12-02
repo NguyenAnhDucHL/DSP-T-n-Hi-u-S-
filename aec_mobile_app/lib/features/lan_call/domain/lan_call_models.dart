@@ -89,6 +89,43 @@ class PeerTelemetry {
   }
 }
 
+/// Một thành viên từ xa trong phòng họp Cloud/LAN nhiều người.
+class RemotePeerParticipant {
+  const RemotePeerParticipant({
+    required this.peerId,
+    this.role = 'peer',
+    this.telemetry = const PeerTelemetry(),
+    this.videoFrame,
+  });
+
+  final String peerId;
+  final String role;
+  final PeerTelemetry telemetry;
+  final Uint8List? videoFrame;
+
+  String get displayName {
+    if (telemetry.platform.isNotEmpty) return telemetry.platform;
+    final shortId = peerId.length > 6 ? peerId.substring(0, 6) : peerId;
+    if (role == 'desktop') return 'Desktop ($shortId)';
+    if (role == 'mobile') return 'Mobile ($shortId)';
+    return 'Thiết bị ($shortId)';
+  }
+
+  RemotePeerParticipant copyWith({
+    String? role,
+    PeerTelemetry? telemetry,
+    Uint8List? videoFrame,
+    bool clearVideoFrame = false,
+  }) {
+    return RemotePeerParticipant(
+      peerId: peerId,
+      role: role ?? this.role,
+      telemetry: telemetry ?? this.telemetry,
+      videoFrame: clearVideoFrame ? null : (videoFrame ?? this.videoFrame),
+    );
+  }
+}
+
 /// Tính mức RMS (dBFS) từ mảng âm thanh Int16 Little-Endian PCM.
 double computePcm16RmsDb(Uint8List pcmBytes, {double floorDb = -60.0}) {
   final sampleCount = pcmBytes.length ~/ 2;

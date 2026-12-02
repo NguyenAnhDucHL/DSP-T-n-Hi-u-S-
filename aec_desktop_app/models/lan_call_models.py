@@ -33,9 +33,32 @@ class LanCallConfig:
     cloud_api_key: str = ""
 
 
+@dataclass(frozen=True)
+class RemotePeerInfo:
+    """Thông tin trạng thái thời gian thực của từng thiết bị khác đang tham gia phòng gọi."""
+
+    peer_id: str
+    role: str = "mobile"
+    platform: str = ""
+    aec_enabled: bool = False
+    aec_mode: str = "off"
+    erle_db: float = 0.0
+    video_enabled: bool = True
+
+    @property
+    def display_name(self) -> str:
+        if self.platform:
+            return self.platform
+        if self.role == "desktop":
+            return f"Desktop ({self.peer_id[:6]})"
+        if self.role == "mobile":
+            return f"Mobile ({self.peer_id[:6]})"
+        return f"Thiết bị ({self.peer_id[:6]})"
+
+
 @dataclass
 class LanCallMetrics:
-    """Chỉ số đo đạc và trạng thái thời gian thực của cuộc gọi LAN 2 chiều."""
+    """Chỉ số đo đạc và trạng thái thời gian thực của cuộc gọi LAN / Cloud nhiều người."""
 
     server_running: bool = False
     connected: bool = False
@@ -45,6 +68,8 @@ class LanCallMetrics:
     peer_aec_mode: str = "off"
     peer_erle_db: float = 0.0
     peer_video_enabled: bool = True
+    peer_count: int = 0
+    remote_peers: tuple[RemotePeerInfo, ...] = ()
     local_aec_enabled: bool = True
     local_erle_db: float = 0.0
     far_rms_db: float = -60.0
