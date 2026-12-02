@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from views.help_texts import METRIC_TOOLTIPS
 from views.responsive_helpers import configure_wrapping_label
 from views.theme import set_role
 
@@ -20,8 +21,18 @@ from views.theme import set_role
 class MetricCard(QFrame):
     """Một thẻ: tiêu đề nhỏ phía trên, giá trị bên dưới (thẻ `hero` cho chỉ số chính)."""
 
-    def __init__(self, title: str, value_label: QLabel, *, hero: bool = False, small: bool = False):
+    def __init__(
+        self,
+        title: str,
+        value_label: QLabel,
+        *,
+        hero: bool = False,
+        small: bool = False,
+        tooltip: str = "",
+    ):
         super().__init__()
+        if tooltip:
+            self.setToolTip(tooltip)
         self.setObjectName("MetricCardHero" if hero else "MetricCard")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 10)
@@ -52,12 +63,17 @@ def build_result_strip(
     grid.setContentsMargins(0, 0, 0, 0)
     grid.setHorizontalSpacing(8)
     grid.setVerticalSpacing(8)
-    grid.addWidget(MetricCard("ERLE · Mức giảm tiếng vang", erle, hero=True), 0, 0, 2, 1)
-    grid.addWidget(MetricCard("Độ trễ ước lượng", delay), 0, 1)
-    grid.addWidget(MetricCard("Khung nói đè (DTD)", dtd), 0, 2)
-    grid.addWidget(MetricCard("Thời gian chạy", elapsed), 0, 3)
-    grid.addWidget(MetricCard("Hậu lọc", postfilter, small=True), 1, 1)
-    grid.addWidget(MetricCard("Nơi thực thi DSP", origin, small=True), 1, 2, 1, 2)
+    tips = METRIC_TOOLTIPS
+    grid.addWidget(MetricCard("ERLE · Mức giảm tiếng vang", erle, hero=True, tooltip=tips["erle"]), 0, 0, 2, 1)
+    grid.addWidget(MetricCard("Độ trễ ước lượng", delay, tooltip=tips["delay"]), 0, 1)
+    grid.addWidget(MetricCard("Khung nói đè (DTD)", dtd, tooltip=tips["dtd"]), 0, 2)
+    grid.addWidget(MetricCard("Thời gian chạy", elapsed, tooltip=tips["elapsed"]), 0, 3)
+    grid.addWidget(
+        MetricCard("Hậu lọc", postfilter, small=True, tooltip=tips["postfilter"]), 1, 1
+    )
+    grid.addWidget(
+        MetricCard("Nơi thực thi DSP", origin, small=True, tooltip=tips["origin"]), 1, 2, 1, 2
+    )
     grid.setColumnStretch(0, 3)
     for col in (1, 2, 3):
         grid.setColumnStretch(col, 2)

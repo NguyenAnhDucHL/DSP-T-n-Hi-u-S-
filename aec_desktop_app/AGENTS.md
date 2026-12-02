@@ -21,6 +21,7 @@ aec_desktop_app/
 │   ├── notification_widgets.py         # Toast nổi + nút 🔔 lịch sử + thông báo khay hệ thống Windows
 │   ├── theme.py                        # Hệ thiết kế chung: màu, font, QSS; set_variant / set_role / make_page_header
 │   ├── metric_cards.py                 # MetricCard + dải thẻ kết quả (ERLE, trễ, DTD...) phía trên đồ thị Tab 1
+│   ├── help_texts.py                   # Nội dung hướng dẫn người dùng: kịch bản demo Tab 2, cách đọc biểu đồ, tooltip chỉ số
 │   └── plot_canvas.py                  # AECCanvas (4 đồ thị sóng âm & phổ STFT Spectrogram)
 ├── controllers/                        # [TẦNG 2: CONTROLLER] Điều phối qua QThread & pyqtSignal
 │   ├── aec_controller.py               # AECController + LiveCaptureWorker(QThread) + RemoteTaskWorker(QThread)

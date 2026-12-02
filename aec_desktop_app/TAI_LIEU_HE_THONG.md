@@ -566,7 +566,8 @@ Desktop hiện có 3 tab:
 | 12 | `adddbb4` | docs | Tài liệu | Điền mã commit 11 |
 | 13 | `95419b0` | feat | Cả 4 tầng | Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows |
 | 14 | `e73efa5` | docs | Tài liệu | Điền mã commit 13 |
-| 15 | *(commit này)* | style | View (+ `app.py` bật theme) | Thiết kế lại giao diện: hệ màu chung, dải thẻ kết quả Tab 1, tên tab gọn |
+| 15 | `6e4f423` | style | View (+ `app.py` bật theme) | Thiết kế lại giao diện: hệ màu chung, dải thẻ kết quả Tab 1, tên tab gọn |
+| 16 | *(commit này)* | docs | View: nội dung hướng dẫn | Viết lại kịch bản demo cho người xem phổ thông, giải thích biểu đồ và chỉ số theo số đo thật |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -690,7 +691,7 @@ Desktop hiện có 3 tab:
 - **Lỗi tìm ra khi kiểm thử:** bản đầu dùng `QTimer.singleShot` với lambda để tự đóng toast. Khi cửa sổ bị hủy lúc toast còn hiện, hẹn giờ vẫn gọi vào đối tượng đã xóa và PyQt5 dừng cả tiến trình (bộ test chết giữa chừng). Đã sửa: mỗi toast sở hữu `QTimer` riêng, toast bị hủy thì hẹn giờ hủy theo.
 - **Kiểm chứng:** 7 test mới trong `tests/test_notifications.py`: lịch sử và số chưa đọc; máy chủ chỉ báo khi đổi (cùng máy chủ khác RTT thì không báo); Mobile kết nối / rời cuộc gọi (telemetry lặp lại không báo thêm); stream Cloud rồi chuyển cục bộ; cắm / rút thiết bị âm thanh (bỏ qua chỉ số `[n]` đổi sau khi làm mới); kết quả Tìm LAN; và app thật có nút 🔔, báo trạng thái lúc khởi động và báo Mobile kết nối. Chụp giao diện trên Windows thật: toast và nút 🔔 hiển thị đúng, khay hệ thống khả dụng. Ruff sạch, pyrefly 35 lỗi thật = đúng bằng code gốc, core 7/7, backend 16/16, desktop 43/44 (chỉ còn test responsive có sẵn), `test_dsp_aec.py` PASS. Chạy lại cả bộ 3 lần đều ổn định.
 
-#### Commit 15 — style(desktop): thiết kế lại giao diện theo hệ thiết kế chung
+#### Commit 15 — `6e4f423` style(desktop): thiết kế lại giao diện theo hệ thiết kế chung
 
 - **Phân tích trước khi sửa:** (1) mỗi tab một màu, nút chính lúc tím, lúc xanh dương, lúc xanh lá; (2) kết quả quan trọng nhất của Tab 1 (ERLE, độ trễ) nằm cuối thanh bên trái, phải cuộn mới thấy; (3) tên tab quá dài; (4) nhóm chức năng là khung xám mờ, khó phân biệt; (5) mọi màu viết cứng trong từng file; (6) nút "Chạy Xử Lý AEC" bị đẩy xuống dưới.
 - **Nguyên tắc:** chỉ sửa tầng View. Giữ nguyên tên widget, signal, nội dung chữ mà controller và test dùng; không đụng controller, service, model.
@@ -703,6 +704,28 @@ Desktop hiện có 3 tab:
   - Nền đồ thị Matplotlib màu trắng cho khớp thẻ.
 - **Lỗi bố cục tìm ra khi kiểm thử:** bản đầu làm dải thẻ và nhóm Thực thi có chiều rộng tối thiểu quá lớn, thanh chia phải chia đôi màn hình và vùng đồ thị hẹp lại (test `test_plot_canvas_switches_2x2_and_4x1...` báo 491 px < 560 px). Đã sửa: tiêu đề thẻ được xuống dòng, hai cột có chiều rộng tối thiểu tường minh 320 px và 360 px. Ngoài ra tên tab bị cắt chữ vì Qt tính độ rộng tab theo chữ thường nhưng vẽ bằng chữ đậm, nên bỏ chữ đậm ở tab.
 - **Kiểm chứng:** chụp cả 4 tab trên Windows thật ở 1400×860 và 1100×680, trước và sau khi sửa. Ruff sạch; pyrefly còn 34 lỗi thật (ít hơn mốc 35 của code gốc); core 7/7, backend 17/17, desktop 43/44 (chỉ còn `test_tab1_sidebar_scrollable...` fail với đúng số đo như trước khi sửa: nhãn 673 × 11 px), `test_dsp_aec.py` PASS.
+
+#### Commit 16 — docs(desktop): viết lại nội dung hướng dẫn cho người xem phổ thông
+
+- **Vấn đề:** kịch bản demo ở Tab 2 viết theo kiểu ghi chú nội bộ: gọi app là "Flutter" (tên công nghệ), dùng "gạt nút" cho nút bấm, chen thuật ngữ "PBFDAF + GCC-PHAT + Wiener" giữa các bước, không nhắc phải dùng loa ngoài. Ở chế độ Cloud Relay, mã phòng mẫu dễ đoán trong khi **ai nhập trùng mã đều vào được phòng**. Tab 1 tên "Phòng thí nghiệm" khó hiểu, không có giải thích bốn biểu đồ và các chỉ số.
+- **Thay đổi (chỉ chữ hiển thị, không đổi logic):**
+  - File mới `views/help_texts.py` gom mọi câu chữ hướng dẫn. Kịch bản demo chia 3 phần **Chuẩn bị / Kết nối / Thử khử tiếng vọng**, tên nút in đậm đúng như trên app (kể cả nút bên điện thoại: "Kết nối & Gọi Video / Thoại LAN", "Vào phòng & Gọi qua Cloud"), thuật ngữ để ở dòng ghi chú kỹ thuật cuối. Chế độ Cloud có cảnh báo dùng mã phòng riêng khi demo nơi công cộng. Mã phòng người dùng nhập được `html.escape` trước khi hiển thị.
+  - Tab 1 đổi tên thành **"1 · Phân tích AEC & Biểu đồ"**, tiêu đề "Phân tích khử tiếng vang". Thêm nút **"Cách đọc biểu đồ và chỉ số"** mở hộp thoại giải thích: tab dùng để làm gì, ý nghĩa 4 biểu đồ và kết quả tốt trông thế nào, ý nghĩa từng chỉ số, và đổi tham số thì kết quả thay đổi ra sao. Rê chuột lên từng thẻ chỉ số có giải thích ngắn.
+  - Các chữ "Mobile Flutter" người dùng nhìn thấy ở Tab 2 (và 3 câu trạng thái trong `lan_call_service.py`) đổi thành "điện thoại" hoặc tên app "AEC Mobile Studio". Tiêu đề cửa sổ bỏ cụm kỹ thuật "(Remote DSP + MVC)".
+- **Số liệu trong hộp thoại là số đo thật**, không ghi theo lý thuyết. Đo bằng `aec_dsp_core` trên tín hiệu demo 4 s, trễ 25 ms (mặc định PBFDAF, L = 1024, μ = 0,30, Neural: ERLE +15,46 dB):
+
+| Thay đổi | ERLE đo được |
+|---|---|
+| Tắt chống nói đè (DTD) | +3,18 dB (ảnh hưởng lớn nhất) |
+| Hậu lọc Neural / Wiener / Tắt | +15,46 / +11,94 / +7,22 dB |
+| NLMS thay PBFDAF | +17,18 dB, chậm hơn khoảng 1,7 lần (647 ms so với 382 ms) |
+| L = 256 / 1024 / 2048 | +19,70 / +15,46 / +14,65 dB |
+| μ = 0,05 / 0,80 | +15,28 / +15,33 dB |
+| Tắt tự căn trễ | +15,94 dB (trễ 25 ms vẫn nằm trong độ dài bộ lọc) |
+| Tắt AEC | 0 dB |
+
+  Lúc đầu dự định ghi theo lý thuyết ("L ngắn thì ERLE giảm", "tắt căn trễ thì ERLE giảm mạnh", "μ ảnh hưởng rõ"), nhưng đo thật thì sai với tín hiệu demo nên đã sửa; phần lý thuyết cho phòng thật được ghi rõ là "theo lý thuyết".
+- **Kiểm chứng:** chụp Tab 1, Tab 2 (LAN và Cloud) và hộp thoại trên Windows thật; nhập mã phòng có ký tự `<b>` vẫn hiển thị đúng dạng chữ. Ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), desktop 43/44 (chỉ còn test responsive có sẵn), core 7/7, backend 17/17, `test_dsp_aec.py` PASS.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

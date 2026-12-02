@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
 
 from views.backend_server_panel import BackendServerPanel
 from views.device_test_view import DeviceTestView
+from views.help_texts import CHART_GUIDE_HTML, show_help_dialog
 from views.lan_call_view import LanCallView
 from views.live_stream_view import LiveStreamView
 from views.metric_cards import build_result_strip
@@ -70,7 +71,7 @@ class MainWindowView(QMainWindow):
         super().__init__()
         self._default_server_url = default_server_url
         self.setWindowTitle(
-            "DGT501 · Acoustic Echo Cancellation Desktop Client (Remote DSP + MVC)"
+            "DGT501 · Khử tiếng vang âm học (AEC) · Ứng dụng Desktop"
         )
         self.setMinimumSize(860, 580)
         init_w, init_h = compute_initial_window_size(1400, 880, min_w=860, min_h=580)
@@ -94,7 +95,8 @@ class MainWindowView(QMainWindow):
         side_layout.setSpacing(8)
 
         header = make_page_header(
-            "Phòng thí nghiệm AEC", "DGT501 · Khử tiếng vang âm học · Desktop Thin Client"
+            "Phân tích khử tiếng vang",
+            "Thử thuật toán AEC trên một đoạn âm thanh và so sánh trước / sau",
         )
         side_layout.addWidget(header)
 
@@ -283,6 +285,15 @@ class MainWindowView(QMainWindow):
                 origin=self.lbl_backend,
             )
         )
+        plot_head = QHBoxLayout()
+        plot_title = QLabel("<b>Biểu đồ tín hiệu trước và sau khử tiếng vang</b>")
+        self.btn_chart_help = QPushButton("Cách đọc biểu đồ và chỉ số")
+        self.btn_chart_help.clicked.connect(
+            lambda: show_help_dialog(self, "Cách đọc phần Phân tích AEC", CHART_GUIDE_HTML)
+        )
+        plot_head.addWidget(plot_title, stretch=1)
+        plot_head.addWidget(self.btn_chart_help)
+        plot_area_layout.addLayout(plot_head)
         plot_frame = QFrame()
         plot_frame.setObjectName("Card")
         plot_frame.setMinimumWidth(360)
@@ -303,7 +314,7 @@ class MainWindowView(QMainWindow):
         # Tab 2: Gọi Video & Thoại LAN 2 chiều (Desktop Python <-> Mobile Flutter)
         self.lan_call_view = LanCallView()
 
-        self.tabs.addTab(dsp_tab, "1 · Phòng thí nghiệm && Biểu đồ")
+        self.tabs.addTab(dsp_tab, "1 · Phân tích AEC && Biểu đồ")
         self.tabs.addTab(self.lan_call_view, "2 · Gọi Desktop ↔ Mobile")
 
         # Tab 3: Live Streaming AEC 16 ms (Cloud WebSocket / Local) — tương đương Mobile "Live Hardware"

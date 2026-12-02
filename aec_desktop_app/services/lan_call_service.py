@@ -160,14 +160,14 @@ class LanCallService:
         if is_cloud:
             room_label = f"Cloud #{self._cloud_transport.room_id}"
             self._emit_status(
-                f"Đã mở phòng Cloud Relay {room_label} — chờ Mobile Flutter nhập cùng mã phòng..."
+                f"Đã mở phòng Cloud Relay {room_label} — chờ điện thoại nhập cùng mã phòng..."
             )
             self._emit_metrics()
             return [room_label], 0
 
         ips = get_local_lan_ips()
         self._emit_status(
-            f"Đang mở phòng gọi LAN tại {ips[0]}:{self._bound_port} — chờ Mobile Flutter kết nối..."
+            f"Đang mở phòng gọi LAN tại {ips[0]}:{self._bound_port} — chờ điện thoại kết nối..."
         )
         self._emit_metrics()
         return ips, self._bound_port
@@ -332,7 +332,7 @@ class LanCallService:
             self._metrics.tx_video_frames = 0
         self._aec.reset()
         self._emit_status(
-            f"Đã kết nối với thiết bị Mobile Flutter ({peer_ip}) — cuộc gọi đang hoạt động!"
+            f"Đã kết nối với điện thoại ({peer_ip}) — cuộc gọi đang hoạt động!"
         )
         self._send_telemetry_now()
         self._emit_metrics()
