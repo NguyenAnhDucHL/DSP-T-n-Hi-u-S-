@@ -141,6 +141,9 @@ class LanCallController extends ChangeNotifier {
       }
       if (msgType == 'relay_peer_left') {
         final leftId = jsonMap['peer_id']?.toString().trim() ?? '';
+        final leaveReason = jsonMap['reason']?.toString() ?? '';
+        final isNetworkLost = leaveReason == 'peer_network_lost';
+        final leftName = _state.remotePeers[leftId]?.displayName ?? 'Một thành viên';
         if (leftId.isNotEmpty) {
           _audioMixer.removePeer(leftId);
         }
@@ -155,17 +158,22 @@ class LanCallController extends ChangeNotifier {
               peerTelemetry: const PeerTelemetry(),
               remotePeers: const <String, RemotePeerParticipant>{},
               clearRemoteVideo: true,
-              statusMessage:
-                  'Tất cả thành viên khác đã rời phòng Cloud #${_state.roomId} — phòng vẫn mở để chờ người mới.',
+              statusMessage: isNetworkLost
+                  ? '$leftName bị mất kết nối mạng — phòng Cloud #${_state.roomId} vẫn mở để chờ kết nối lại.'
+                  : 'Tất cả thành viên khác đã rời phòng Cloud #${_state.roomId} — phòng vẫn mở để chờ người mới.',
             );
             notifyListeners();
             return;
           }
           _stopLocalMediaAndTimers();
           unawaited(_socket.disconnect(notify: false));
+          final msg = isNetworkLost
+              ? '$leftName bị mất kết nối mạng — cuộc gọi Cloud đã kết thúc.'
+              : 'Tất cả thành viên khác đã rời phòng gọi Cloud.';
           _state = _state.copyWith(
             connectionStatus: LanCallConnectionStatus.idle,
-            statusMessage: 'Tất cả thành viên khác đã rời phòng gọi Cloud.',
+            statusMessage: msg,
+            errorMessage: isNetworkLost ? msg : null,
             peerTelemetry: const PeerTelemetry(),
             remotePeers: const <String, RemotePeerParticipant>{},
             clearRemoteVideo: true,
@@ -180,8 +188,9 @@ class LanCallController extends ChangeNotifier {
           peerTelemetry: primary.telemetry,
           remoteVideoFrame: primary.videoFrame,
           clearRemoteVideo: primary.videoFrame == null,
-          statusMessage:
-              'Một thành viên đã rời phòng — còn ${nextPeers.length + 1} thiết bị đang gọi.',
+          statusMessage: isNetworkLost
+              ? '$leftName bị mất kết nối mạng — còn ${nextPeers.length + 1} thiết bị đang gọi.'
+              : '$leftName đã rời phòng — còn ${nextPeers.length + 1} thiết bị đang gọi.',
         );
         notifyListeners();
         return;
@@ -268,10 +277,12 @@ class LanCallController extends ChangeNotifier {
 
     _disconnectSub = _socket.onDisconnected.listen((reason) {
       if (_awaitingCloudHandshake) return;
+      _isCloudRoomHost = false;
       _stopLocalMediaAndTimers();
       _state = _state.copyWith(
         connectionStatus: LanCallConnectionStatus.idle,
         statusMessage: reason,
+        errorMessage: reason,
         peerTelemetry: const PeerTelemetry(),
         remotePeers: const <String, RemotePeerParticipant>{},
         clearRemoteVideo: true,

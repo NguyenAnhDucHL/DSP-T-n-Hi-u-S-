@@ -810,5 +810,91 @@ void main() {
       await tester.pump();
       expect(fullscreenTapped, isTrue);
     });
+
+    test('LanCallController xử lý cả khi máy đối phương mất mạng và khi chính Mobile mất mạng (treo im lặng)',
+        () async {
+      var replyPong = true;
+      WebSocket? serverWs;
+      final wsReady = Completer<void>();
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      httpServer.listen((HttpRequest req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        serverWs = ws;
+        if (!wsReady.isCompleted) wsReady.complete();
+        ws.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_joined',
+            'room_id': 'NET8',
+            'self_peer_id': 'm1',
+            'peer_id': 'd1',
+            'peer_role': 'desktop',
+            'peers': 3,
+            'peer_list': [
+              {'peer_id': 'd1', 'role': 'desktop'},
+              {'peer_id': 'm2', 'role': 'mobile'},
+            ],
+          }),
+        );
+        ws.listen((dynamic event) {
+          if (replyPong && event is List<int> && event.isNotEmpty && event[0] == LanPacketCodec.msgControlJson) {
+            ws.add(LanPacketCodec.encodeControlJson(const {'type': 'pong'}));
+          }
+        });
+      });
+
+      final cfg = AppConfig.defaults();
+      final controller = LanCallController(
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        socketService: LanCallSocketService(
+          cloudPingInterval: const Duration(milliseconds: 60),
+          cloudLivenessTimeout: const Duration(milliseconds: 220),
+        ),
+        appConfig: cfg,
+        enableNativeMedia: false,
+      );
+      controller.setTransportMode(CallTransportMode.cloudRelay);
+      controller.setCloudServerUrl('http://127.0.0.1:${httpServer.port}');
+
+      try {
+        await controller.connectAndStartCall(roomIdOverride: 'NET8');
+        await wsReady.future.timeout(const Duration(seconds: 3));
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.remotePeers.length, 2);
+
+        // 1. Khi mạng vẫn ổn định (server trả pong) -> giữ kết nối suốt > 300 ms
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(controller.state.isConnected, isTrue);
+
+        // 2. Máy đối phương (m2) mất mạng -> xóa riêng m2, báo rõ lý do, vẫn giữ cuộc gọi với d1
+        serverWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_left',
+            'room_id': 'NET8',
+            'peer_id': 'm2',
+            'peer_role': 'mobile',
+            'peers': 2,
+            'reason': 'peer_network_lost',
+            'peer_list': [
+              {'peer_id': 'd1', 'role': 'desktop'},
+            ],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.remotePeers.length, 1);
+        expect(controller.state.statusMessage, contains('mất kết nối mạng'));
+
+        // 3. Chính Mobile bị treo mạng im lặng (server ngừng phản hồi pong) -> tự ngắt & hiện errorMessage cảnh báo đỏ
+        replyPong = false;
+        await Future<void>.delayed(const Duration(milliseconds: 420));
+        expect(controller.state.isConnected, isFalse);
+        expect(controller.state.errorMessage, isNotNull);
+        expect(controller.state.errorMessage, contains('Mất kết nối mạng'));
+      } finally {
+        controller.dispose();
+        await serverWs?.close();
+        await httpServer.close(force: true);
+      }
+    });
   });
 }

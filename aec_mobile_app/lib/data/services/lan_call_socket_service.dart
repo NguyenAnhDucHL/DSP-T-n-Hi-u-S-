@@ -112,10 +112,20 @@ class LanPacketDecoder {
 
 /// Dịch vụ kết nối 2 chế độ cho gọi Video/Thoại: TCP/UDP LAN nội bộ & WebSocket Cloud Relay khác mạng.
 class LanCallSocketService {
+  LanCallSocketService({
+    this.cloudPingInterval = const Duration(seconds: 3),
+    this.cloudLivenessTimeout = const Duration(seconds: 10),
+  });
+
+  final Duration cloudPingInterval;
+  final Duration cloudLivenessTimeout;
+
   Socket? _socket;
   StreamSubscription<Uint8List>? _socketSub;
   WebSocket? _ws;
   StreamSubscription<dynamic>? _wsSub;
+  Timer? _cloudHeartbeatTimer;
+  DateTime _lastCloudRx = DateTime.fromMillisecondsSinceEpoch(0);
   final LanPacketDecoder _decoder = LanPacketDecoder();
 
   final _audioController = StreamController<Uint8List>.broadcast();
@@ -207,6 +217,8 @@ class LanCallSocketService {
       try {
         final decoded = jsonDecode(utf8.decode(pkt.payload));
         if (decoded is Map<String, dynamic>) {
+          final msgType = decoded['type']?.toString() ?? '';
+          if (msgType == 'pong' || msgType == 'ping') return;
           _controlController.add(decoded);
         }
       } catch (_) {}
@@ -253,10 +265,37 @@ class LanCallSocketService {
       wsUri.toString(),
       headers: headers.isEmpty ? null : headers,
     ).timeout(timeout);
+    ws.pingInterval = const Duration(seconds: 4);
     _ws = ws;
+    _lastCloudRx = DateTime.now();
+
+    _cloudHeartbeatTimer?.cancel();
+    _cloudHeartbeatTimer = Timer.periodic(cloudPingInterval, (_) {
+      final activeWs = _ws;
+      if (activeWs == null || activeWs.readyState != WebSocket.open) {
+        _handleRemoteClose('Mất kết nối mạng tới máy chủ Cloud Relay.');
+        return;
+      }
+      if (DateTime.now().difference(_lastCloudRx) >= cloudLivenessTimeout) {
+        _handleRemoteClose(
+          'Mất kết nối mạng tới máy chủ Cloud (hết thời gian chờ phản hồi).',
+        );
+        return;
+      }
+      try {
+        activeWs.add(
+          LanPacketCodec.encodeControlJson(const <String, dynamic>{
+            'type': 'ping',
+          }),
+        );
+      } catch (_) {
+        _handleRemoteClose('Mất kết nối mạng khi gửi nhịp tim Cloud Relay.');
+      }
+    });
 
     _wsSub = ws.listen(
       (dynamic event) {
+        _lastCloudRx = DateTime.now();
         if (event is! List<int>) return;
         final bytes = event is Uint8List ? event : Uint8List.fromList(event);
         if (bytes.length < LanPacketCodec.headerSize) return;
@@ -379,6 +418,8 @@ class LanCallSocketService {
   }
 
   Future<void> disconnect({bool notify = false, bool sendBye = false}) async {
+    _cloudHeartbeatTimer?.cancel();
+    _cloudHeartbeatTimer = null;
     final sub = _socketSub;
     final sock = _socket;
     final wsSub = _wsSub;
@@ -425,6 +466,8 @@ class LanCallSocketService {
   }
 
   void _handleRemoteClose(String reason) {
+    _cloudHeartbeatTimer?.cancel();
+    _cloudHeartbeatTimer = null;
     if (_socket == null && _ws == null) return;
     final sock = _socket;
     final ws = _ws;

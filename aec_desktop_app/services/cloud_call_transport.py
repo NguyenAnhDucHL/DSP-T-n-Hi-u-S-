@@ -11,6 +11,7 @@ import json
 import queue
 import re
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -28,6 +29,7 @@ from services.lan_call_protocol import (
 )
 
 _ROOM_ID_RE = re.compile(r"^[A-Z0-9_-]{2,32}$")
+_PING_PACKET = encode_packet(MSG_CONTROL_JSON, b'{"type":"ping"}')
 
 
 class CloudRoomJoinError(RuntimeError):
@@ -90,6 +92,9 @@ class CloudRelayPeerTransport:
         on_peer_roster_changed: Callable[[dict[str, str], str, str], None] | None = None,
         on_rx_peer_audio: Callable[[str, bytes], None] | None = None,
         on_rx_peer_video: Callable[[str, bytes], None] | None = None,
+        on_connection_lost: Callable[[str], None] | None = None,
+        heartbeat_interval_s: float = 3.0,
+        liveness_timeout_s: float = 10.0,
     ) -> None:
         self._on_peer_connected = on_peer_connected
         self._on_peer_disconnected = on_peer_disconnected
@@ -100,6 +105,9 @@ class CloudRelayPeerTransport:
         self._on_peer_roster_changed = on_peer_roster_changed
         self._on_rx_peer_audio = on_rx_peer_audio
         self._on_rx_peer_video = on_rx_peer_video
+        self._on_connection_lost = on_connection_lost
+        self._heartbeat_interval_s = max(0.05, float(heartbeat_interval_s))
+        self._liveness_timeout_s = max(0.15, float(liveness_timeout_s))
 
         self._ws: Any = None
         self._ws_lock = threading.Lock()
@@ -111,6 +119,9 @@ class CloudRelayPeerTransport:
         self._room_id: str = ""
         self._ws_url: str = ""
         self._last_disconnect_reason: str = ""
+        self._last_rx_monotonic: float = 0.0
+        self._last_ping_monotonic: float = 0.0
+        self._connection_lost_fired: bool = False
 
     @property
     def bound_port(self) -> int:
@@ -169,6 +180,8 @@ class CloudRelayPeerTransport:
             ws_url,
             additional_headers=headers,
             open_timeout=open_timeout_s,
+            ping_interval=4.0,
+            ping_timeout=4.0,
             max_size=1024 * 1024,
         )
 
@@ -229,12 +242,16 @@ class CloudRelayPeerTransport:
                             raise CloudRoomFullError(detail)
                         raise CloudRoomJoinError(detail, code=err_code)
 
+        now_mono = time.monotonic()
         with self._ws_lock:
             self._ws = ws
             self._room_id = clean_room
             self._ws_url = ws_url
             self._peers = {}
             self._last_disconnect_reason = ""
+            self._last_rx_monotonic = now_mono
+            self._last_ping_monotonic = now_mono
+            self._connection_lost_fired = False
         self.clear_queue()
 
         t_rx = threading.Thread(
@@ -262,7 +279,8 @@ class CloudRelayPeerTransport:
             except Exception:
                 pass
         for t in self._threads:
-            t.join(timeout=0.8)
+            if t is not threading.current_thread():
+                t.join(timeout=0.8)
         self._threads.clear()
         self.clear_queue()
 
@@ -359,6 +377,7 @@ class CloudRelayPeerTransport:
 
         if msg_type == "relay_peer_left":
             left_id = str(msg.get("peer_id") or "")
+            leave_reason = str(msg.get("reason") or "")
             parsed_list = self._parse_peer_list(msg)
             with self._ws_lock:
                 was_present = len(self._peers) > 0
@@ -370,8 +389,16 @@ class CloudRelayPeerTransport:
                     self._peers = {}
                 roster_snapshot = dict(self._peers)
                 now_empty = len(self._peers) == 0
-                if now_empty:
+                if leave_reason == "peer_network_lost":
+                    self._last_disconnect_reason = "Thiết bị đối phương bị mất kết nối mạng"
+                elif now_empty:
                     self._last_disconnect_reason = "Tất cả thành viên đã rời phòng Cloud"
+            if leave_reason == "peer_network_lost":
+                self._emit_status(
+                    "Một thiết bị trong phòng bị mất kết nối mạng — các thiết bị còn lại vẫn tiếp tục bình thường."
+                    if not now_empty
+                    else "Thiết bị đối phương bị mất kết nối mạng — phòng gọi vẫn mở để chờ kết nối lại."
+                )
             if self._on_peer_roster_changed is not None:
                 self._on_peer_roster_changed(roster_snapshot, "left", left_id)
             if now_empty and was_present:
@@ -385,7 +412,7 @@ class CloudRelayPeerTransport:
             self._emit_status(detail)
             return
 
-        if msg_type == "relay_status":
+        if msg_type in {"relay_status", "pong", "ping"}:
             return
 
         self._on_rx_control_json(payload)
@@ -419,25 +446,60 @@ class CloudRelayPeerTransport:
         elif msg_type == MSG_CONTROL_JSON and payload:
             self._handle_relay_control(payload)
 
+    def _notify_connection_lost(self, reason: str) -> None:
+        with self._ws_lock:
+            if self._connection_lost_fired or self._stop_event.is_set():
+                return
+            self._connection_lost_fired = True
+            ws = self._ws
+            self._ws = None
+            self._last_disconnect_reason = reason
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
+        self.close_peer(notify=True, reason=reason)
+        self._emit_status(reason)
+        if self._on_connection_lost is not None:
+            self._on_connection_lost(reason)
+
     def _recv_loop(self, initial_packet: bytes | None = None) -> None:
         if initial_packet is not None and not self._stop_event.is_set():
+            self._last_rx_monotonic = time.monotonic()
             self._dispatch_raw_frame(initial_packet)
 
+        poll_timeout = min(0.3, self._heartbeat_interval_s / 2.0)
         while not self._stop_event.is_set():
             with self._ws_lock:
                 ws = self._ws
             if ws is None:
                 break
             try:
-                raw = ws.recv(timeout=0.3)
+                raw = ws.recv(timeout=poll_timeout)
             except TimeoutError:
+                now = time.monotonic()
+                if now - self._last_rx_monotonic >= self._liveness_timeout_s:
+                    self._notify_connection_lost(
+                        "Mất kết nối mạng tới máy chủ Cloud (hết thời gian chờ phản hồi)."
+                    )
+                    break
+                if now - self._last_ping_monotonic >= self._heartbeat_interval_s:
+                    self._last_ping_monotonic = now
+                    with self._send_lock:
+                        try:
+                            ws.send(_PING_PACKET)
+                        except Exception as exc:
+                            self._notify_connection_lost(
+                                f"Mất kết nối mạng khi gửi nhịp tim Cloud Relay: {exc}"
+                            )
+                            break
                 continue
             except Exception as exc:
-                if not self._stop_event.is_set():
-                    self.close_peer(notify=True, reason=f"Mất kết nối Cloud Relay: {exc}")
-                    self._emit_status(f"Mất kết nối tới máy chủ Cloud Relay: {exc}")
+                self._notify_connection_lost(f"Mất kết nối mạng tới máy chủ Cloud Relay: {exc}")
                 break
 
+            self._last_rx_monotonic = time.monotonic()
             self._dispatch_raw_frame(raw)
 
     def _tx_loop(self) -> None:
@@ -455,6 +517,5 @@ class CloudRelayPeerTransport:
                 try:
                     ws.send(packet)
                 except Exception as exc:
-                    if not self._stop_event.is_set():
-                        self.close_peer(notify=True, reason=f"Lỗi gửi Cloud Relay: {exc}")
+                    self._notify_connection_lost(f"Mất kết nối mạng khi gửi dữ liệu Cloud: {exc}")
                     break

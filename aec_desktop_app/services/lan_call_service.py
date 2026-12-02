@@ -48,6 +48,7 @@ class LanCallService:
         on_remote_video: Callable[[bytes], None] | None = None,
         on_peer_video: Callable[[str, bytes], None] | None = None,
         on_status: Callable[[str], None] | None = None,
+        on_connection_lost: Callable[[str], None] | None = None,
         enable_hardware_io: bool = True,
     ) -> None:
         self._on_metrics = on_metrics
@@ -55,6 +56,7 @@ class LanCallService:
         self._on_remote_video = on_remote_video
         self._on_peer_video = on_peer_video
         self._on_status = on_status
+        self._on_connection_lost = on_connection_lost
         self._enable_hardware_io = enable_hardware_io
 
         self._config = LanCallConfig()
@@ -81,6 +83,7 @@ class LanCallService:
             on_peer_roster_changed=self._on_cloud_roster_changed,
             on_rx_peer_audio=self._on_rx_peer_audio_pcm,
             on_rx_peer_video=self._on_rx_peer_video_jpeg,
+            on_connection_lost=self._on_cloud_connection_lost,
         )
         self._transport: LanTcpPeerTransport | CloudRelayPeerTransport = self._lan_transport
 
@@ -217,7 +220,8 @@ class LanCallService:
         self._lan_transport.stop()
         self._cloud_transport.stop()
         for t in self._aux_threads:
-            t.join(timeout=0.8)
+            if t is not threading.current_thread():
+                t.join(timeout=0.8)
         self._aux_threads.clear()
         self._video_thread = None
         self._audio_driver.clear_buffer()
@@ -234,6 +238,24 @@ class LanCallService:
             if self._on_local_video is not None:
                 self._on_local_video(b"")
         self._emit_metrics()
+
+    def _on_cloud_connection_lost(self, reason: str) -> None:
+        """Tự dừng phiên gọi sạch sẽ khi chính máy tính bị mất kết nối mạng tới máy chủ Cloud."""
+        self._stop_event.set()
+        self._audio_driver.stop()
+        with self._state_lock:
+            self._remote_peers.clear()
+            self._metrics = LanCallMetrics(
+                server_running=False,
+                local_aec_enabled=self._config.enable_aec,
+            )
+        if self._on_remote_video is not None:
+            self._on_remote_video(b"")
+        if self._on_local_video is not None:
+            self._on_local_video(b"")
+        self._emit_metrics()
+        if self._on_connection_lost is not None:
+            self._on_connection_lost(reason)
 
     def update_live_config(
         self,

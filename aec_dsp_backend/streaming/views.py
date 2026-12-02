@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -123,6 +124,27 @@ async def _safe_send_bytes(websocket: WebSocket, payload: bytes) -> bool:
         return False
 
 
+_PONG_PACKET = encode_relay_control_packet({"type": "pong"})
+
+
+def _is_ping_frame(raw_bytes: bytes) -> bool:
+    """Kiểm tra nhanh khung `0x03` nhịp tim `{"type": "ping"}` để server trả `pong` nội bộ."""
+    if len(raw_bytes) < PACKET_HEADER.size:
+        return False
+    msg_type, payload_len = PACKET_HEADER.unpack(raw_bytes[: PACKET_HEADER.size])
+    if msg_type != MSG_CONTROL_JSON or payload_len > 128:
+        return False
+    if len(raw_bytes) < PACKET_HEADER.size + payload_len:
+        return False
+    try:
+        decoded = json.loads(
+            raw_bytes[PACKET_HEADER.size : PACKET_HEADER.size + payload_len].decode("utf-8")
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return isinstance(decoded, dict) and decoded.get("type") == "ping"
+
+
 def _build_forwarded_frame(sender: RelayPeer, target: RelayPeer, raw_bytes: bytes) -> bytes:
     """Chuyển đổi khung nhị phân theo khả năng `multi_peer` của thiết bị nhận."""
     if not target.multi_peer or len(raw_bytes) < PACKET_HEADER.size:
@@ -215,6 +237,7 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
         await websocket.close(code=WS_1008_POLICY_VIOLATION)
         return
 
+    leave_reason = "peer_disconnected"
     try:
         total_peers = len(other_peers) + 1
         if not other_peers:
@@ -269,7 +292,19 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
                 )
 
         while True:
-            event = await websocket.receive()
+            try:
+                event = await asyncio.wait_for(
+                    websocket.receive(),
+                    timeout=hub.peer_idle_timeout_s,
+                )
+            except TimeoutError:
+                leave_reason = "peer_network_lost"
+                try:
+                    await websocket.close(code=1001)
+                except Exception:
+                    pass
+                return
+
             if event.get("type") == "websocket.disconnect":
                 return
 
@@ -279,11 +314,18 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
             if not raw_bytes or len(raw_bytes) > MAX_RELAY_FRAME_BYTES:
                 continue
 
+            if _is_ping_frame(raw_bytes):
+                await _safe_send_bytes(websocket, _PONG_PACKET)
+                continue
+
             targets = await hub.get_other_peers(clean_room, peer.peer_id)
             for target in targets:
                 forwarded = _build_forwarded_frame(peer, target, raw_bytes)
                 await _safe_send_bytes(target.websocket, forwarded)
     except WebSocketDisconnect:
+        return
+    except Exception:
+        leave_reason = "peer_network_lost"
         return
     finally:
         remaining = await hub.leave(clean_room, peer.peer_id)
@@ -304,7 +346,7 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
                             "peers": len(remaining),
                             "has_desktop_host": has_desktop,
                             "peer_list": others_for_rem,
-                            "reason": "peer_disconnected",
+                            "reason": leave_reason,
                         }
                     ),
                 )

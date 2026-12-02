@@ -865,3 +865,113 @@ def test_desktop_cloud_relay_rejects_and_warns_when_room_full() -> None:
         view.close()
         server.should_exit = True
         srv_thread.join(timeout=3.0)
+
+
+def test_desktop_handles_own_network_loss_and_peer_network_loss() -> None:
+    """Mô phỏng 2 kịch bản mất mạng trên Desktop: (1) máy khác rớt mạng im lặng; (2) chính máy tính mất mạng."""
+    import uvicorn
+    from controllers.lan_call_controller import LanCallController
+    from PyQt5.QtCore import QCoreApplication
+    from PyQt5.QtWidgets import QApplication
+    from services.cloud_call_transport import build_call_relay_ws_url
+    from views.lan_call_view import LanCallView
+    from websockets.sync.client import connect as ws_connect
+
+    from aec_dsp_backend.config import BackendSettings
+    from aec_dsp_backend.config import create_application as create_backend_app
+    from aec_dsp_backend.streaming.call_relay import CallRelayHub
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        http_port = int(s.getsockname()[1])
+
+    backend_app = create_backend_app(BackendSettings(enable_udp_discovery=False))
+    backend_app.state.call_relay_hub = CallRelayHub(
+        max_peers_per_room=4,
+        peer_idle_timeout_s=0.45,
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(backend_app, host="127.0.0.1", port=http_port, log_level="error")
+    )
+    srv_thread = threading.Thread(target=server.run, daemon=True)
+    srv_thread.start()
+    deadline = time.monotonic() + 5.0
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started
+
+    base_url = f"http://127.0.0.1:{http_port}"
+    _qapp = QApplication.instance() or QApplication([])
+    statuses: list[str] = []
+    lost_reasons: list[str] = []
+    view = LanCallView()
+    service = LanCallService(
+        on_status=statuses.append,
+        on_connection_lost=lost_reasons.append,
+        enable_hardware_io=False,
+    )
+    # Tăng tốc nhịp tim để kiểm thử nhanh trong < 1s
+    service._cloud_transport._heartbeat_interval_s = 0.10
+    service._cloud_transport._liveness_timeout_s = 0.60
+    ctrl = LanCallController(view=view, lan_service=service, enable_hardware_io=False)
+    service._on_connection_lost = lambda r: (
+        lost_reasons.append(r),
+        ctrl._connection_lost_signal.emit(r),
+    )
+
+    try:
+        # 1. Desktop mở phòng NETTEST; Peer 2 khỏe mạnh (gửi ping), Peer 3 treo im lặng (mất mạng)
+        view.transport_mode_combo.setCurrentIndex(1)
+        view.room_id_edit.setText("NETTEST")
+        ctrl._resolve_cloud_url = lambda: base_url  # type: ignore[method-assign]
+        ctrl.handle_toggle_server()
+        assert service.is_running is True
+
+        join_m2 = build_call_relay_ws_url(base_url, "NETTEST", role="mobile", multi_peer=True, action="join")
+        join_m3 = build_call_relay_ws_url(base_url, "NETTEST", role="mobile", multi_peer=True, action="join")
+        ping_frame = encode_packet(MSG_CONTROL_JSON, b'{"type":"ping"}')
+
+        with ws_connect(join_m2, open_timeout=4.0) as ws_healthy, ws_connect(
+            join_m3, open_timeout=4.0
+        ) as ws_frozen:
+            _ = ws_healthy.recv(timeout=2.0)
+            _ = ws_frozen.recv(timeout=2.0)
+
+            # Đợi Desktop thấy đủ 2 đối phương
+            t_wait = time.monotonic() + 2.0
+            while time.monotonic() < t_wait and service.get_metrics().peer_count < 2:
+                ws_healthy.send(ping_frame)
+                time.sleep(0.05)
+            assert service.get_metrics().peer_count == 2
+
+            # Chỉ ws_healthy gửi ping; ws_frozen im lặng giả lập mất mạng -> Server loại ws_frozen sau ~0.45s
+            t_drop = time.monotonic() + 2.5
+            while time.monotonic() < t_drop and service.get_metrics().peer_count == 2:
+                ws_healthy.send(ping_frame)
+                time.sleep(0.08)
+
+            assert service.get_metrics().connected is True
+            assert service.get_metrics().peer_count == 1
+            assert any("mất kết nối mạng" in s.lower() for s in statuses)
+
+            # 2. Giả lập chính máy tính mất mạng (server ngắt đột ngột) -> Desktop tự dừng & cảnh báo
+            server.should_exit = True
+            srv_thread.join(timeout=3.0)
+
+            t_lost = time.monotonic() + 3.0
+            while time.monotonic() < t_lost and service.is_running:
+                QCoreApplication.processEvents()
+                time.sleep(0.03)
+            QCoreApplication.processEvents()
+
+            assert service.is_running is False
+            assert service.get_metrics().connected is False
+            assert lost_reasons, "Desktop không gọi on_connection_lost khi mất mạng!"
+            assert view.last_warning is not None
+            assert "mất kết nối mạng" in view.last_warning[0].lower()
+    finally:
+        ctrl.shutdown()
+        view.close()
+        server.should_exit = True
+        if srv_thread.is_alive():
+            srv_thread.join(timeout=2.0)

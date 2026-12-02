@@ -444,3 +444,47 @@ def test_websocket_call_relay_create_and_join_parity_desktop_and_mobile() -> Non
                         assert pkt[0] == MSG_PEER_AUDIO_PCM
                         sid, data = decode_peer_media_payload(pkt[5:])
                         assert sid == m1_id and data == b"\x11\x22\x33\x44"
+
+
+def test_websocket_call_relay_ping_pong_and_silent_peer_network_loss() -> None:
+    """Kiểm thử nhịp tim ping/pong và tự loại bỏ thiết bị mất mạng im lặng (`peer_network_lost`)."""
+    import time
+
+    from aec_dsp_backend.streaming.call_relay import CallRelayHub, encode_relay_control_packet
+
+    app = create_application(BackendSettings(enable_udp_discovery=False))
+    app.state.call_relay_hub = CallRelayHub(max_peers_per_room=4, peer_idle_timeout_s=0.35)
+
+    ping_pkt = encode_relay_control_packet({"type": "ping"})
+    with TestClient(app) as client:
+        with client.websocket_connect(
+            "/api/v1/ws/call/NETDROP?role=desktop&multi=1&action=create"
+        ) as ws_alive:
+            _ = ws_alive.receive_bytes()  # relay_status
+            with client.websocket_connect(
+                "/api/v1/ws/call/NETDROP?role=mobile&multi=1&action=join"
+            ) as ws_silent:
+                j_silent = json.loads(ws_silent.receive_bytes()[5:].decode("utf-8"))
+                _ = ws_alive.receive_bytes()  # relay_peer_joined
+                silent_id = j_silent["self_peer_id"]
+
+                # Máy A khỏe mạnh liên tục gửi ping & nhận pong; máy B im lặng giả lập mất mạng half-open
+                got_pong = False
+                got_network_lost = False
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and not got_network_lost:
+                    ws_alive.send_bytes(ping_pkt)
+                    pkt = ws_alive.receive_bytes()
+                    msg = json.loads(pkt[5:].decode("utf-8"))
+                    if msg.get("type") == "pong":
+                        got_pong = True
+                    elif msg.get("type") == "relay_peer_left":
+                        assert msg["peer_id"] == silent_id
+                        assert msg["reason"] == "peer_network_lost"
+                        assert msg["peers"] == 1
+                        got_network_lost = True
+                        break
+                    time.sleep(0.08)
+
+                assert got_pong is True, "Server không trả lời pong cho gói ping!"
+                assert got_network_lost is True, "Server không tự phát hiện máy mất mạng im lặng!"

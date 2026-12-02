@@ -34,6 +34,7 @@ MSG_PEER_VIDEO_JPEG = 0x12
 PACKET_HEADER = struct.Struct(">BI")
 MAX_RELAY_FRAME_BYTES = 512 * 1024
 MAX_PEERS_PER_ROOM = 8
+DEFAULT_PEER_IDLE_TIMEOUT_S = 12.0
 _ROOM_ID_RE = re.compile(r"^[A-Z0-9_-]{2,32}$")
 _VALID_ROLES = {"desktop", "mobile", "peer"}
 
@@ -100,14 +101,24 @@ class RelayPeer:
 class CallRelayHub:
     """Quản lý các phòng họp nhiều người theo mã phòng (`room_id`), tách biệt theo từng `FastAPI` app."""
 
-    def __init__(self, *, max_peers_per_room: int = MAX_PEERS_PER_ROOM) -> None:
+    def __init__(
+        self,
+        *,
+        max_peers_per_room: int = MAX_PEERS_PER_ROOM,
+        peer_idle_timeout_s: float = DEFAULT_PEER_IDLE_TIMEOUT_S,
+    ) -> None:
         self._lock = asyncio.Lock()
         self._max_peers = max(2, int(max_peers_per_room))
+        self._peer_idle_timeout_s = max(0.1, float(peer_idle_timeout_s))
         self._rooms: dict[str, list[RelayPeer]] = {}
 
     @property
     def max_peers_per_room(self) -> int:
         return self._max_peers
+
+    @property
+    def peer_idle_timeout_s(self) -> float:
+        return self._peer_idle_timeout_s
 
     async def join(
         self,

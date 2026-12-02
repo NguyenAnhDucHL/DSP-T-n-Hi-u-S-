@@ -23,6 +23,7 @@ class LanCallController(QObject):
     _remote_video_signal = pyqtSignal(bytes)
     _peer_video_signal = pyqtSignal(str, bytes)
     _status_signal = pyqtSignal(str)
+    _connection_lost_signal = pyqtSignal(str)
 
     def __init__(
         self,
@@ -42,8 +43,11 @@ class LanCallController(QObject):
             on_remote_video=self._remote_video_signal.emit,
             on_peer_video=self._peer_video_signal.emit,
             on_status=self._status_signal.emit,
+            on_connection_lost=self._connection_lost_signal.emit,
             enable_hardware_io=enable_hardware_io,
         )
+        if lan_service is not None and lan_service._on_connection_lost is None:
+            lan_service._on_connection_lost = self._connection_lost_signal.emit
 
         self._connect_signals()
 
@@ -60,6 +64,7 @@ class LanCallController(QObject):
         self._remote_video_signal.connect(self.view.update_remote_video)
         self._peer_video_signal.connect(self.view.update_peer_video)
         self._status_signal.connect(self.view.set_status)
+        self._connection_lost_signal.connect(self._on_connection_lost)
 
         self.view.toggle_server_requested.connect(self.handle_toggle_server)
         self.view.join_cloud_requested.connect(self.handle_join_cloud_room)
@@ -109,6 +114,12 @@ class LanCallController(QObject):
                 else f"cổng {cfg.port}"
             )
             self.view.set_status(f"Không mở được phòng tại {target}: {exc}")
+
+    def _on_connection_lost(self, reason: str) -> None:
+        """Đồng bộ UI và cảnh báo người dùng ngay khi máy tính mất kết nối tới Cloud Relay."""
+        self.view.set_server_running(False)
+        self.view.set_status(reason)
+        self.view.show_warning("Mất kết nối mạng", reason)
 
     def handle_toggle_server(self) -> None:
         if self.service.is_running:
