@@ -113,7 +113,7 @@ class _LanCallScreenState extends State<LanCallScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Kết nối Desktop App (LAN / Cloud Relay)',
+              'Phòng gọi Video & Thoại (LAN / Cloud Relay)',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -237,46 +237,84 @@ class _LanCallScreenState extends State<LanCallScreen> {
               ),
             ],
             const SizedBox(height: AppSpacing.sm),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: s.isConnected
-                    ? AppColors.stateDanger
-                    : (isCloud ? AppColors.brandPrimary : AppColors.brandBlue),
-                padding: const EdgeInsets.symmetric(vertical: 13),
+            if (isCloud && !s.isConnected)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.brandPrimary,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                      onPressed: s.isBusy
+                          ? null
+                          : () => widget.controller.createCloudRoom(
+                              roomIdOverride: _roomController.text.trim(),
+                            ),
+                      icon: const Icon(Icons.add_call, size: 18),
+                      label: Text(
+                        s.isBusy ? 'Đang tạo...' : 'Tạo phòng Cloud',
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.brandBlue,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                      onPressed: s.isBusy
+                          ? null
+                          : () => widget.controller.connectAndStartCall(
+                              roomIdOverride: _roomController.text.trim(),
+                            ),
+                      icon: const Icon(Icons.login, size: 18),
+                      label: Text(
+                        s.isBusy ? 'Đang vào...' : 'Vào phòng Cloud',
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: s.isConnected
+                      ? AppColors.stateDanger
+                      : AppColors.brandBlue,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                onPressed: s.isBusy
+                    ? null
+                    : () {
+                        if (s.isConnected) {
+                          widget.controller.disconnectCall();
+                        } else {
+                          final port =
+                              int.tryParse(_portController.text.trim()) ??
+                              s.port;
+                          widget.controller.connectAndStartCall(
+                            hostOverride: _hostController.text.trim(),
+                            portOverride: port,
+                          );
+                        }
+                      },
+                icon: Icon(
+                  s.isConnected ? Icons.call_end : Icons.video_call,
+                ),
+                label: Text(
+                  s.isConnected
+                      ? (isCloud
+                            ? 'Rời / Đóng Phòng Cloud'
+                            : 'Ngắt Cuộc Gọi LAN')
+                      : (s.isBusy
+                            ? 'Đang kết nối...'
+                            : 'Kết nối & Gọi Video / Thoại LAN'),
+                ),
               ),
-              onPressed: s.isBusy
-                  ? null
-                  : () {
-                      if (s.isConnected) {
-                        widget.controller.disconnectCall();
-                      } else if (isCloud) {
-                        widget.controller.connectAndStartCall(
-                          roomIdOverride: _roomController.text.trim(),
-                        );
-                      } else {
-                        final port =
-                            int.tryParse(_portController.text.trim()) ?? s.port;
-                        widget.controller.connectAndStartCall(
-                          hostOverride: _hostController.text.trim(),
-                          portOverride: port,
-                        );
-                      }
-                    },
-              icon: Icon(
-                s.isConnected
-                    ? Icons.call_end
-                    : (isCloud ? Icons.cloud_done_outlined : Icons.video_call),
-              ),
-              label: Text(
-                s.isConnected
-                    ? (isCloud ? 'Rời Phòng Gọi Cloud' : 'Ngắt Cuộc Gọi LAN')
-                    : (s.isBusy
-                          ? 'Đang kết nối...'
-                          : (isCloud
-                                ? 'Vào phòng & Gọi qua Cloud'
-                                : 'Kết nối & Gọi Video / Thoại LAN')),
-              ),
-            ),
             const SizedBox(height: AppSpacing.sm),
             if (s.errorMessage != null)
               AppErrorBanner(message: s.errorMessage!)

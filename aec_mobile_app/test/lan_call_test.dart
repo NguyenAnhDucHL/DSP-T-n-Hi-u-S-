@@ -311,7 +311,7 @@ void main() {
         mode = 'waiting_only';
         await controller.connectAndStartCall(roomIdOverride: 'DGT501');
         expect(controller.state.isConnected, isFalse);
-        expect(controller.state.errorMessage, contains('chưa được mở'));
+        expect(controller.state.errorMessage, contains('chưa được'));
 
         // 3. Desktop đã mở phòng -> Server trả relay_peer_joined -> Mobile kết nối thành công
         mode = 'joined';
@@ -374,7 +374,8 @@ void main() {
       await tester.pump();
 
       expect(deps.lanCallController.state.transportMode, CallTransportMode.cloudRelay);
-      expect(find.text('Vào phòng & Gọi qua Cloud'), findsOneWidget);
+      expect(find.text('Tạo phòng Cloud'), findsOneWidget);
+      expect(find.text('Vào phòng Cloud'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.textContaining('Cloud Relay (Khác mạng)'),
@@ -606,6 +607,110 @@ void main() {
         expect(controller.state.errorMessage, contains('đã đủ 8 thiết bị'));
       } finally {
         controller.dispose();
+        await httpServer.close(force: true);
+      }
+    });
+
+    test('LanCallController hỗ trợ Mobile tạo phòng Cloud (action=create), chờ thành viên, giữ phòng mở & báo trùng mã',
+        () async {
+      var mode = 'create_ok';
+      String? capturedAction;
+      WebSocket? activeWs;
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      httpServer.listen((HttpRequest req) async {
+        capturedAction = req.uri.queryParameters['action'];
+        final ws = await WebSocketTransformer.upgrade(req);
+        activeWs = ws;
+        if (mode == 'already_exists') {
+          ws.add(
+            LanPacketCodec.encodeControlJson({
+              'type': 'room_already_exists',
+              'room_id': 'MOB99',
+              'detail': 'Phòng gọi Cloud #MOB99 đã có người mở.',
+            }),
+          );
+          await ws.close();
+        } else {
+          ws.add(
+            LanPacketCodec.encodeControlJson({
+              'type': 'relay_status',
+              'room_id': 'MOB99',
+              'self_peer_id': 'm_host',
+              'peers': 1,
+              'max_peers': 8,
+              'room_created': true,
+              'peer_connected': false,
+              'peer_list': <Map<String, dynamic>>[],
+            }),
+          );
+        }
+      });
+
+      final cfg = AppConfig.defaults();
+      final controller = LanCallController(
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        socketService: LanCallSocketService(),
+        appConfig: cfg,
+        enableNativeMedia: false,
+      );
+      controller.setTransportMode(CallTransportMode.cloudRelay);
+      controller.setCloudServerUrl('http://127.0.0.1:${httpServer.port}');
+
+      try {
+        // 1. Tạo phòng trùng mã -> chặn & báo lỗi rõ ràng
+        mode = 'already_exists';
+        await controller.createCloudRoom(roomIdOverride: 'MOB99');
+        expect(capturedAction, 'create');
+        expect(controller.state.isConnected, isFalse);
+        expect(controller.state.errorMessage, contains('đã có người mở'));
+
+        // 2. Tạo phòng mới trên Mobile -> ở trạng thái phòng mở (1/8 máy đang chờ)
+        mode = 'create_ok';
+        await controller.createCloudRoom(roomIdOverride: 'MOB99');
+        expect(capturedAction, 'create');
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.isWaitingForPeers, isTrue);
+        expect(controller.state.totalParticipants, 1);
+
+        // 3. Một điện thoại khác vào phòng -> ghép cặp 2 máy
+        activeWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_joined',
+            'room_id': 'MOB99',
+            'peer_id': 'm_guest',
+            'peer_role': 'mobile',
+            'peers': 2,
+            'peer_list': [
+              {'peer_id': 'm_guest', 'role': 'mobile'},
+            ],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(controller.state.isWaitingForPeers, isFalse);
+        expect(controller.state.totalParticipants, 2);
+
+        // 4. Khách rời phòng -> chủ phòng Mobile vẫn giữ phòng mở để chờ người mới giống Windows
+        activeWs!.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'relay_peer_left',
+            'room_id': 'MOB99',
+            'peer_id': 'm_guest',
+            'peer_role': 'mobile',
+            'peers': 1,
+            'has_desktop_host': false,
+            'peer_list': <Map<String, dynamic>>[],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.isWaitingForPeers, isTrue);
+        expect(controller.state.totalParticipants, 1);
+
+        await controller.disconnectCall();
+        expect(controller.state.isConnected, isFalse);
+      } finally {
+        controller.dispose();
+        await activeWs?.close();
         await httpServer.close(force: true);
       }
     });

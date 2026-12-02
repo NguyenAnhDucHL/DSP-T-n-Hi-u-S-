@@ -31,6 +31,7 @@ class LanCallConfig:
     cloud_server_url: str = ""
     cloud_room_id: str = "DGT501"
     cloud_api_key: str = ""
+    cloud_room_action: str = "auto"  # "create", "join" hoặc "auto" (tương thích ngược)
 
 
 @dataclass(frozen=True)

@@ -43,25 +43,29 @@ class LanVideoStage extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        s.isConnected
-                            ? (s.peerTelemetry.videoEnabled
-                                  ? Icons.videocam_outlined
-                                  : Icons.videocam_off_outlined)
-                            : (s.isCloudRelayMode
-                                  ? Icons.cloud_outlined
-                                  : Icons.wifi_tethering),
+                        s.isWaitingForPeers
+                            ? Icons.meeting_room_outlined
+                            : (s.isConnected
+                                  ? (s.peerTelemetry.videoEnabled
+                                        ? Icons.videocam_outlined
+                                        : Icons.videocam_off_outlined)
+                                  : (s.isCloudRelayMode
+                                        ? Icons.cloud_outlined
+                                        : Icons.wifi_tethering)),
                         color: const Color(0xFF94A3B8),
                         size: 42,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        s.isConnected
-                            ? (s.peerTelemetry.videoEnabled
-                                  ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ Webcam Desktop)'
-                                  : 'Camera Desktop đang TẮT\n(Âm thanh 2 chiều và AEC vẫn đang hoạt động)')
-                            : (s.isCloudRelayMode
-                                  ? 'Phòng họp Cloud Relay (Khác mạng) · tối đa 8 máy\n4G/5G ↔ Wi-Fi · Mã phòng #${s.roomId.isEmpty ? "DGT501" : s.roomId}'
-                                  : 'Gọi Video & Thoại qua Wi-Fi LAN nội bộ\nDesktop Python ↔ Mobile Android/iOS'),
+                        s.isWaitingForPeers
+                            ? 'Phòng Cloud #${s.roomId} đã tạo (1/8 máy)\nĐang chờ Windows, Mac hoặc điện thoại khác bấm "Vào phòng Cloud"...'
+                            : (s.isConnected
+                                  ? (s.peerTelemetry.videoEnabled
+                                        ? 'Đã kết nối âm thanh 2 chiều\n(Đang chờ khung hình từ đối phương)'
+                                        : 'Camera đối phương đang TẮT\n(Âm thanh 2 chiều và AEC vẫn đang hoạt động)')
+                                  : (s.isCloudRelayMode
+                                        ? 'Phòng họp Cloud Relay (Khác mạng) · tối đa 8 máy\n4G/5G ↔ Wi-Fi · Mã phòng #${s.roomId.isEmpty ? "DGT501" : s.roomId}'
+                                        : 'Gọi Video & Thoại qua Wi-Fi LAN nội bộ\nDesktop Python ↔ Mobile Android/iOS')),
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Color(0xFFCBD5E1),
@@ -107,7 +111,7 @@ class LanVideoStage extends StatelessWidget {
                 ),
               ),
             ),
-            if (isMultiGrid)
+            if (isMultiGrid || s.isWaitingForPeers)
               Positioned(
                 top: 10,
                 right: 10,
@@ -121,7 +125,9 @@ class LanVideoStage extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                   child: Text(
-                    '${s.totalParticipants} máy trong phòng',
+                    s.isWaitingForPeers
+                        ? '1/8 máy · Đang chờ'
+                        : '${s.totalParticipants} máy trong phòng',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -130,7 +136,7 @@ class LanVideoStage extends StatelessWidget {
                   ),
                 ),
               ),
-            if (s.isConnected && !isMultiGrid)
+            if (s.isConnected && !isMultiGrid && !s.isWaitingForPeers)
               Positioned(
                 bottom: 10,
                 left: 10,
@@ -144,7 +150,7 @@ class LanVideoStage extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
                   child: Text(
-                    'Desktop AEC: ${s.peerTelemetry.aecEnabled ? "BẬT" : "TẮT"} · '
+                    'Đối phương AEC: ${s.peerTelemetry.aecEnabled ? "BẬT" : "TẮT"} · '
                     'ERLE ${s.peerTelemetry.erleDb >= 0 ? "+" : ""}${s.peerTelemetry.erleDb.toStringAsFixed(1)} dB',
                     style: const TextStyle(
                       color: Colors.white,

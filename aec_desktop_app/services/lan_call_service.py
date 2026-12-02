@@ -130,29 +130,40 @@ class LanCallService:
             on_status=self._emit_status,
         )
 
-        is_cloud = config.transport_mode == "cloud_relay"
-        if is_cloud:
-            self._transport = self._cloud_transport
-            server_url = config.cloud_server_url.strip() or DEFAULT_CLOUD_DSP_URL
-            api_key = config.cloud_api_key.strip() or DEFAULT_CLOUD_API_KEY
-            self._cloud_transport.start(
-                server_url=server_url,
-                room_id=config.cloud_room_id,
-                api_key=api_key,
-            )
-            self._bound_port = 0
-        else:
-            self._transport = self._lan_transport
-            self._bound_port = self._lan_transport.start(
-                tcp_port=config.port,
-                discovery_port=config.discovery_port,
-            )
-
         with self._state_lock:
+            self._remote_peers.clear()
             self._metrics = LanCallMetrics(
                 server_running=True,
                 local_aec_enabled=config.enable_aec,
             )
+
+        is_cloud = config.transport_mode == "cloud_relay"
+        try:
+            if is_cloud:
+                self._transport = self._cloud_transport
+                server_url = config.cloud_server_url.strip() or DEFAULT_CLOUD_DSP_URL
+                api_key = config.cloud_api_key.strip() or DEFAULT_CLOUD_API_KEY
+                self._cloud_transport.start(
+                    server_url=server_url,
+                    room_id=config.cloud_room_id,
+                    api_key=api_key,
+                    action=config.cloud_room_action,
+                )
+                self._bound_port = 0
+            else:
+                self._transport = self._lan_transport
+                self._bound_port = self._lan_transport.start(
+                    tcp_port=config.port,
+                    discovery_port=config.discovery_port,
+                )
+        except Exception:
+            with self._state_lock:
+                self._remote_peers.clear()
+                self._metrics = LanCallMetrics(
+                    server_running=False,
+                    local_aec_enabled=config.enable_aec,
+                )
+            raise
 
         t_tel = threading.Thread(target=self._telemetry_loop, name="LAN-Telemetry", daemon=True)
         t_tel.start()

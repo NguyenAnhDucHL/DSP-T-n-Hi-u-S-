@@ -213,12 +213,13 @@ class LanCallSocketService {
     }
   }
 
-  /// Kết nối WebSocket tới phòng gọi Cloud Relay (`/api/v1/ws/call/{room_id}?role=mobile`).
+  /// Kết nối WebSocket tới phòng gọi Cloud Relay (`/api/v1/ws/call/{room_id}?role=mobile&multi=1&action=...`).
   Future<Uri> connectCloudRelay({
     required String serverUrl,
     required int serverPort,
     required String roomId,
     String apiKey = '',
+    String action = '',
     Duration timeout = const Duration(seconds: 6),
   }) async {
     await disconnect(notify: false);
@@ -236,9 +237,12 @@ class LanCallSocketService {
       port: serverPort,
       path: '/api/v1/ws/call/$cleanRoom',
     );
-    final wsUri = baseUri.replace(
-      queryParameters: const <String, String>{'role': 'mobile', 'multi': '1'},
-    );
+    final queryParams = <String, String>{'role': 'mobile', 'multi': '1'};
+    final cleanAction = action.trim().toLowerCase();
+    if (cleanAction == 'create' || cleanAction == 'join') {
+      queryParams['action'] = cleanAction;
+    }
+    final wsUri = baseUri.replace(queryParameters: queryParams);
 
     final headers = <String, dynamic>{};
     if (apiKey.trim().isNotEmpty) {

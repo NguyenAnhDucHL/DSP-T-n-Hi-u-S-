@@ -65,8 +65,13 @@ class LanCallState {
 
   bool get isConnected => connectionStatus == LanCallConnectionStatus.connected;
   bool get isCloudRelayMode => transportMode == CallTransportMode.cloudRelay;
-  int get totalParticipants =>
-      isConnected ? (remotePeers.isEmpty ? 2 : remotePeers.length + 1) : 0;
+  bool get isWaitingForPeers =>
+      isConnected && isCloudRelayMode && remotePeers.isEmpty;
+  int get totalParticipants => isConnected
+      ? (isCloudRelayMode
+            ? remotePeers.length + 1
+            : (remotePeers.isEmpty ? 2 : remotePeers.length + 1))
+      : 0;
   bool get isBusy =>
       connectionStatus == LanCallConnectionStatus.discovering ||
       connectionStatus == LanCallConnectionStatus.connecting;

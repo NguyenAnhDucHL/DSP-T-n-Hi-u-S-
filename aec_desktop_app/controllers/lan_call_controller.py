@@ -7,7 +7,7 @@ from collections.abc import Callable
 from models.lan_call_models import LanCallMetrics
 from PyQt5.QtCore import QObject, pyqtSignal
 from services.audio_io_service import AudioIOService
-from services.cloud_call_transport import CloudRoomFullError
+from services.cloud_call_transport import CloudRoomJoinError
 from services.http_api_client import DEFAULT_CLOUD_DSP_URL
 from services.lan_call_service import LanCallService, get_local_lan_ips
 from views.backend_server_panel import BackendServerPanel
@@ -62,6 +62,7 @@ class LanCallController(QObject):
         self._status_signal.connect(self.view.set_status)
 
         self.view.toggle_server_requested.connect(self.handle_toggle_server)
+        self.view.join_cloud_requested.connect(self.handle_join_cloud_room)
         self.view.aec_toggled.connect(self.handle_aec_toggled)
         self.view.dsp_params_changed.connect(self.handle_dsp_params_changed)
         self.view.reset_filter_requested.connect(self.handle_reset_filter)
@@ -80,25 +81,26 @@ class LanCallController(QObject):
         cfg = self.view.get_lan_call_config(cloud_server_url=self._resolve_cloud_url())
         self.view.set_lan_addresses(get_local_lan_ips(), cfg.port)
 
-    def handle_toggle_server(self) -> None:
-        if self.service.is_running:
-            self.service.stop()
-            self.view.set_server_running(False)
-            self.view.set_status("Đã đóng phòng gọi.")
-            return
-
+    def _start_call_session(self, *, cloud_room_action: str) -> None:
         cloud_url = self._resolve_cloud_url()
         self.view.set_cloud_server_url(cloud_url)
         cfg = self.view.get_lan_call_config(cloud_server_url=cloud_url)
+        if cfg.transport_mode == "cloud_relay":
+            cfg.cloud_room_action = cloud_room_action
         try:
             ips, bound_port = self.service.start(cfg)
             if cfg.transport_mode != "cloud_relay":
                 self.view.set_lan_addresses(ips, bound_port)
             self.view.set_server_running(True)
-        except CloudRoomFullError as exc:
+        except CloudRoomJoinError as exc:
             self.view.set_server_running(False)
             self.view.set_status(str(exc))
-            self.view.show_warning("Phòng gọi Cloud đã đầy", str(exc))
+            title_map = {
+                "room_full": "Phòng gọi Cloud đã đầy",
+                "room_not_found": "Chưa có phòng gọi Cloud",
+                "room_already_exists": "Phòng gọi Cloud đã tồn tại",
+            }
+            self.view.show_warning(title_map.get(exc.code, "Không thể kết nối phòng Cloud"), str(exc))
         except Exception as exc:
             self.view.set_server_running(False)
             target = (
@@ -107,6 +109,22 @@ class LanCallController(QObject):
                 else f"cổng {cfg.port}"
             )
             self.view.set_status(f"Không mở được phòng tại {target}: {exc}")
+
+    def handle_toggle_server(self) -> None:
+        if self.service.is_running:
+            self.service.stop()
+            self.view.set_server_running(False)
+            self.view.set_status("Đã đóng phòng gọi.")
+            return
+        self._start_call_session(cloud_room_action="create")
+
+    def handle_join_cloud_room(self) -> None:
+        if self.service.is_running:
+            self.service.stop()
+            self.view.set_server_running(False)
+            self.view.set_status("Đã rời phòng gọi.")
+            return
+        self._start_call_session(cloud_room_action="join")
 
     def handle_aec_toggled(self, enabled: bool) -> None:
         self.service.update_live_config(enable_aec=enabled)

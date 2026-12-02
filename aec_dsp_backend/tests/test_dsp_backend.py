@@ -385,3 +385,62 @@ def test_websocket_call_relay_rejects_mobile_when_desktop_room_not_opened() -> N
                 joined = json.loads(ws_mobile.receive_bytes()[5:].decode("utf-8"))
                 assert joined["type"] == "relay_peer_joined"
                 assert joined["room_id"] == "NOHOST"
+
+
+def test_websocket_call_relay_create_and_join_parity_desktop_and_mobile() -> None:
+    """Cả Mobile và Desktop đều có thể tạo phòng (`action=create`) và vào phòng (`action=join`) bình đẳng."""
+    from aec_dsp_backend.streaming.call_relay import (
+        MSG_PEER_AUDIO_PCM,
+        PACKET_HEADER,
+        decode_peer_media_payload,
+    )
+
+    app = create_application(BackendSettings(enable_udp_discovery=False))
+    with TestClient(app) as client:
+        # 1. Desktop bấm "Vào phòng" khi chưa ai tạo -> bị chặn room_not_found giống Mobile
+        with client.websocket_connect(
+            "/api/v1/ws/call/EMPTY9?role=desktop&multi=1&action=join"
+        ) as ws_d0:
+            err = json.loads(ws_d0.receive_bytes()[5:].decode("utf-8"))
+            assert err["type"] == "room_not_found"
+
+        # 2. Mobile 1 tạo phòng MOBHOST thành công (không cần Desktop mở trước)
+        with client.websocket_connect(
+            "/api/v1/ws/call/MOBHOST?role=mobile&multi=1&action=create"
+        ) as ws_m1:
+            st = json.loads(ws_m1.receive_bytes()[5:].decode("utf-8"))
+            assert st["type"] == "relay_status"
+            assert st["room_created"] is True
+            assert st["peers"] == 1
+            m1_id = st["self_peer_id"]
+
+            # Tạo trùng mã phòng đang tồn tại -> báo room_already_exists
+            with client.websocket_connect(
+                "/api/v1/ws/call/MOBHOST?role=desktop&multi=1&action=create"
+            ) as ws_dup:
+                dup = json.loads(ws_dup.receive_bytes()[5:].decode("utf-8"))
+                assert dup["type"] == "room_already_exists"
+
+            # Mobile 2 và Desktop 1 cùng vào phòng do Mobile 1 tạo
+            with client.websocket_connect(
+                "/api/v1/ws/call/MOBHOST?role=mobile&multi=1&action=join"
+            ) as ws_m2:
+                j_m2 = json.loads(ws_m2.receive_bytes()[5:].decode("utf-8"))
+                j_m1 = json.loads(ws_m1.receive_bytes()[5:].decode("utf-8"))
+                assert j_m2["type"] == "relay_peer_joined" and j_m2["peers"] == 2
+                assert j_m1["type"] == "relay_peer_joined" and j_m1["peers"] == 2
+
+                with client.websocket_connect(
+                    "/api/v1/ws/call/MOBHOST?role=desktop&multi=1&action=join"
+                ) as ws_d1:
+                    j_d1 = json.loads(ws_d1.receive_bytes()[5:].decode("utf-8"))
+                    _ = ws_m1.receive_bytes()
+                    _ = ws_m2.receive_bytes()
+                    assert j_d1["type"] == "relay_peer_joined" and j_d1["peers"] == 3
+
+                    ws_m1.send_bytes(PACKET_HEADER.pack(0x01, 4) + b"\x11\x22\x33\x44")
+                    for target in (ws_m2, ws_d1):
+                        pkt = target.receive_bytes()
+                        assert pkt[0] == MSG_PEER_AUDIO_PCM
+                        sid, data = decode_peer_media_payload(pkt[5:])
+                        assert sid == m1_id and data == b"\x11\x22\x33\x44"

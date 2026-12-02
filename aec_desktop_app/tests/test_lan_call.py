@@ -826,6 +826,40 @@ def test_desktop_cloud_relay_rejects_and_warns_when_room_full() -> None:
             assert view.last_warning is not None
             assert "đầy" in view.last_warning[0].lower()
             assert "đã đủ 2 thiết bị" in view.last_warning[1]
+
+            # 3. Bấm "Vào Phòng Cloud" với mã chưa ai tạo -> cảnh báo room_not_found
+            view.last_warning = None
+            view.room_id_edit.setText("NOHOST9")
+            ctrl.handle_join_cloud_room()
+            assert service.is_running is False
+            assert view.last_warning is not None
+            assert "chưa được tạo" in view.last_warning[1].lower()
+
+        # 4. Mobile tạo phòng MOBHOST -> Desktop bấm "Vào Phòng Cloud" ghép nối thành công
+        mob_create_url = build_call_relay_ws_url(
+            base_url, "MOBHOST", role="mobile", multi_peer=True, action="create"
+        )
+        with ws_connect(mob_create_url, open_timeout=4.0) as ws_mob:
+            st = json.loads(ws_mob.recv(timeout=2.0)[5:].decode("utf-8"))
+            assert st["type"] == "relay_status" and st["room_created"] is True
+
+            # Bấm "Tạo Phòng Cloud" trùng mã đang có -> cảnh báo room_already_exists
+            view.last_warning = None
+            view.room_id_edit.setText("MOBHOST")
+            ctrl.handle_toggle_server()
+            assert service.is_running is False
+            assert view.last_warning is not None
+            assert "đã có người mở" in view.last_warning[1].lower()
+
+            # Bấm "Vào Phòng Cloud" -> vào phòng của Mobile tạo thành công!
+            ctrl.handle_join_cloud_room()
+            assert service.is_running is True
+            t_end = time.monotonic() + 2.0
+            while time.monotonic() < t_end and not service.get_metrics().connected:
+                time.sleep(0.02)
+            assert service.get_metrics().connected is True
+            ctrl.handle_toggle_server()
+            assert service.is_running is False
     finally:
         ctrl.shutdown()
         view.close()

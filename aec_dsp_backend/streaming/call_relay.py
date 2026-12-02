@@ -54,6 +54,12 @@ def normalize_role(raw_role: str) -> str:
     return cleaned if cleaned in _VALID_ROLES else "peer"
 
 
+def normalize_action(raw_action: str) -> str:
+    """Chuẩn hóa hành động kết nối phòng Cloud (`create` / `join` / `auto`)."""
+    cleaned = raw_action.strip().lower()
+    return cleaned if cleaned in {"create", "join", "auto"} else "auto"
+
+
 def encode_relay_control_packet(payload: Mapping[str, object]) -> bytes:
     """Đóng gói bản tin điều khiển JSON vào đúng khung nhị phân `0x03` dùng chung với LAN Call."""
     raw = json.dumps(dict(payload), ensure_ascii=False).encode("utf-8")
@@ -109,19 +115,34 @@ class CallRelayHub:
         websocket: WebSocket,
         *,
         role: str = "peer",
+        action: str = "auto",
         require_host: bool = False,
         multi_peer: bool = False,
     ) -> tuple[RelayPeer | None, list[RelayPeer], str | None]:
-        """Tham gia phòng họp; trả về `(peer_moi, danh_sach_peer_khac, error_code)`.
+        """Tham gia hoặc tạo phòng họp; trả về `(peer_moi, danh_sach_peer_khac, error_code)`.
 
-        - Khi `require_host=True` (vai trò `mobile`), chỉ cho phép vào phòng đã có ít nhất
-          1 thiết bị `desktop` mở sẵn; nếu chưa có thì trả `"room_not_found"`.
-        - Nếu phòng đã đủ `max_peers_per_room` thiết bị, trả `"room_full"`.
+        - `action="create"`: cho phép mọi thiết bị (Desktop hoặc Mobile) tạo phòng mới;
+          nếu phòng đã tồn tại sẽ trả `"room_already_exists"` (hoặc `"room_full"` nếu đủ chỗ).
+        - `action="join"`: vào phòng đã có người tạo trước (bất kể Desktop hay Mobile tạo);
+          nếu phòng chưa tồn tại trả `"room_not_found"`, nếu đầy trả `"room_full"`.
+        - `action="auto"` (tương thích ngược client cũ): khi `require_host=True` yêu cầu
+          có sẵn thiết bị `desktop`, ngược lại tự tạo hoặc vào phòng.
         """
         clean_role = normalize_role(role)
+        clean_action = normalize_action(action)
         async with self._lock:
             existing = self._rooms.get(room_id)
-            if require_host:
+            if clean_action == "create":
+                if existing:
+                    if len(existing) >= self._max_peers:
+                        return None, [], "room_full"
+                    return None, [], "room_already_exists"
+                peers = self._rooms.setdefault(room_id, [])
+            elif clean_action == "join":
+                if not existing:
+                    return None, [], "room_not_found"
+                peers = existing
+            elif require_host:
                 if not existing or not any(p.role == "desktop" for p in existing):
                     return None, [], "room_not_found"
                 peers = existing

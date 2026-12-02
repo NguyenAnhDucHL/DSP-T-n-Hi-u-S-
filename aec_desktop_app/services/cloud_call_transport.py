@@ -30,8 +30,19 @@ from services.lan_call_protocol import (
 _ROOM_ID_RE = re.compile(r"^[A-Z0-9_-]{2,32}$")
 
 
-class CloudRoomFullError(RuntimeError):
+class CloudRoomJoinError(RuntimeError):
+    """Ngoại lệ khi máy chủ Cloud từ chối tạo/vào phòng (`room_full`, `room_not_found`, `room_already_exists`)."""
+
+    def __init__(self, message: str, *, code: str = "room_error") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class CloudRoomFullError(CloudRoomJoinError):
     """Ngoại lệ khi phòng gọi Cloud đã đạt tối đa số thiết bị cho phép."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, code="room_full")
 
 
 def normalize_cloud_room_id(raw_room_id: str) -> str:
@@ -50,12 +61,18 @@ def build_call_relay_ws_url(
     *,
     role: str = "desktop",
     multi_peer: bool = True,
+    action: str = "",
 ) -> str:
-    """Tạo URL WebSocket `/api/v1/ws/call/{room_id}?role=...&multi=1` bảo toàn subpath reverse-proxy."""
+    """Tạo URL WebSocket `/api/v1/ws/call/{room_id}?role=...&multi=1&action=...` bảo toàn subpath reverse-proxy."""
     clean_room = normalize_cloud_room_id(room_id)
     base_ws = HttpApiClient(base_url=server_url).build_ws_url(f"/api/v1/ws/call/{clean_room}")
-    suffix = "&multi=1" if multi_peer else ""
-    return f"{base_ws}?role={role}{suffix}"
+    params = [f"role={role}"]
+    if multi_peer:
+        params.append("multi=1")
+    clean_action = action.strip().lower()
+    if clean_action in {"create", "join"}:
+        params.append(f"action={clean_action}")
+    return f"{base_ws}?{'&'.join(params)}"
 
 
 class CloudRelayPeerTransport:
@@ -130,6 +147,7 @@ class CloudRelayPeerTransport:
         server_url: str,
         room_id: str,
         api_key: str = "",
+        action: str = "auto",
         open_timeout_s: float = 6.0,
     ) -> str:
         from websockets.sync.client import connect as ws_connect
@@ -138,7 +156,13 @@ class CloudRelayPeerTransport:
         self._stop_event.clear()
 
         clean_room = normalize_cloud_room_id(room_id)
-        ws_url = build_call_relay_ws_url(server_url, clean_room, role="desktop", multi_peer=True)
+        ws_url = build_call_relay_ws_url(
+            server_url,
+            clean_room,
+            role="desktop",
+            multi_peer=True,
+            action=action,
+        )
         headers = {"Token": api_key.strip()} if api_key.strip() else {}
 
         ws = ws_connect(
@@ -148,7 +172,7 @@ class CloudRelayPeerTransport:
             max_size=1024 * 1024,
         )
 
-        # Kiểm tra gói bắt tay đầu tiên từ server để chặn & báo ngay nếu phòng đã đủ 8 thiết bị
+        # Kiểm tra gói bắt tay đầu tiên để chặn & cảnh báo ngay khi phòng đầy / chưa tạo / đã tồn tại
         initial_packet: bytes | None = None
         try:
             raw_first = ws.recv(timeout=min(open_timeout_s, 4.0))
@@ -161,7 +185,9 @@ class CloudRelayPeerTransport:
                 ws.close()
             except Exception:
                 pass
-            raise RuntimeError(f"Máy chủ Cloud đóng kết nối ngay khi vào phòng #{clean_room}: {exc}") from exc
+            raise RuntimeError(
+                f"Máy chủ Cloud đóng kết nối ngay khi vào phòng #{clean_room}: {exc}"
+            ) from exc
 
         if initial_packet is not None and len(initial_packet) >= HEADER_STRUCT.size:
             mtype, plen = HEADER_STRUCT.unpack(initial_packet[: HEADER_STRUCT.size])
@@ -178,18 +204,30 @@ class CloudRelayPeerTransport:
                     )
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     ctrl = None
-                if isinstance(ctrl, dict) and str(ctrl.get("type", "")) == "room_full":
-                    detail = str(
-                        ctrl.get("detail")
-                        or f"Phòng gọi Cloud #{clean_room} đã đầy (tối đa 8 thiết bị)."
-                    )
-                    self._last_disconnect_reason = detail
-                    try:
-                        ws.close()
-                    except Exception:
-                        pass
-                    self._emit_status(detail)
-                    raise CloudRoomFullError(detail)
+                if isinstance(ctrl, dict):
+                    err_code = str(ctrl.get("type", ""))
+                    if err_code in {"room_full", "room_not_found", "room_already_exists"}:
+                        fallback_map = {
+                            "room_full": f"Phòng gọi Cloud #{clean_room} đã đầy (tối đa 8 thiết bị).",
+                            "room_not_found": (
+                                f"Phòng gọi Cloud #{clean_room} chưa được tạo. "
+                                "Hãy bấm 'Tạo Phòng Cloud' trước rồi thử lại."
+                            ),
+                            "room_already_exists": (
+                                f"Phòng gọi Cloud #{clean_room} đã có người mở. "
+                                "Hãy bấm 'Vào Phòng Cloud' để tham gia hoặc đổi mã phòng."
+                            ),
+                        }
+                        detail = str(ctrl.get("detail") or fallback_map[err_code])
+                        self._last_disconnect_reason = detail
+                        try:
+                            ws.close()
+                        except Exception:
+                            pass
+                        self._emit_status(detail)
+                        if err_code == "room_full":
+                            raise CloudRoomFullError(detail)
+                        raise CloudRoomJoinError(detail, code=err_code)
 
         with self._ws_lock:
             self._ws = ws

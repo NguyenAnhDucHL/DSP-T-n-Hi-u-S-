@@ -26,6 +26,7 @@ from aec_dsp_backend.streaming.call_relay import (
     RelayPeer,
     encode_peer_media_packet,
     encode_relay_control_packet,
+    normalize_action,
     normalize_role,
     normalize_room_id,
 )
@@ -169,6 +170,7 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
         websocket.app.state.call_relay_hub = hub
 
     role = normalize_role(websocket.query_params.get("role", "peer"))
+    action = normalize_action(websocket.query_params.get("action", "auto"))
     multi_peer = websocket.query_params.get("multi", "0").strip().lower() in {"1", "true", "yes"}
     await websocket.accept()
 
@@ -176,7 +178,8 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
         clean_room,
         websocket,
         role=role,
-        require_host=(role == "mobile"),
+        action=action,
+        require_host=(action == "auto" and role == "mobile"),
         multi_peer=multi_peer,
     )
     if peer is None:
@@ -186,8 +189,17 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
                 "type": "room_not_found",
                 "room_id": clean_room,
                 "detail": (
-                    f"Phòng gọi Cloud #{clean_room} chưa được mở trên Desktop. "
-                    "Hãy bấm 'Mở Phòng Cloud Relay' trên máy tính trước rồi thử lại."
+                    f"Phòng gọi Cloud #{clean_room} chưa được tạo. "
+                    "Hãy bấm 'Tạo phòng Cloud' trên một thiết bị trước rồi thử lại."
+                ),
+            }
+        elif join_error == "room_already_exists":
+            err_payload = {
+                "type": "room_already_exists",
+                "room_id": clean_room,
+                "detail": (
+                    f"Phòng gọi Cloud #{clean_room} đã có người mở. "
+                    "Hãy bấm 'Vào phòng Cloud' để tham gia hoặc nhập mã phòng khác."
                 ),
             }
         else:
@@ -215,6 +227,7 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
                         "self_peer_id": peer.peer_id,
                         "peers": 1,
                         "max_peers": hub.max_peers_per_room,
+                        "room_created": True,
                         "peer_connected": False,
                         "peer_list": [],
                     }

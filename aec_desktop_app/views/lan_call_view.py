@@ -53,6 +53,7 @@ class LanCallView(QWidget):
     """Tab giao diện gọi Video/Thoại LAN 2 chiều có công tắc Bật/Tắt AEC nóng."""
 
     toggle_server_requested = pyqtSignal()
+    join_cloud_requested = pyqtSignal()
     aec_toggled = pyqtSignal(bool)
     dsp_params_changed = pyqtSignal()
     reset_filter_requested = pyqtSignal()
@@ -158,6 +159,12 @@ class LanCallView(QWidget):
         set_variant(self.btn_server, "primary", size="lg")
         self.btn_server.clicked.connect(self.toggle_server_requested.emit)
         net_form.addRow(self.btn_server)
+
+        self.btn_cloud_join = QPushButton("Vào Phòng Cloud")
+        set_variant(self.btn_cloud_join, "accent", size="lg")
+        self.btn_cloud_join.clicked.connect(self.join_cloud_requested.emit)
+        self.btn_cloud_join.setVisible(False)
+        net_form.addRow(self.btn_cloud_join)
 
         self.lbl_conn_status = QLabel("Chưa mở phòng gọi. Bấm 'Mở Phòng Gọi LAN' để bắt đầu.")
         configure_wrapping_label(self.lbl_conn_status)
@@ -371,10 +378,11 @@ class LanCallView(QWidget):
 
         if not self._server_running:
             self.btn_server.setText(
-                "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
+                "Tạo Phòng Cloud" if is_cloud else "Mở Phòng Gọi LAN"
             )
+            self.btn_cloud_join.setVisible(is_cloud)
             self.lbl_conn_status.setText(
-                f"Chưa mở phòng gọi. Nhập mã phòng ({room_code}) rồi bấm 'Mở Phòng Cloud Relay' để bắt đầu."
+                f"Chưa vào phòng Cloud #{room_code}. Bấm 'Tạo Phòng Cloud' để mở phòng mới hoặc 'Vào Phòng Cloud' để tham gia phòng đã có."
                 if is_cloud
                 else "Chưa mở phòng gọi. Bấm 'Mở Phòng Gọi LAN' để bắt đầu."
             )
@@ -386,9 +394,9 @@ class LanCallView(QWidget):
             )
             self.remote_video_lbl.setPixmap(QPixmap())
             self.remote_video_lbl.setText(
-                "Chờ hình ảnh từ điện thoại...\n\n"
-                "Trên ứng dụng AEC Mobile Studio (4G/5G hoặc Wi-Fi khác):\n"
-                f"Chọn tab 'Gọi LAN' → 'Cloud (Khác mạng)' → nhập mã '{room_code}' để kết nối Video & Thoại."
+                "Phòng họp Cloud Relay nhiều người (tối đa 8 máy)\n\n"
+                f"Bấm 'Tạo Phòng Cloud' để mở phòng #{room_code}, hoặc 'Vào Phòng Cloud'\n"
+                "để tham gia phòng đã được tạo từ Windows, Mac, iPhone hay Android."
                 if is_cloud
                 else "Chờ hình ảnh từ điện thoại...\n\n"
                 "Mở tab 'Gọi LAN' trên ứng dụng AEC Mobile Studio (Android/iOS)\n"
@@ -538,24 +546,25 @@ class LanCallView(QWidget):
             self._peer_video_enabled = True
             self._call_started_at = None
             self.remote_video_grid.clear_all_peers()
+            self.btn_cloud_join.setVisible(False)
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText(
                 "Đang mở Webcam Desktop..." if self._video_enabled else "Camera Desktop đang TẮT"
             )
             self.btn_server.setText(
-                "Đóng Phòng Cloud Relay" if is_cloud else "Ngắt Phòng Gọi LAN"
+                "Rời / Đóng Phòng Cloud" if is_cloud else "Ngắt Phòng Gọi LAN"
             )
             set_variant(self.btn_server, "danger", size="lg")
             if is_cloud:
                 self._set_call_banner(
-                    f"● Phòng Cloud #{room_code} đã mở — Chờ điện thoại nhập mã phòng...",
+                    f"● Phòng Cloud #{room_code} đã mở — Chờ thành viên khác nhập mã phòng...",
                     "#6D28D9",
                 )
                 self.remote_video_lbl.setPixmap(QPixmap())
                 self.remote_video_lbl.setText(
-                    f"Phòng gọi Cloud Relay #{room_code} đã sẵn sàng\n\n"
-                    "Trên ứng dụng AEC Mobile Studio (có thể dùng 4G/5G hoặc Wi-Fi khác):\n"
-                    f"Chọn tab 'Gọi LAN' → chuyển sang 'Cloud (Khác mạng)' → nhập mã '{room_code}' → Kết nối."
+                    f"Phòng gọi Cloud Relay #{room_code} đã sẵn sàng (tối đa 8 máy)\n\n"
+                    "Trên Windows, Mac, iPhone hoặc Android (4G/5G hoặc Wi-Fi khác):\n"
+                    f"Chọn chế độ 'Cloud (Khác mạng)' → nhập mã '{room_code}' → bấm 'Vào Phòng Cloud'."
                 )
             else:
                 self._set_call_banner(
@@ -573,13 +582,19 @@ class LanCallView(QWidget):
             self._call_started_at = None
             self.remote_video_grid.clear_all_peers()
             self.btn_server.setText(
-                "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
+                "Tạo Phòng Cloud" if is_cloud else "Mở Phòng Gọi LAN"
             )
+            self.btn_cloud_join.setVisible(is_cloud)
             set_variant(self.btn_server, "primary", size="lg")
-            self._set_call_banner("● Phòng gọi đang đóng", "#334155")
+            self._set_call_banner(
+                "● Phòng gọi Cloud Relay đang đóng" if is_cloud else "● Phòng gọi LAN đang đóng",
+                "#334155",
+            )
             self.remote_video_lbl.setPixmap(QPixmap())
             self.remote_video_lbl.setText(
-                "Phòng gọi đã đóng.\nBấm mở phòng (LAN hoặc Cloud Relay) để nhận kết nối từ điện thoại."
+                "Phòng gọi đã đóng.\nBấm 'Tạo Phòng Cloud' hoặc 'Vào Phòng Cloud' để bắt đầu gọi nhiều người."
+                if is_cloud
+                else "Phòng gọi đã đóng.\nBấm mở phòng (LAN hoặc Cloud Relay) để nhận kết nối từ điện thoại."
             )
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText("Camera đang tắt")

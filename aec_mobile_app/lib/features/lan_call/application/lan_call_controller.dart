@@ -54,6 +54,7 @@ class LanCallController extends ChangeNotifier {
   double _lastLocalMicDb = -60.0;
   double _lastRemoteAudioDb = -60.0;
   bool _awaitingCloudHandshake = false;
+  bool _isCloudRoomHost = false;
 
   void _handleMixedRemoteAudio(Uint8List mixedPcm) {
     _lastRemoteAudioDb = computePcm16RmsDb(mixedPcm);
@@ -147,15 +148,24 @@ class LanCallController extends ChangeNotifier {
             ? _mergePeerRoster(_state.remotePeers, jsonMap, replaceAll: true)
             : (Map<String, RemotePeerParticipant>.of(_state.remotePeers)
                 ..remove(leftId));
-        final hasDesktopHost = jsonMap['has_desktop_host'] != false;
-        if (nextPeers.isEmpty || !hasDesktopHost) {
+        if (nextPeers.isEmpty) {
+          if (_isCloudRoomHost && _state.isCloudRelayMode) {
+            _audioMixer.clear();
+            _state = _state.copyWith(
+              peerTelemetry: const PeerTelemetry(),
+              remotePeers: const <String, RemotePeerParticipant>{},
+              clearRemoteVideo: true,
+              statusMessage:
+                  'Tất cả thành viên khác đã rời phòng Cloud #${_state.roomId} — phòng vẫn mở để chờ người mới.',
+            );
+            notifyListeners();
+            return;
+          }
           _stopLocalMediaAndTimers();
           unawaited(_socket.disconnect(notify: false));
           _state = _state.copyWith(
             connectionStatus: LanCallConnectionStatus.idle,
-            statusMessage: !hasDesktopHost
-                ? 'Máy chủ Desktop đã đóng phòng gọi Cloud.'
-                : 'Tất cả thành viên đã rời phòng gọi Cloud.',
+            statusMessage: 'Tất cả thành viên khác đã rời phòng gọi Cloud.',
             peerTelemetry: const PeerTelemetry(),
             remotePeers: const <String, RemotePeerParticipant>{},
             clearRemoteVideo: true,
@@ -176,12 +186,18 @@ class LanCallController extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      if (msgType == 'room_full' || msgType == 'room_not_found') {
+      if (msgType == 'room_full' ||
+          msgType == 'room_not_found' ||
+          msgType == 'room_already_exists') {
         _stopLocalMediaAndTimers();
         unawaited(_socket.disconnect(notify: false));
-        final fallback = msgType == 'room_not_found'
-            ? 'Phòng gọi Cloud #${_state.roomId} chưa được mở trên Desktop.'
-            : 'Phòng gọi Cloud đã đầy.';
+        final fallback = switch (msgType) {
+          'room_not_found' =>
+            'Phòng gọi Cloud #${_state.roomId} chưa được tạo. Hãy bấm "Tạo phòng Cloud" trước.',
+          'room_already_exists' =>
+            'Phòng gọi Cloud #${_state.roomId} đã có người mở. Hãy bấm "Vào phòng Cloud".',
+          _ => 'Phòng gọi Cloud đã đầy.',
+        };
         final rawDetail = jsonMap['detail']?.toString().trim() ?? '';
         final detail = rawDetail.isNotEmpty ? rawDetail : fallback;
         _state = _state.copyWith(
@@ -197,13 +213,13 @@ class LanCallController extends ChangeNotifier {
         return;
       }
       if (msgType == 'relay_status') {
-        if (jsonMap['peer_connected'] != true) {
+        if (!_isCloudRoomHost && jsonMap['peer_connected'] != true) {
           _stopLocalMediaAndTimers();
           unawaited(_socket.disconnect(notify: false));
           final room = jsonMap['room_id']?.toString() ?? _state.roomId;
           final detail =
-              'Phòng gọi Cloud #$room chưa được mở trên Desktop. '
-              'Hãy bấm "Mở Phòng Cloud Relay" trên máy tính trước rồi thử lại.';
+              'Phòng gọi Cloud #$room chưa được tạo. '
+              'Hãy bấm "Tạo phòng Cloud" trên một thiết bị trước rồi thử lại.';
           _state = _state.copyWith(
             connectionStatus: LanCallConnectionStatus.idle,
             statusMessage: detail,
@@ -225,7 +241,7 @@ class LanCallController extends ChangeNotifier {
           remotePeers: nextPeers,
           statusMessage: nextPeers.length >= 2
               ? 'Phòng Cloud #$room hiện có ${nextPeers.length + 1} thiết bị đang gọi!'
-              : 'Đã ghép cặp Video & Thoại với Desktop trong phòng Cloud #$room!',
+              : 'Đã ghép cặp Video & Thoại trong phòng Cloud #$room (${nextPeers.length + 1} thiết bị)!',
         );
         notifyListeners();
         return;
@@ -340,12 +356,21 @@ class LanCallController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> createCloudRoom({String? roomIdOverride}) {
+    return connectAndStartCall(
+      roomIdOverride: roomIdOverride,
+      createRoom: true,
+    );
+  }
+
   Future<void> connectAndStartCall({
     String? hostOverride,
     int? portOverride,
     String? roomIdOverride,
+    bool createRoom = false,
   }) async {
     final isCloud = _state.isCloudRelayMode;
+    _isCloudRoomHost = isCloud && createRoom;
     var connectedTargetLabel = '';
     var initialPeers = <String, RemotePeerParticipant>{};
 
@@ -374,7 +399,9 @@ class LanCallController extends ChangeNotifier {
         roomId: cleanRoom,
         cloudServerUrl: serverUrl,
         connectionStatus: LanCallConnectionStatus.connecting,
-        statusMessage: 'Đang kiểm tra phòng gọi Cloud #$cleanRoom trên Desktop...',
+        statusMessage: createRoom
+            ? 'Đang tạo phòng gọi Cloud #$cleanRoom...'
+            : 'Đang kiểm tra và vào phòng gọi Cloud #$cleanRoom...',
         clearError: true,
       );
       notifyListeners();
@@ -388,6 +415,7 @@ class LanCallController extends ChangeNotifier {
           final msgType = map['type']?.toString() ?? '';
           if (msgType == 'relay_peer_joined' ||
               msgType == 'room_not_found' ||
+              msgType == 'room_already_exists' ||
               msgType == 'room_full' ||
               msgType == 'relay_status') {
             if (!handshake.isCompleted) {
@@ -409,6 +437,7 @@ class LanCallController extends ChangeNotifier {
           serverPort: _config.defaultDspApiPort,
           roomId: cleanRoom,
           apiKey: _config.dspApiKey,
+          action: createRoom ? 'create' : 'join',
         );
 
         final firstMsg = await handshake.future.timeout(
@@ -421,20 +450,27 @@ class LanCallController extends ChangeNotifier {
         );
         final msgType = firstMsg['type']?.toString() ?? '';
         final peerConnected = firstMsg['peer_connected'] == true;
-        final joinedOk =
-            msgType == 'relay_peer_joined' ||
-            (msgType == 'relay_status' && peerConnected);
+        final joinedOk = createRoom
+            ? (msgType == 'relay_status' || msgType == 'relay_peer_joined')
+            : (msgType == 'relay_peer_joined' ||
+                  (msgType == 'relay_status' && peerConnected));
 
         if (!joinedOk) {
+          _isCloudRoomHost = false;
           await _socket.disconnect(notify: false);
           final rawDetail = firstMsg['detail']?.toString().trim() ?? '';
           final String rejectDetail;
           if (msgType == 'room_not_found' ||
-              (msgType == 'relay_status' && !peerConnected)) {
+              (!createRoom && msgType == 'relay_status' && !peerConnected)) {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
-                : 'Phòng gọi Cloud #$cleanRoom chưa được mở trên Desktop. '
-                    'Hãy bấm "Mở Phòng Cloud Relay" trên máy tính trước rồi thử lại.';
+                : 'Phòng gọi Cloud #$cleanRoom chưa được tạo. '
+                    'Hãy bấm "Tạo phòng Cloud" trên một thiết bị trước rồi thử lại.';
+          } else if (msgType == 'room_already_exists') {
+            rejectDetail = rawDetail.isNotEmpty
+                ? rawDetail
+                : 'Phòng gọi Cloud #$cleanRoom đã có người mở. '
+                    'Hãy bấm "Vào phòng Cloud" để tham gia hoặc nhập mã phòng khác.';
           } else if (msgType == 'room_full') {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
@@ -442,7 +478,7 @@ class LanCallController extends ChangeNotifier {
           } else {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
-                : 'Không thể vào phòng gọi Cloud #$cleanRoom.';
+                : 'Không thể kết nối phòng gọi Cloud #$cleanRoom.';
           }
           _state = _state.copyWith(
             connectionStatus: LanCallConnectionStatus.idle,
@@ -456,12 +492,15 @@ class LanCallController extends ChangeNotifier {
           notifyListeners();
           return;
         }
-        initialPeers = _mergePeerRoster(
-          const <String, RemotePeerParticipant>{},
-          firstMsg,
-        );
+        initialPeers = msgType == 'relay_peer_joined'
+            ? _mergePeerRoster(
+                const <String, RemotePeerParticipant>{},
+                firstMsg,
+              )
+            : const <String, RemotePeerParticipant>{};
         connectedTargetLabel = 'phòng Cloud #$cleanRoom';
       } catch (exc) {
+        _isCloudRoomHost = false;
         await _socket.disconnect(notify: false);
         _state = _state.copyWith(
           connectionStatus: LanCallConnectionStatus.idle,
@@ -554,15 +593,19 @@ class LanCallController extends ChangeNotifier {
 
     _state = _state.copyWith(
       connectionStatus: LanCallConnectionStatus.connected,
-      remotePeers: initialPeers.isNotEmpty
+      remotePeers: isCloud
           ? initialPeers
-          : const <String, RemotePeerParticipant>{
-              'lan': RemotePeerParticipant(peerId: 'lan', role: 'desktop'),
-            },
+          : (initialPeers.isNotEmpty
+                ? initialPeers
+                : const <String, RemotePeerParticipant>{
+                    'lan': RemotePeerParticipant(peerId: 'lan', role: 'desktop'),
+                  }),
       statusMessage: isCloud
-          ? (initialPeers.length >= 2
-                ? 'Đã vào $connectedTargetLabel (${initialPeers.length + 1} thiết bị đang gọi)!'
-                : 'Đã ghép cặp Video & Thoại với Desktop trong $connectedTargetLabel!')
+          ? (initialPeers.isEmpty
+                ? 'Đã tạo $connectedTargetLabel (1/8 máy) — chờ Windows, Mac hoặc điện thoại khác vào phòng...'
+                : (initialPeers.length >= 2
+                      ? 'Đã vào $connectedTargetLabel (${initialPeers.length + 1} thiết bị đang gọi)!'
+                      : 'Đã ghép cặp Video & Thoại trong $connectedTargetLabel!'))
           : 'Đã kết nối Video & Thoại với $connectedTargetLabel!',
       errorMessage: mediaWarning,
       clearError: mediaWarning == null,
@@ -571,6 +614,7 @@ class LanCallController extends ChangeNotifier {
   }
 
   Future<void> disconnectCall() async {
+    _isCloudRoomHost = false;
     _stopLocalMediaAndTimers();
     await _socket.disconnect(notify: false, sendBye: !_state.isCloudRelayMode);
     _state = _state.copyWith(

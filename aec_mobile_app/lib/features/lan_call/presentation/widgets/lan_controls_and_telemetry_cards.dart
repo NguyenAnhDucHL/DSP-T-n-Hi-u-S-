@@ -36,23 +36,29 @@ class LanLiveControlsCard extends StatelessWidget {
                   ),
                 ),
                 StatusBadge(
-                  label: s.isConnected
-                      ? (s.isCloudRelayMode
-                            ? (s.remotePeers.length >= 2
-                                  ? 'PHÒNG · ${s.totalParticipants} MÁY'
-                                  : 'ĐANG GỌI CLOUD')
-                            : 'ĐANG GỌI LAN')
-                      : 'CHỜ KẾT NỐI',
-                  color: s.isConnected
-                      ? AppColors.stateSuccess
-                      : AppColors.textMuted,
-                  icon: s.isConnected
-                      ? (s.isCloudRelayMode
-                            ? (s.remotePeers.length >= 2
-                                  ? Icons.groups
-                                  : Icons.cloud_done)
-                            : Icons.call)
-                      : Icons.call_end,
+                  label: s.isWaitingForPeers
+                      ? 'CHỜ THÀNH VIÊN (1/8)'
+                      : (s.isConnected
+                            ? (s.isCloudRelayMode
+                                  ? (s.remotePeers.length >= 2
+                                        ? 'PHÒNG · ${s.totalParticipants} MÁY'
+                                        : 'ĐANG GỌI CLOUD')
+                                  : 'ĐANG GỌI LAN')
+                            : 'CHỜ KẾT NỐI'),
+                  color: s.isWaitingForPeers
+                      ? AppColors.brandPrimary
+                      : (s.isConnected
+                            ? AppColors.stateSuccess
+                            : AppColors.textMuted),
+                  icon: s.isWaitingForPeers
+                      ? Icons.meeting_room
+                      : (s.isConnected
+                            ? (s.isCloudRelayMode
+                                  ? (s.remotePeers.length >= 2
+                                        ? Icons.groups
+                                        : Icons.cloud_done)
+                                  : Icons.call)
+                            : Icons.call_end),
                 ),
               ],
             ),
@@ -159,18 +165,20 @@ class LanTelemetryCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             _buildLevelRow(
-              'Loa nhận từ Desktop',
+              'Loa nhận từ phòng gọi',
               s.remoteAudioDb,
               AppColors.waveFar,
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              s.isConnected && s.remotePeers.length >= 2
-                  ? 'Phòng họp ${s.totalParticipants} thiết bị: '
-                        '${s.remotePeers.values.map((p) => p.displayName).join(", ")}'
-                  : 'Đầu Desktop: ${s.isConnected ? (s.peerTelemetry.platform.isEmpty ? "Desktop Python" : s.peerTelemetry.platform) : "Chưa kết nối"} '
-                        '· AEC: ${s.isConnected ? (s.peerTelemetry.aecEnabled ? "BẬT" : "TẮT") : "—"} '
-                        '· ERLE: ${s.isConnected ? "${s.peerTelemetry.erleDb.toStringAsFixed(1)} dB" : "—"}',
+              s.isWaitingForPeers
+                  ? 'Phòng Cloud #${s.roomId} đang mở (1/8 máy) — chờ thiết bị khác tham gia...'
+                  : (s.isConnected && s.remotePeers.length >= 2
+                        ? 'Phòng họp ${s.totalParticipants} thiết bị: '
+                              '${s.remotePeers.values.map((p) => p.displayName).join(", ")}'
+                        : 'Đối phương: ${s.isConnected ? (s.peerTelemetry.platform.isEmpty ? "Đang kết nối" : s.peerTelemetry.platform) : "Chưa kết nối"} '
+                              '· AEC: ${s.isConnected ? (s.peerTelemetry.aecEnabled ? "BẬT" : "TẮT") : "—"} '
+                              '· ERLE: ${s.isConnected ? "${s.peerTelemetry.erleDb.toStringAsFixed(1)} dB" : "—"}'),
               style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary,
