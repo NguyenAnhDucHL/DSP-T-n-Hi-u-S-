@@ -25,7 +25,7 @@ class _AppShellState extends State<AppShell> {
       case 1:
         return 'Hardware AEC (Android / iOS Native)';
       default:
-        return 'Gọi Video & Thoại LAN 2 chiều (Desktop ↔ Mobile)';
+        return 'Phòng gọi Video & Thoại (LAN / Cloud · tối đa 8 máy)';
     }
   }
 

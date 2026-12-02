@@ -7,6 +7,7 @@ import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_controls_and_telemetry_cards.dart';
+import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_fullscreen_call_page.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_video_stage.dart';
 import 'package:aec_mobile_app/shared/widgets/app_error_banner.dart';
 
@@ -87,7 +88,17 @@ class _LanCallScreenState extends State<LanCallScreen> {
               AppErrorBanner(message: s.errorMessage!),
               const SizedBox(height: AppSpacing.md),
             ],
-            LanVideoStage(state: s),
+            LanVideoStage(
+              state: s,
+              onToggleFullscreen: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        LanFullscreenCallPage(controller: widget.controller),
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: AppSpacing.md),
             LanLiveControlsCard(state: s, controller: widget.controller),
             const SizedBox(height: AppSpacing.md),

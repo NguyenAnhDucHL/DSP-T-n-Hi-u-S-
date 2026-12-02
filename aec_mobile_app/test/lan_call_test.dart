@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:aec_mobile_app/app/app.dart';
@@ -713,6 +713,102 @@ void main() {
         await activeWs?.close();
         await httpServer.close(force: true);
       }
+    });
+
+    testWidgets('Khung PiP camera bản thân kéo thả tự do và tự hít về góc gần nhất',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 390,
+              child: LanVideoStage(state: LanCallState()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final pipFinder = find.byKey(const ValueKey<String>('draggable_self_pip'));
+      expect(pipFinder, findsOneWidget);
+      final initialTopLeft = tester.getTopLeft(pipFinder);
+      // Mặc định nằm ở góc dưới phải
+      expect(initialTopLeft.dx, greaterThan(200));
+      expect(initialTopLeft.dy, greaterThan(120));
+
+      // Kéo sang góc trên trái rồi thả -> tự hít gọn về góc trên trái
+      await tester.drag(pipFinder, const Offset(-260, -140));
+      await tester.pumpAndSettle();
+
+      final snappedTopLeft = tester.getTopLeft(pipFinder);
+      expect(snappedTopLeft.dx, lessThan(40));
+      expect(snappedTopLeft.dy, lessThan(80));
+    });
+
+    testWidgets('Phòng 8 người hiển thị lưới 2×4 kiểu Meet/Teams, chạm để ghim Tiêu điểm và mở Toàn màn hình',
+        (tester) async {
+      final sevenPeers = <String, RemotePeerParticipant>{
+        for (var i = 1; i <= 7; i++)
+          'p$i': RemotePeerParticipant(
+            peerId: 'p$i',
+            role: i <= 2 ? 'desktop' : 'mobile',
+            telemetry: PeerTelemetry(
+              platform: i <= 2 ? 'Windows PC $i' : 'Mobile $i',
+              aecEnabled: i.isOdd,
+              videoEnabled: false,
+            ),
+          ),
+      };
+      final eightPersonState = LanCallState(
+        connectionStatus: LanCallConnectionStatus.connected,
+        transportMode: CallTransportMode.cloudRelay,
+        roomId: 'MEET8',
+        remotePeers: sevenPeers,
+      );
+
+      var fullscreenTapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SizedBox(
+                width: 390,
+                child: LanVideoStage(
+                  state: eightPersonState,
+                  onToggleFullscreen: () => fullscreenTapped = true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 8 người trong phòng: 7 đối phương + ô "Bạn (Mobile)"
+      expect(find.text('8 máy trong phòng'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('conference_tile_p1')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('conference_tile_p7')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('conference_tile___self__')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('conference_spotlight_filmstrip')), findsNothing);
+
+      // Chạm vào ô p3 -> chuyển ngay sang chế độ Tiêu điểm (Spotlight) kèm dải phim cuộn ngang
+      await tester.tap(find.byKey(const ValueKey<String>('conference_tile_p3')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey<String>('conference_spotlight_filmstrip')), findsOneWidget);
+      expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
+
+      // Bấm nút chuyển bố cục -> quay về chế độ Lưới 8 ô
+      await tester.tap(find.byKey(const ValueKey<String>('conference_layout_toggle')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey<String>('conference_spotlight_filmstrip')), findsNothing);
+      expect(find.byIcon(Icons.view_carousel_rounded), findsOneWidget);
+
+      // Bấm nút Toàn màn hình -> kích hoạt callback
+      await tester.tap(find.byKey(const ValueKey<String>('conference_fullscreen_toggle')));
+      await tester.pump();
+      expect(fullscreenTapped, isTrue);
     });
   });
 }
