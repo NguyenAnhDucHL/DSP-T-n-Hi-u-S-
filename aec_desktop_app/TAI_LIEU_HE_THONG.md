@@ -562,7 +562,8 @@ Desktop hiện có 3 tab:
 | 8 | `00a6022` | docs | Tài liệu | Thêm nhật ký commit và bảng đối chiếu Desktop – Mobile |
 | 9 | `56995b7` | fix | View: `views/lan_call_view.py` | Cột trái Tab 2 (Gọi LAN) không còn bị tràn và cắt chữ |
 | 10 | `f532cc2` | docs | Tài liệu | Điền mã commit 9, ghi nhận merge commit 1–10 vào `main` |
-| 11 | *(commit này)* | feat | Cả 4 tầng (Tab 4 mới) | Tab 4 Kiểm tra Micro & Loa: thử micro, thử loa, đo đường tiếng vọng Loa→Micro |
+| 11 | `b55547a` | feat | Cả 4 tầng (Tab 4 mới) | Tab 4 Kiểm tra Micro & Loa: thử micro, thử loa, đo đường tiếng vọng Loa→Micro |
+| 12 | *(commit này)* | docs | Tài liệu | Điền mã commit 11 |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -643,7 +644,7 @@ Desktop hiện có 3 tab:
 - **Kiểm chứng:** dựng Tab 2 trên nền Windows thật với tên thiết bị dài và 4 IP: nội dung cột trái rộng 395 px, vừa khít khung 395 px (trước khi sửa là 564 px trong khung 385 px). Ruff sạch, desktop 22/22 pass, `test_dsp_aec.py` PASS.
 - **Ghi chú môi trường:** nếu `python app.py` báo `No module named 'httpx'` thì Python đang thiếu thư viện mà bản refactor của `main` mới thêm. Chạy `python -m pip install -e .` trong thư mục `aec_desktop_app`, hoặc `python -m pip install httpx websockets ai-edge-litert`.
 
-#### Commit 11 — feat(desktop): Tab 4 Kiểm tra Micro & Loa
+#### Commit 11 — `b55547a` feat(desktop): Tab 4 Kiểm tra Micro & Loa
 
 - **Vấn đề:** khi gọi LAN, máy không có micro mặc định nên Desktop không mở được luồng loa + micro: không gửi được tiếng sang Mobile, mọi thanh mức đứng ở −60 dB. Lỗi gốc của PortAudio chỉ là "Error querying device -1" và bị thông báo "Đã kết nối" đè mất, người dùng không biết vì sao. Ngoài ra, muốn demo AEC thì **micro phải nghe thấy loa**; đeo tai nghe thì không có tiếng vọng và ERLE ≈ 0 dB là đúng, nhưng trước đây không có cách kiểm tra.
 - **Chức năng (Tab 4):**
