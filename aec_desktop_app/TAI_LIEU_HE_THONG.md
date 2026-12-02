@@ -564,7 +564,8 @@ Desktop hiện có 3 tab:
 | 10 | `f532cc2` | docs | Tài liệu | Điền mã commit 9, ghi nhận merge commit 1–10 vào `main` |
 | 11 | `b55547a` | feat | Cả 4 tầng (Tab 4 mới) | Tab 4 Kiểm tra Micro & Loa: thử micro, thử loa, đo đường tiếng vọng Loa→Micro |
 | 12 | `adddbb4` | docs | Tài liệu | Điền mã commit 11 |
-| 13 | *(commit này)* | feat | Cả 4 tầng | Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows |
+| 13 | `95419b0` | feat | Cả 4 tầng | Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows |
+| 14 | *(commit này)* | docs | Tài liệu | Điền mã commit 13 |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -663,7 +664,7 @@ Desktop hiện có 3 tab:
 - **Kiểm chứng:** 8 test mới trong `tests/test_device_test.py` với thiết bị âm thanh giả lập: ngưỡng đánh giá micro, mức micro tốt, không có micro mặc định, micro im lặng, đo trễ tiếng vọng 40 ms và 180 ms (sai số ≤ 2 mẫu, suy hao ≈ −20 dB), micro không nghe thấy loa, và Tab 4 chạy thật trong app (thử micro, nghe lại, làm mới thiết bị cập nhật Tab 2). Chạy trên máy thật khi chưa cắm micro: Tab 4 báo đúng "Windows chưa có micro mặc định", loa phát được. Ruff sạch, pyrefly 35 lỗi thật = đúng bằng code gốc, core 7/7, backend 16/16, desktop 36/37, `test_dsp_aec.py` PASS.
 - **Test fail có sẵn:** `tests/test_responsive_views.py::test_tab1_sidebar_scrollable_and_no_vertical_squashing_on_compact_window` (do commit của `main` thêm). Test này fail cả khi bỏ toàn bộ thay đổi của commit này (nhãn cao 11 px < 12 px trên Windows), nên không do Tab 4 gây ra.
 
-#### Commit 13 — feat(desktop): trung tâm thông báo kết nối
+#### Commit 13 — `95419b0` feat(desktop): trung tâm thông báo kết nối
 
 - **Mục tiêu:** biết ngay khi kết nối được (hoặc mất kết nối) với thiết bị nào, dù đang ở tab nào hay đang thu nhỏ cửa sổ.
 - **Ba cách hiển thị:**
