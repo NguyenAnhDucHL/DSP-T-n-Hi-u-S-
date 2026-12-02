@@ -228,3 +228,40 @@ def test_manual_action_cancels_pending_rejoin(backend: tuple[str, object]) -> No
     finally:
         ctrl.shutdown()
         view.close()
+
+
+def test_desktop_learns_that_another_device_lost_network(backend: tuple[str, object]) -> None:
+    from services.cloud_call_transport import build_call_relay_ws_url
+    from services.lan_call_protocol import MSG_CONTROL_JSON, encode_packet
+    from websockets.sync.client import connect as ws_connect
+
+    base_url, _server = backend
+    view, service, ctrl, _events, _statuses = _desktop(base_url, "PEERNET")
+    ping = encode_packet(MSG_CONTROL_JSON, b'{"type":"ping"}')
+    url = build_call_relay_ws_url(base_url, "PEERNET", role="mobile", multi_peer=True, action="join")
+    try:
+        ctrl.handle_toggle_server()
+        with ws_connect(url, open_timeout=4.0) as healthy, ws_connect(url, open_timeout=4.0) as frozen:
+            _ = healthy.recv(timeout=2.0)
+            _ = frozen.recv(timeout=2.0)
+
+            def two_then_ping() -> bool:
+                healthy.send(ping)
+                frozen.send(ping)
+                return service.get_metrics().peer_count == 2
+
+            assert _pump_until(two_then_ping, 3.0)
+
+            def frozen_dropped() -> bool:
+                healthy.send(ping)  # chỉ máy này còn gửi tín hiệu; máy kia "mất mạng"
+                return service.get_metrics().peer_count == 1
+
+            assert _pump_until(frozen_dropped, 5.0)
+            metrics = service.get_metrics()
+            assert metrics.connected and metrics.last_left_network_lost is True
+            assert metrics.last_left_peer_id and metrics.last_left_peer_id not in {
+                p.peer_id for p in metrics.remote_peers
+            }
+    finally:
+        ctrl.shutdown()
+        view.close()

@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 
 from models.aec_models import AudioDeviceInfo, DiscoveredDspServer
-from models.lan_call_models import LanCallMetrics
+from models.lan_call_models import CLOUD_ROOM_CAPACITY, LanCallMetrics
 from models.live_stream_models import LiveStreamMetrics
 from models.notification_models import (
     NOTIFY_ERROR,
@@ -58,6 +58,7 @@ class NotificationController(QObject):
         self._server_key: tuple[bool, str] | None = None
         self._lan_running = False
         self._lan_peer: tuple[bool, str, str] = (False, "", "")
+        self._room_peers: dict[str, str] = {}  # peer_id -> tên hiển thị (phòng nhiều người)
         self._stream_running = False
         self._stream_origin = ""
         self._inputs: set[str] | None = None
@@ -148,12 +149,49 @@ class NotificationController(QObject):
                 f"{device} ({metrics.peer_address or 'không rõ địa chỉ'}) — cuộc gọi đang hoạt động.",
             )
         elif was_connected and not metrics.connected:
-            self.notify(
-                NOTIFY_WARN,
-                "Mobile đã rời cuộc gọi",
-                f"{old_platform or 'Thiết bị Mobile'} ({old_addr}) đã ngắt kết nối.",
-            )
+            if metrics.last_left_network_lost:
+                self.notify(
+                    NOTIFY_WARN,
+                    "Thiết bị bị mất kết nối mạng",
+                    f"{old_platform or 'Thiết bị'} không còn tín hiệu nên máy chủ đã loại khỏi phòng. "
+                    "Phòng vẫn mở: họ có thể vào lại bằng cùng mã phòng.",
+                )
+            else:
+                self.notify(
+                    NOTIFY_WARN,
+                    "Mobile đã rời cuộc gọi",
+                    f"{old_platform or 'Thiết bị Mobile'} ({old_addr}) đã ngắt kết nối.",
+                )
+        elif was_connected and metrics.connected:
+            self._notify_room_changes(metrics)
         self._lan_peer = (metrics.connected, metrics.peer_platform, metrics.peer_address)
+        self._room_peers = (
+            {p.peer_id: p.display_name for p in metrics.remote_peers} if metrics.connected else {}
+        )
+
+    def _notify_room_changes(self, metrics: LanCallMetrics) -> None:
+        """Phòng nhiều người: báo từng thiết bị vào thêm / rời đi / mất mạng (không tính người đầu & cuối)."""
+        current = {p.peer_id: p.display_name for p in metrics.remote_peers}
+        total = len(current) + 1
+        for pid in current.keys() - self._room_peers.keys():
+            self.notify(
+                NOTIFY_SUCCESS,
+                f"{current[pid]} đã vào phòng",
+                f"Phòng hiện có {total}/{CLOUD_ROOM_CAPACITY} thiết bị.",
+            )
+        for pid in self._room_peers.keys() - current.keys():
+            name = self._room_peers[pid]
+            if metrics.last_left_peer_id == pid and metrics.last_left_network_lost:
+                self.notify(
+                    NOTIFY_WARN,
+                    f"{name} bị mất kết nối mạng",
+                    "Máy chủ đã loại thiết bị này vì không còn nhận được tín hiệu. Họ có thể vào lại "
+                    f"bằng cùng mã phòng; {total} thiết bị còn lại vẫn gọi bình thường.",
+                )
+            else:
+                self.notify(
+                    NOTIFY_INFO, f"{name} đã rời phòng", f"Còn {total} thiết bị trong phòng."
+                )
 
     # ---------------- Stream 16 ms ----------------
 

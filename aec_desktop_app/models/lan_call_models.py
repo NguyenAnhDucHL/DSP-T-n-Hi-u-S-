@@ -85,5 +85,7 @@ class LanCallMetrics:
     tx_audio_frames: int = 0
     rx_audio_frames: int = 0
     audio_error: str = ""  # Lỗi mở micro/loa (rỗng = âm thanh đang chạy hoặc chưa mở)
+    last_left_peer_id: str = ""  # Thiết bị vừa rời phòng gần nhất (Cloud nhiều người)
+    last_left_network_lost: bool = False  # ... và có phải do mất mạng (máy chủ loại vì im lặng)
     tx_video_frames: int = 0
     rx_video_frames: int = 0

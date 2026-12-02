@@ -396,6 +396,11 @@ class LanCallService:
             for pid, role in roster.items():
                 if pid not in self._remote_peers:
                     self._remote_peers[pid] = RemotePeerInfo(peer_id=pid, role=role)
+            if event_kind == "left":
+                self._metrics.last_left_peer_id = changed_peer_id
+                self._metrics.last_left_network_lost = (
+                    self._cloud_transport.last_left_reason == "peer_network_lost"
+                )
             self._sync_metrics_from_peers_locked()
             total_in_room = len(self._remote_peers) + 1
 

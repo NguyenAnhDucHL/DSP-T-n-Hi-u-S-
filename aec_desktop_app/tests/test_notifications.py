@@ -162,3 +162,40 @@ def test_app_wires_bell_and_reports_real_events(qapp: QApplication) -> None:
     qapp.processEvents()
     assert notifier.log.items[0].title == "Mobile đã kết nối cuộc gọi"
     view.close()
+
+
+def test_room_notifies_each_device_joining_leaving_and_losing_network(notifier) -> None:  # noqa: ANN001
+    from models.lan_call_models import RemotePeerInfo
+
+    a = RemotePeerInfo(peer_id="a", platform="Android A")
+    b = RemotePeerInfo(peer_id="b", platform="iPhone B")
+    c = RemotePeerInfo(peer_id="c", role="desktop")
+
+    def room(*peers: RemotePeerInfo, left: str = "", lost: bool = False) -> LanCallMetrics:
+        return LanCallMetrics(
+            server_running=True,
+            connected=bool(peers),
+            peer_count=len(peers),
+            remote_peers=peers,
+            peer_platform=peers[0].display_name if peers else "",
+            last_left_peer_id=left,
+            last_left_network_lost=lost,
+        )
+
+    notifier.on_lan_metrics(room())
+    notifier.on_lan_metrics(room(a))  # người đầu tiên: thông báo "đã kết nối cuộc gọi" như cũ
+    notifier.on_lan_metrics(room(a, b))
+    notifier.on_lan_metrics(room(a, b, c))
+    notifier.on_lan_metrics(room(a, c, left="b", lost=True))
+    notifier.on_lan_metrics(room(a, left="c"))
+    notifier.on_lan_metrics(room(left="a", lost=True))
+    assert _levels(notifier) == [
+        (NOTIFY_INFO, "Đã mở phòng gọi"),
+        (NOTIFY_SUCCESS, "Mobile đã kết nối cuộc gọi"),
+        (NOTIFY_SUCCESS, "iPhone B đã vào phòng"),
+        (NOTIFY_SUCCESS, "Desktop (c) đã vào phòng"),
+        (NOTIFY_WARN, "iPhone B bị mất kết nối mạng"),
+        (NOTIFY_INFO, "Desktop (c) đã rời phòng"),
+        (NOTIFY_WARN, "Thiết bị bị mất kết nối mạng"),
+    ]
+    assert "4/8 thiết bị" in notifier.log.items[3].message

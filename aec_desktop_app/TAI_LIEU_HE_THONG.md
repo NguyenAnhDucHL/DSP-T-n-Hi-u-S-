@@ -573,7 +573,8 @@ Desktop hiện có 3 tab:
 | 19 | `a0ce1fd` | docs | Tài liệu | Điền mã commit 18 |
 | 20 | `b492544` | feat | View: `remote_video_grid.py`, `lan_call_view.py` + model | Lưới phòng họp 8 người: ô "Bạn" trong lưới, xếp 4×2, mã phòng và số thiết bị |
 | 21 | `5f49975` | feat | Model `call_diagnosis.py` + driver/service + View Tab 2 | Chẩn đoán AEC trực tiếp trong cuộc gọi; báo lỗi micro/loa lâu dài; giải thích AEC bật/tắt |
-| 22 | *(commit này)* | feat | Service `call_rejoin.py` + Controller `call_rejoin_controller.py` + View/app | Tự vào lại phòng Cloud sau khi chính máy này mất mạng, có thông báo; cảnh báo không chặn màn hình |
+| 22 | `974324b` | feat | Service `call_rejoin.py` + Controller `call_rejoin_controller.py` + View/app | Tự vào lại phòng Cloud sau khi chính máy này mất mạng, có thông báo; cảnh báo không chặn màn hình |
+| 23 | *(commit này)* | feat | Model + transport/service + `notification_controller.py` | Thông báo từng thiết bị vào phòng, rời phòng, hoặc bị mất kết nối mạng |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -779,7 +780,7 @@ Desktop hiện có 3 tab:
   - Tab 2: dòng chẩn đoán màu ngay dưới nút AEC, cập nhật theo từng gói chỉ số; tooltip nút AEC giải thích bật/tắt.
 - **Kiểm chứng:** `tests/test_call_aec.py` (12 test): giả lập cuộc gọi chứng minh AEC BẬT làm tín hiệu gửi đi nhỏ hơn micro ≥ 15 dB còn AEC TẮT gửi nguyên; phía bên kia im lặng thì ERLE = 0; 9 quy tắc chẩn đoán; thiếu micro (giả lập lỗi `device -1`) thì metrics mang lỗi và Tab 2 hiện dòng đỏ, dừng phòng thì lỗi được xóa. Cùng `test_lan_call.py` và `test_call_grid.py`: 30/30 đạt.
 
-#### Commit 22 — feat(desktop): tự vào lại phòng Cloud sau khi mất mạng
+#### Commit 22 — `974324b` feat(desktop): tự vào lại phòng Cloud sau khi mất mạng
 
 - **Trước đây:** chủ repo đã làm phần **phát hiện** mất mạng (heartbeat `3a3b195`): người khác rớt mạng thì máy chủ loại họ sau 12 s và Desktop cập nhật số người; chính máy này rớt mạng thì Desktop dừng phòng và hiện hộp cảnh báo **chặn màn hình**, người dùng phải tự bấm lại. Bấm "Tạo Phòng Cloud" lúc đó sẽ bị từ chối `room_already_exists` vì người khác vẫn đang trong phòng; vào lại ngay khi phòng đủ 8 người có thể bị `room_full` vì kết nối cũ của chính mình còn treo trên máy chủ tới 12 s.
 - **Sửa:**
@@ -790,6 +791,15 @@ Desktop hiện có 3 tab:
 - **Hai lỗi sập tìm ra khi kiểm thử (đã sửa trước khi commit):** (1) đặt tên signal là `event` trùng `QObject.event()` mà Qt gọi cho mọi sự kiện → app sập ngay khi tạo controller; đổi thành `notice`. (2) bỏ tham chiếu `QThread` ngay khi nhận kết quả trong khi luồng chưa kết thúc hẳn → Qt dừng cả app; giữ tham chiếu tới khi có tín hiệu `finished`.
 - **Kiểm chứng:** `tests/test_call_rejoin.py` (5 test, dùng backend uvicorn thật): chính sách thử lại; điện thoại vẫn trong phòng khi Desktop rớt mạng → Desktop tự vào lại và hai bên gặp lại nhau; Desktop rớt mạng thật (đóng thẳng socket) khi phòng chỉ có mình → phòng trống → tự **mở lại** cùng mã; máy chủ sập hẳn → dừng sau đủ số lần và báo "Không vào lại được phòng"; người dùng tự bấm nút thì chuỗi tự vào lại bị hủy. Toàn bộ desktop **72/72** (chạy 2 lần), pyrefly không tăng (41), `test_dsp_aec.py` PASS.
 - **Giới hạn:** chế độ LAN nội bộ vẫn là gọi 1–1 (Desktop làm máy chủ TCP, chưa có heartbeat); phòng nhiều người và tự vào lại chỉ áp dụng cho Cloud Relay. Muốn phòng 8 người trong cùng Wi-Fi: chạy backend trên một máy trong LAN rồi dùng chế độ Cloud Relay trỏ tới máy đó.
+
+#### Commit 23 — feat(desktop): thông báo từng thiết bị vào / rời / mất mạng trong phòng
+
+- **Trước đây:** trung tâm thông báo chỉ báo khi cuộc gọi chuyển giữa "có người" và "không có ai". Trong phòng nhiều người, thêm người hay một người mất mạng chỉ hiện ở dòng trạng thái Tab 2 rồi bị dòng sau đè. Máy chủ có gửi lý do `peer_network_lost` khi loại một thiết bị im lặng (mất mạng), nhưng lý do này không đi tới chỉ số.
+- **Sửa:**
+  - `CloudRelayPeerTransport.last_left_reason`: lý do của **đúng** lần rời phòng vừa xảy ra (không dùng `last_disconnect_reason` vì giá trị đó có thể còn sót từ lần trước).
+  - `LanCallService` ghi vào 2 trường mới của `LanCallMetrics`: `last_left_peer_id`, `last_left_network_lost`.
+  - `NotificationController` so danh sách thiết bị trước/sau: "**X đã vào phòng** (phòng hiện có N/8)", "**X bị mất kết nối mạng** (họ có thể vào lại bằng cùng mã, các thiết bị còn lại vẫn gọi)", "**X đã rời phòng**". Người cuối cùng rời vì mất mạng thì báo "Thiết bị bị mất kết nối mạng — phòng vẫn mở". Người vào lại sau khi mất mạng sẽ được báo "đã vào phòng" lần nữa.
+- **Kiểm chứng:** test mới trong `test_notifications.py` (chuỗi vào/rời/mất mạng của 3 thiết bị) và `test_call_rejoin.py` (backend thật: 2 điện thoại vào phòng, một máy ngừng gửi tín hiệu → máy chủ loại với lý do mất mạng → Desktop nhận đúng `last_left_network_lost`). Toàn bộ desktop **74/74** (chạy 2 lần), pyrefly không tăng (41).
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

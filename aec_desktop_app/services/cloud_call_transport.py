@@ -119,6 +119,8 @@ class CloudRelayPeerTransport:
         self._room_id: str = ""
         self._ws_url: str = ""
         self._last_disconnect_reason: str = ""
+        # Lý do của ĐÚNG lần rời phòng vừa xảy ra ("peer_network_lost" khi máy chủ loại vì mất mạng)
+        self.last_left_reason: str = ""
         self._last_rx_monotonic: float = 0.0
         self._last_ping_monotonic: float = 0.0
         self._connection_lost_fired: bool = False
@@ -399,6 +401,7 @@ class CloudRelayPeerTransport:
                     if not now_empty
                     else "Thiết bị đối phương bị mất kết nối mạng — phòng gọi vẫn mở để chờ kết nối lại."
                 )
+            self.last_left_reason = leave_reason
             if self._on_peer_roster_changed is not None:
                 self._on_peer_roster_changed(roster_snapshot, "left", left_id)
             if now_empty and was_present:
