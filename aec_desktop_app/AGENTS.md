@@ -13,16 +13,18 @@ aec_desktop_app/
 ├── dsp_aec.py                          # Facade tương thích ngược cho script kiểm thử CLI (test_dsp_aec.py)
 ├── pyproject.toml                      # Cấu hình phụ thuộc & pytest
 ├── views/                              # [TẦNG 1: VIEW] Thuần PyQt5 + Matplotlib — 0% DSP, 0% Network/Audio I/O
-│   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN + Tab 3 Live)
+│   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN + Tab 3 Live + Tab 4 Thiết bị)
 │   ├── backend_server_panel.py         # BackendServerPanel (Remote/Offline, URL, nút "Tìm LAN", trạng thái)
 │   ├── lan_call_view.py                # LanCallView (Video 2 chiều, công tắc AEC nóng & Telemetry)
 │   ├── live_stream_view.py             # LiveStreamView (Tab 3: stream 16 ms, công tắc nóng, ERLE/DTD/mức âm)
+│   ├── device_test_view.py             # DeviceTestView (Tab 4: thử Micro/Loa, đo đường tiếng vọng Loa→Micro)
 │   └── plot_canvas.py                  # AECCanvas (4 đồ thị sóng âm & phổ STFT Spectrogram)
 ├── controllers/                        # [TẦNG 2: CONTROLLER] Điều phối qua QThread & pyqtSignal
 │   ├── aec_controller.py               # AECController + LiveCaptureWorker(QThread) + RemoteTaskWorker(QThread)
 │   ├── backend_discovery_controller.py # BackendDiscoveryController + DiscoveryWorker(QThread) dò UDP 8781
 │   ├── lan_call_controller.py          # LanCallController (cầu nối thread-safe tới LanCallService)
-│   └── live_stream_controller.py       # LiveStreamController (cầu nối thread-safe tới LiveStreamService)
+│   ├── live_stream_controller.py       # LiveStreamController (cầu nối thread-safe tới LiveStreamService)
+│   └── device_test_controller.py       # DeviceTestController + DeviceTestWorker(QThread) cho Tab 4
 ├── services/                           # [TẦNG 3: SERVICE] Mạng, Audio I/O & Gọi LAN — CẤM import PyQt5
 │   ├── http_api_client.py              # HttpApiClient: HTTP/HTTPS JSON wrapper, chuẩn hóa URL & header Token
 │   ├── pcm_audio_codec.py              # PcmAudioCodec: PCM16 LE Base64, Float32 Base64 & DTD bit-pack
@@ -32,12 +34,14 @@ aec_desktop_app/
 │   ├── lan_call_media.py               # FullDuplexAudioDriver (sounddevice) & vòng lặp Webcam JPEG
 │   ├── lan_call_transport.py           # LanTcpPeerTransport (TCP Server Accept / RX / TX Queue)
 │   ├── lan_call_service.py             # LanCallService: Nhạc trưởng điều phối phòng gọi LAN 2 chiều
-│   └── live_stream_service.py          # LiveStreamService: khối 16 ms qua WebSocket Cloud / Local StreamingPBFDAFAEC
+│   ├── live_stream_service.py          # LiveStreamService: khối 16 ms qua WebSocket Cloud / Local StreamingPBFDAFAEC
+│   └── audio_device_test_service.py    # AudioDeviceTestService: thử Micro/Loa, đo trễ Loa→Micro bằng DelayEstimator (core)
 ├── models/                             # [TẦNG 4: MODEL] Dataclass trạng thái phiên & cấu hình UI (0% PyQt5)
 │   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer, AECRunResult (+ AECConfig/AECResult từ core)
 │   ├── lan_call_models.py              # LanCallConfig, LanCallMetrics
-│   └── live_stream_models.py           # LiveStreamConfig, LiveStreamMetrics
-└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py & test_tflite_qt_preload.py (+ conftest.py)
+│   ├── live_stream_models.py           # LiveStreamConfig, LiveStreamMetrics
+│   └── device_test_models.py           # AudioDeviceStatus, MicTestResult, EchoPathResult
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py & test_tflite_qt_preload.py (+ conftest.py)
 ```
 
 ---

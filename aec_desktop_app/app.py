@@ -27,9 +27,11 @@ preload_tflite_runtime()
 
 from controllers.aec_controller import AECController  # noqa: E402
 from controllers.backend_discovery_controller import BackendDiscoveryController  # noqa: E402
+from controllers.device_test_controller import DeviceTestController  # noqa: E402
 from controllers.lan_call_controller import LanCallController  # noqa: E402
 from controllers.live_stream_controller import LiveStreamController  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402
+from services.audio_device_test_service import AudioDeviceTestService  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
 from services.dsp_api_client import DspApiClient, DspLanDiscoveryService  # noqa: E402
 from services.http_api_client import HttpApiClient  # noqa: E402
@@ -47,6 +49,7 @@ def create_application(
     remote_service: DspApiClient | None = None,
     discovery_service: DspLanDiscoveryService | None = None,
     live_stream_service: LiveStreamService | None = None,
+    device_test_service: AudioDeviceTestService | None = None,
 ) -> tuple[MainWindowView, AECController]:
     """Khởi tạo và lắp ráp đủ 4 tầng View, Controller, Service (HttpApiClient -> DspApiClient) và Model."""
     resolved_remote = remote_service or DspApiClient(api_client=HttpApiClient())
@@ -85,9 +88,22 @@ def create_application(
     controller.live_stream_controller = stream_controller
     view.window_closing.connect(stream_controller.shutdown)
 
+    device_controller = DeviceTestController(
+        view=view.device_test_view,
+        service=device_test_service,
+        is_audio_busy=lambda: lan_controller.service.is_running
+        or stream_controller.service.is_running,
+    )
+    controller.device_test_controller = device_controller
+    view.window_closing.connect(device_controller.shutdown)
+    # Sau khi cắm thiết bị mới: đồng bộ lại danh sách Micro/Loa ở Tab 1, 2, 3
+    for target in (view, view.lan_call_view, view.live_stream_view):
+        device_controller.devices_refreshed.connect(target.set_audio_devices)
+
     controller.initialize()
     lan_controller.initialize()
     stream_controller.initialize()
+    device_controller.initialize()
     return view, controller
 
 

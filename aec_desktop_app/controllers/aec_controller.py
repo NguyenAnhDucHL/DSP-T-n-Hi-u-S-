@@ -133,6 +133,7 @@ class AECController(QObject):
         self.lan_call_controller: object | None = None
         self.discovery_controller: object | None = None
         self.live_stream_controller: object | None = None
+        self.device_test_controller: object | None = None
 
         self._connect_signals()
 

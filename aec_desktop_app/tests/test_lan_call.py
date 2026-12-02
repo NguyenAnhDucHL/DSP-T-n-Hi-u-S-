@@ -201,7 +201,7 @@ def test_lan_call_view_and_controller_offscreen() -> None:
     view, controller = create_application()
 
     # Tab 1 Studio · Tab 2 Gọi LAN · Tab 3 Live Streaming 16 ms
-    assert view.tabs.count() == 3
+    assert view.tabs.count() == 4
     assert view.tabs.widget(1) is view.lan_call_view
     assert controller.lan_call_controller is not None
 

@@ -561,7 +561,8 @@ Desktop hiện có 3 tab:
 | 7 | `a509245` | fix | Entry `app.py` + `tflite_preload.py` + tests | Nạp LiteRT trước PyQt5, tránh crash trên Windows |
 | 8 | `00a6022` | docs | Tài liệu | Thêm nhật ký commit và bảng đối chiếu Desktop – Mobile |
 | 9 | `56995b7` | fix | View: `views/lan_call_view.py` | Cột trái Tab 2 (Gọi LAN) không còn bị tràn và cắt chữ |
-| 10 | *(commit này)* | docs | Tài liệu | Điền mã commit 9, ghi nhận merge commit 1–10 vào `main` |
+| 10 | `f532cc2` | docs | Tài liệu | Điền mã commit 9, ghi nhận merge commit 1–10 vào `main` |
+| 11 | *(commit này)* | feat | Cả 4 tầng (Tab 4 mới) | Tab 4 Kiểm tra Micro & Loa: thử micro, thử loa, đo đường tiếng vọng Loa→Micro |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -642,6 +643,24 @@ Desktop hiện có 3 tab:
 - **Kiểm chứng:** dựng Tab 2 trên nền Windows thật với tên thiết bị dài và 4 IP: nội dung cột trái rộng 395 px, vừa khít khung 395 px (trước khi sửa là 564 px trong khung 385 px). Ruff sạch, desktop 22/22 pass, `test_dsp_aec.py` PASS.
 - **Ghi chú môi trường:** nếu `python app.py` báo `No module named 'httpx'` thì Python đang thiếu thư viện mà bản refactor của `main` mới thêm. Chạy `python -m pip install -e .` trong thư mục `aec_desktop_app`, hoặc `python -m pip install httpx websockets ai-edge-litert`.
 
+#### Commit 11 — feat(desktop): Tab 4 Kiểm tra Micro & Loa
+
+- **Vấn đề:** khi gọi LAN, máy không có micro mặc định nên Desktop không mở được luồng loa + micro: không gửi được tiếng sang Mobile, mọi thanh mức đứng ở −60 dB. Lỗi gốc của PortAudio chỉ là "Error querying device -1" và bị thông báo "Đã kết nối" đè mất, người dùng không biết vì sao. Ngoài ra, muốn demo AEC thì **micro phải nghe thấy loa**; đeo tai nghe thì không có tiếng vọng và ERLE ≈ 0 dB là đúng, nhưng trước đây không có cách kiểm tra.
+- **Chức năng (Tab 4):**
+  - **Thiết bị:** báo micro/loa mặc định của Windows và số thiết bị. Nút **Làm mới thiết bị** khởi động lại PortAudio để nhận thiết bị vừa cắm mà không cần tắt app; danh sách Micro/Loa ở Tab 1, 2, 3 được cập nhật theo. Nút này bị chặn khi đang gọi (Tab 2) hoặc đang stream (Tab 3).
+  - **Thử Micro:** thu 3 s, thanh mức cập nhật mỗi 50 ms, đánh giá theo mức đỉnh, mức giọng nói (phân vị 90) và mức nền (phân vị 10): im lặng (đỏ), quá nhỏ hoặc bị rè (vàng), tốt (xanh). Có nút **Nghe lại bản thu**.
+  - **Thử Loa:** phát âm 1 kHz trong 1 s.
+  - **Đo đường tiếng vọng Loa → Micro:** phát quét tần 300–3400 Hz ra loa và thu micro cùng lúc, dùng `DelayEstimator` (tương quan chéo FFT) của `aec_dsp_core` — cùng thuật toán căn trễ trong chuỗi AEC — để đo trễ Loa→Micro, độ suy hao (dB) và hệ số tương quan chuẩn hóa. Tương quan < 0,15 nghĩa là micro không nghe thấy loa.
+  - Lỗi PortAudio được đổi thành hướng dẫn tiếng Việt (ví dụ "Windows chưa có micro mặc định. Cắm micro rồi bấm 'Làm mới thiết bị'").
+- **Sửa ở đâu:**
+  - Model: `models/device_test_models.py` (`AudioDeviceStatus`, `MicTestResult`, `EchoPathResult`, ba mức `ok` / `warn` / `fail`).
+  - Service: `services/audio_device_test_service.py` (`AudioDeviceTestService`, không import PyQt5; nhận `backend` giả lập để test).
+  - Controller: `controllers/device_test_controller.py` (`DeviceTestWorker(QThread)`, mọi bài kiểm tra chạy nền, không chặn giao diện).
+  - View: `views/device_test_view.py`; `main_window.py` thêm Tab 4; `app.py` nối controller và đồng bộ danh sách thiết bị cho các tab khác.
+  - Làm Tab riêng vì `lan_call_view.py` đã 762 dòng, `main_window.py` và `aec_controller.py` đã chạm giới hạn ~400 dòng.
+- **Kiểm chứng:** 8 test mới trong `tests/test_device_test.py` với thiết bị âm thanh giả lập: ngưỡng đánh giá micro, mức micro tốt, không có micro mặc định, micro im lặng, đo trễ tiếng vọng 40 ms và 180 ms (sai số ≤ 2 mẫu, suy hao ≈ −20 dB), micro không nghe thấy loa, và Tab 4 chạy thật trong app (thử micro, nghe lại, làm mới thiết bị cập nhật Tab 2). Chạy trên máy thật khi chưa cắm micro: Tab 4 báo đúng "Windows chưa có micro mặc định", loa phát được. Ruff sạch, pyrefly 35 lỗi thật = đúng bằng code gốc, core 7/7, backend 16/16, desktop 36/37, `test_dsp_aec.py` PASS.
+- **Test fail có sẵn:** `tests/test_responsive_views.py::test_tab1_sidebar_scrollable_and_no_vertical_squashing_on_compact_window` (do commit của `main` thêm). Test này fail cả khi bỏ toàn bộ thay đổi của commit này (nhãn cao 11 px < 12 px trên Windows), nên không do Tab 4 gây ra.
+
 ### 9.4. Cách kiểm chứng trước mỗi commit
 
 Chạy từ thư mục gốc repo (Windows nên đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt):
@@ -703,7 +722,10 @@ Thứ tự ưu tiên tính theo mức liên quan đến đề tài.
 - Chọn độ dài bộ lọc L.
 - Chọn thiết bị loa/micro.
 - Làm server cho cuộc gọi LAN.
+- Tab 4 Kiểm tra Micro & Loa, đo trễ và độ suy hao đường tiếng vọng Loa → Micro (commit 11).
 
 ### 10.5. Ghi chú về Mobile (không thuộc phần việc của tôi)
 
 Tab Live Hardware của Mobile, khi stream WebSocket, đang gửi **tín hiệu loa giả** (sóng sin 320 Hz và 640 Hz). Khi chưa có khối micro, nó còn lấy d(n) = 0,62 · x(n) (file `aec_mobile_app/lib/features/live_hardware/application/live_hardware_controller.dart`). Vì vậy ERLE hiện trên tab đó không phản ánh âm thanh thật. Cần báo cho người phụ trách Mobile.
+
+Tab DSP Studio của Mobile báo lỗi giao diện **"BOTTOM OVERFLOWED BY 16 PIXELS"** ở thẻ *Độ trễ ước lượng* khi con số dài (ví dụ `4071 mẫu (254.4 ms)` khi thu micro thật trên máy ảo).

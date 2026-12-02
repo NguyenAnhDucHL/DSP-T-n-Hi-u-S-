@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
 )
 
 from views.backend_server_panel import BackendServerPanel
+from views.device_test_view import DeviceTestView
 from views.lan_call_view import LanCallView
 from views.live_stream_view import LiveStreamView
 from views.plot_canvas import AECCanvas
@@ -304,6 +305,10 @@ class MainWindowView(QMainWindow):
         # Tab 3: Live Streaming AEC 16 ms (Cloud WebSocket / Local) — tương đương Mobile "Live Hardware"
         self.live_stream_view = LiveStreamView()
         self.tabs.addTab(self.live_stream_view, "3. Live Streaming 16 ms (Cloud / Local)")
+
+        # Tab 4: Kiểm tra Micro, Loa và đường tiếng vọng Loa -> Micro trước khi demo AEC
+        self.device_test_view = DeviceTestView()
+        self.tabs.addTab(self.device_test_view, "4. Kiểm tra Micro && Loa")
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Phát tín hiệu trước khi đóng cửa sổ để Controller dừng sạch socket/camera/audio."""
