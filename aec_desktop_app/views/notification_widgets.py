@@ -85,7 +85,7 @@ class ToastCard(QFrame):
 
 
 class ToastOverlay(QObject):
-    """Xếp chồng tối đa 3 toast ở góc trên bên phải cửa sổ, tự canh lại khi đổi kích thước."""
+    """Xếp chồng tối đa 3 toast ở góc dưới bên phải cửa sổ, tự canh lại khi đổi kích thước."""
 
     def __init__(self, window: QMainWindow, top_offset: int = 34) -> None:
         super().__init__(window)
@@ -116,11 +116,13 @@ class ToastOverlay(QObject):
             self._layout()
 
     def _layout(self) -> None:
-        y = self._top
+        # Xếp từ góc DƯỚI bên phải lên trên (mới nhất ở dưới cùng), không che dải chỉ số
+        y = self._window.height() - 16
         x = max(8, self._window.width() - TOAST_WIDTH - 16)
         for card in self._cards:
-            card.move(x, y)
-            y += card.height() + 8
+            y -= card.height()
+            card.move(x, max(self._top, y))
+            y -= 8
 
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:  # noqa: N802
         if a0 is self._window and a1 is not None and a1.type() == QEvent.Type.Resize:

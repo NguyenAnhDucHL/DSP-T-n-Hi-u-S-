@@ -19,6 +19,8 @@ aec_desktop_app/
 │   ├── live_stream_view.py             # LiveStreamView (Tab 3: stream 16 ms, công tắc nóng, ERLE/DTD/mức âm)
 │   ├── device_test_view.py             # DeviceTestView (Tab 4: thử Micro/Loa, đo đường tiếng vọng Loa→Micro)
 │   ├── notification_widgets.py         # Toast nổi + nút 🔔 lịch sử + thông báo khay hệ thống Windows
+│   ├── theme.py                        # Hệ thiết kế chung: màu, font, QSS; set_variant / set_role / make_page_header
+│   ├── metric_cards.py                 # MetricCard + dải thẻ kết quả (ERLE, trễ, DTD...) phía trên đồ thị Tab 1
 │   └── plot_canvas.py                  # AECCanvas (4 đồ thị sóng âm & phổ STFT Spectrogram)
 ├── controllers/                        # [TẦNG 2: CONTROLLER] Điều phối qua QThread & pyqtSignal
 │   ├── aec_controller.py               # AECController + LiveCaptureWorker(QThread) + RemoteTaskWorker(QThread)

@@ -40,6 +40,7 @@ from services.live_stream_service import LiveStreamService  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 from views.notification_widgets import install_notification_ui  # noqa: E402
 from views.responsive_helpers import enable_high_dpi_support  # noqa: E402
+from views.theme import apply_app_theme  # noqa: E402
 
 from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
 
@@ -125,7 +126,7 @@ def main() -> None:
     """Hàm main khởi chạy cửa sổ Desktop App."""
     enable_high_dpi_support()
     qapp = QApplication(sys.argv)
-    qapp.setStyle("Fusion")
+    apply_app_theme(qapp)
     view, _controller = create_application(prefer_remote=True)
     view.show()
     sys.exit(qapp.exec_())

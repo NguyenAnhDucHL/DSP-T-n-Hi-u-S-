@@ -99,7 +99,7 @@ class AECCanvas(FigureCanvas):
     """Canvas Matplotlib responsive hiển thị tín hiệu trước/sau AEC và STFT Spectrogram."""
 
     def __init__(self) -> None:
-        self.fig = Figure(figsize=(9.5, 6.8), dpi=100, facecolor="#F8FAFC", layout="constrained")
+        self.fig = Figure(figsize=(9.5, 6.8), dpi=100, facecolor="#FFFFFF", layout="constrained")
         super().__init__(self.fig)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(320, GRID_2X2_MIN_HEIGHT)

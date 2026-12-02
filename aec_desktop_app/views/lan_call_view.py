@@ -36,6 +36,7 @@ from views.responsive_helpers import (
     make_horizontal_splitter,
     make_scrollable_panel,
 )
+from views.theme import make_page_header, set_role, set_variant
 
 
 def _db_to_meter(db_val: float, floor_db: float = -60.0) -> int:
@@ -77,13 +78,9 @@ class LanCallView(QWidget):
         side_layout.setContentsMargins(0, 0, 8, 6)
         side_layout.setSpacing(10)
 
-        header = QLabel(
-            "Gọi Video & Thoại LAN / Cloud Relay\nDemo AEC Trực Tiếp (Desktop ↔ Mobile Flutter)"
-        )
-        header.setWordWrap(True)
-        header.setStyleSheet(
-            "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #0F766E;"
-            "padding: 12px; border-radius: 8px;"
+        header = make_page_header(
+            "Gọi Video & Thoại Desktop ↔ Mobile",
+            "Demo AEC trực tiếp · LAN nội bộ hoặc Cloud Relay khác mạng",
         )
         side_layout.addWidget(header)
 
@@ -154,16 +151,13 @@ class LanCallView(QWidget):
         net_form.addRow("Loa phát:", self.out_dev_combo)
 
         self.btn_server = QPushButton("Mở Phòng Gọi LAN")
-        self.btn_server.setStyleSheet(
-            "background: #2563EB; color: white; font-size: 13px; font-weight: 700;"
-            "padding: 9px; border-radius: 6px;"
-        )
+        set_variant(self.btn_server, "primary", size="lg")
         self.btn_server.clicked.connect(self.toggle_server_requested.emit)
         net_form.addRow(self.btn_server)
 
         self.lbl_conn_status = QLabel("Chưa mở phòng gọi. Bấm 'Mở Phòng Gọi LAN' để bắt đầu.")
         configure_wrapping_label(self.lbl_conn_status)
-        self.lbl_conn_status.setStyleSheet("color: #334155; font-size: 11px;")
+        set_role(self.lbl_conn_status, "hint")
         net_form.addRow(self.lbl_conn_status)
         net_layout.addLayout(net_form)
         side_layout.addWidget(net_group)
@@ -451,11 +445,7 @@ class LanCallView(QWidget):
         self.btn_video_toggle.blockSignals(True)
         self.btn_video_toggle.setChecked(enabled)
         self.btn_video_toggle.setText("Camera: BẬT" if enabled else "Camera: TẮT")
-        self.btn_video_toggle.setStyleSheet(
-            "background: #0F766E; color: white; font-weight: 700; padding: 6px 8px; border-radius: 5px;"
-            if enabled
-            else "background: #DC2626; color: white; font-weight: 700; padding: 6px 8px; border-radius: 5px;"
-        )
+        set_variant(self.btn_video_toggle, "accent" if enabled else "danger")
         self.btn_video_toggle.blockSignals(False)
 
         self.btn_local_cam_toggle.blockSignals(True)
@@ -463,13 +453,7 @@ class LanCallView(QWidget):
         self.btn_local_cam_toggle.setText(
             "Tắt Camera Desktop" if enabled else "Bật lại Camera Desktop"
         )
-        self.btn_local_cam_toggle.setStyleSheet(
-            "background: #475569; color: white; font-size: 12px; font-weight: 700;"
-            "padding: 6px 10px; border-radius: 5px;"
-            if enabled
-            else "background: #059669; color: white; font-size: 12px; font-weight: 700;"
-            "padding: 6px 10px; border-radius: 5px;"
-        )
+        set_variant(self.btn_local_cam_toggle, "neutral" if enabled else "success")
         self.btn_local_cam_toggle.blockSignals(False)
 
     def _on_video_clicked(self, checked: bool) -> None:
@@ -494,16 +478,10 @@ class LanCallView(QWidget):
     def _apply_aec_button_style(self, enabled: bool) -> None:
         if enabled:
             self.btn_aec_toggle.setText("AEC ĐANG BẬT\nKhử tiếng vọng")
-            self.btn_aec_toggle.setStyleSheet(
-                "background: #059669; color: white; font-size: 13px; font-weight: 800;"
-                "padding: 11px; border-radius: 7px;"
-            )
+            set_variant(self.btn_aec_toggle, "success", size="lg")
         else:
             self.btn_aec_toggle.setText("AEC ĐANG TẮT\nNghe tiếng vọng gốc")
-            self.btn_aec_toggle.setStyleSheet(
-                "background: #DC2626; color: white; font-size: 13px; font-weight: 800;"
-                "padding: 11px; border-radius: 7px;"
-            )
+            set_variant(self.btn_aec_toggle, "danger", size="lg")
 
     # -----------------------------------------------------------------
     # API cho LanCallController đọc cấu hình và cập nhật UI
@@ -593,10 +571,7 @@ class LanCallView(QWidget):
             self.btn_server.setText(
                 "Đóng Phòng Cloud Relay" if is_cloud else "Ngắt Phòng Gọi LAN"
             )
-            self.btn_server.setStyleSheet(
-                "background: #B91C1C; color: white; font-size: 13px; font-weight: 700;"
-                "padding: 9px; border-radius: 6px;"
-            )
+            set_variant(self.btn_server, "danger", size="lg")
             if is_cloud:
                 self._set_call_banner(
                     f"● Phòng Cloud #{room_code} đã mở — Chờ Mobile Flutter nhập mã phòng...",
@@ -625,10 +600,7 @@ class LanCallView(QWidget):
             self.btn_server.setText(
                 "Mở Phòng Cloud Relay" if is_cloud else "Mở Phòng Gọi LAN"
             )
-            self.btn_server.setStyleSheet(
-                "background: #2563EB; color: white; font-size: 13px; font-weight: 700;"
-                "padding: 9px; border-radius: 6px;"
-            )
+            set_variant(self.btn_server, "primary", size="lg")
             self._set_call_banner("● Phòng gọi đang đóng", "#334155")
             self.remote_video_lbl.setPixmap(QPixmap())
             self.remote_video_lbl.setText(

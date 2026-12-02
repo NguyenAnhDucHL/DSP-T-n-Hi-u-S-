@@ -23,6 +23,7 @@ from views.responsive_helpers import (
     configure_responsive_combo,
     configure_wrapping_label,
 )
+from views.theme import set_variant
 
 
 class BackendServerPanel(QGroupBox):
@@ -57,10 +58,7 @@ class BackendServerPanel(QGroupBox):
         self.btn_check_server.setSizePolicy(
             QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
         )
-        self.btn_check_server.setStyleSheet(
-            "background: #0284C7; color: white; font-weight: 600; padding: 4px 10px;"
-            "border-radius: 4px;"
-        )
+        set_variant(self.btn_check_server, "primary")
         self.btn_check_server.clicked.connect(self.server_check_requested.emit)
         url_row.addWidget(self.server_url_edit, stretch=1)
         url_row.addWidget(self.btn_check_server)

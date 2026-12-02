@@ -31,6 +31,7 @@ from views.responsive_helpers import (
     make_horizontal_splitter,
     make_scrollable_panel,
 )
+from views.theme import make_page_header, set_role, set_variant
 
 
 def _db_to_percent(db_val: float, floor_db: float = -60.0) -> int:
@@ -76,6 +77,13 @@ class LiveStreamView(QWidget):
         right.setContentsMargins(0, 0, 8, 6)
         right.setSpacing(10)
 
+        left.addWidget(
+            make_page_header(
+                "Stream AEC thời gian thực",
+                "Khối 256 mẫu = 16 ms · Cloud WebSocket hoặc xử lý cục bộ",
+            )
+        )
+
         # 1. Phiên stream: thiết bị + máy chủ (lấy từ Tab 1) + nút bắt đầu
         session = QGroupBox("1. Phiên stream thời gian thực (khối 256 mẫu = 16 ms)")
         form = QFormLayout(session)
@@ -97,7 +105,7 @@ class LiveStreamView(QWidget):
             "Nói vào micro để thử nói đè. Chế độ Cloud/Offline và địa chỉ máy chủ lấy từ Tab 1."
         )
         configure_wrapping_label(guide)
-        guide.setStyleSheet("color: #475569; font-size: 11px;")
+        set_role(guide, "hint")
         form.addRow(guide)
         left.addWidget(session)
 
@@ -143,7 +151,7 @@ class LiveStreamView(QWidget):
         tel_form = QFormLayout(tel)
         configure_responsive_form(tel_form)
         self.lbl_erle = QLabel("0.00 dB")
-        self.lbl_erle.setStyleSheet("font-size: 22px; font-weight: 700; color: #0F766E;")
+        set_role(self.lbl_erle, "metricHero")
         tel_form.addRow("ERLE:", self.lbl_erle)
         self.lbl_dtd = QLabel("—")
         configure_wrapping_label(self.lbl_dtd)
@@ -167,7 +175,7 @@ class LiveStreamView(QWidget):
 
         self.lbl_status = QLabel("Bấm 'Bắt đầu stream' để mở loa và micro.")
         configure_wrapping_label(self.lbl_status)
-        self.lbl_status.setStyleSheet("color: #334155; font-size: 11px;")
+        set_role(self.lbl_status, "hint")
         right.addWidget(self.lbl_status)
         right.addStretch()
 
@@ -197,10 +205,7 @@ class LiveStreamView(QWidget):
 
     def _apply_aec_style(self, enabled: bool) -> None:
         self.btn_aec.setText("AEC: BẬT" if enabled else "AEC: TẮT (nghe được tiếng vang)")
-        color = "#0F766E" if enabled else "#B91C1C"
-        self.btn_aec.setStyleSheet(
-            f"background: {color}; color: white; font-weight: 700; padding: 8px; border-radius: 6px;"
-        )
+        set_variant(self.btn_aec, "success" if enabled else "danger", size="lg")
 
     # -----------------------------------------------------------------
     # Hàm công khai cho Controller
@@ -234,10 +239,7 @@ class LiveStreamView(QWidget):
 
     def set_running(self, running: bool) -> None:
         self.btn_start.setText("Dừng stream" if running else "Bắt đầu stream")
-        color = "#B91C1C" if running else "#5B21B6"
-        self.btn_start.setStyleSheet(
-            f"background: {color}; color: white; font-weight: 700; padding: 8px; border-radius: 6px;"
-        )
+        set_variant(self.btn_start, "danger" if running else "primary", size="lg")
         self.in_dev_combo.setEnabled(not running)
         self.out_dev_combo.setEnabled(not running)
 

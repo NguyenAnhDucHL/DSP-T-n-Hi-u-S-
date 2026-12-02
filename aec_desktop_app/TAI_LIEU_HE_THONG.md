@@ -565,7 +565,8 @@ Desktop hiện có 3 tab:
 | 11 | `b55547a` | feat | Cả 4 tầng (Tab 4 mới) | Tab 4 Kiểm tra Micro & Loa: thử micro, thử loa, đo đường tiếng vọng Loa→Micro |
 | 12 | `adddbb4` | docs | Tài liệu | Điền mã commit 11 |
 | 13 | `95419b0` | feat | Cả 4 tầng | Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows |
-| 14 | *(commit này)* | docs | Tài liệu | Điền mã commit 13 |
+| 14 | `e73efa5` | docs | Tài liệu | Điền mã commit 13 |
+| 15 | *(commit này)* | style | View (+ `app.py` bật theme) | Thiết kế lại giao diện: hệ màu chung, dải thẻ kết quả Tab 1, tên tab gọn |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -689,6 +690,20 @@ Desktop hiện có 3 tab:
 - **Lỗi tìm ra khi kiểm thử:** bản đầu dùng `QTimer.singleShot` với lambda để tự đóng toast. Khi cửa sổ bị hủy lúc toast còn hiện, hẹn giờ vẫn gọi vào đối tượng đã xóa và PyQt5 dừng cả tiến trình (bộ test chết giữa chừng). Đã sửa: mỗi toast sở hữu `QTimer` riêng, toast bị hủy thì hẹn giờ hủy theo.
 - **Kiểm chứng:** 7 test mới trong `tests/test_notifications.py`: lịch sử và số chưa đọc; máy chủ chỉ báo khi đổi (cùng máy chủ khác RTT thì không báo); Mobile kết nối / rời cuộc gọi (telemetry lặp lại không báo thêm); stream Cloud rồi chuyển cục bộ; cắm / rút thiết bị âm thanh (bỏ qua chỉ số `[n]` đổi sau khi làm mới); kết quả Tìm LAN; và app thật có nút 🔔, báo trạng thái lúc khởi động và báo Mobile kết nối. Chụp giao diện trên Windows thật: toast và nút 🔔 hiển thị đúng, khay hệ thống khả dụng. Ruff sạch, pyrefly 35 lỗi thật = đúng bằng code gốc, core 7/7, backend 16/16, desktop 43/44 (chỉ còn test responsive có sẵn), `test_dsp_aec.py` PASS. Chạy lại cả bộ 3 lần đều ổn định.
 
+#### Commit 15 — style(desktop): thiết kế lại giao diện theo hệ thiết kế chung
+
+- **Phân tích trước khi sửa:** (1) mỗi tab một màu, nút chính lúc tím, lúc xanh dương, lúc xanh lá; (2) kết quả quan trọng nhất của Tab 1 (ERLE, độ trễ) nằm cuối thanh bên trái, phải cuộn mới thấy; (3) tên tab quá dài; (4) nhóm chức năng là khung xám mờ, khó phân biệt; (5) mọi màu viết cứng trong từng file; (6) nút "Chạy Xử Lý AEC" bị đẩy xuống dưới.
+- **Nguyên tắc:** chỉ sửa tầng View. Giữ nguyên tên widget, signal, nội dung chữ mà controller và test dùng; không đụng controller, service, model.
+- **Thay đổi:**
+  - File mới `views/theme.py`: bảng màu (chính: chàm #4F46E5; thành công, nguy hiểm, nhấn, trung tính), font Segoe UI, QSS toàn app. Nhóm chức năng thành thẻ trắng bo góc; thanh tab có gạch chân màu chính; ô nhập, thanh trượt, hộp kiểm đồng bộ; mũi tên và dấu tích vẽ bằng SVG. Các nút gắn **vai trò** (`set_variant`: primary/success/danger/accent/neutral) thay cho mã màu cứng; tiêu đề trang thống nhất (`make_page_header`) cho cả 4 tab.
+  - File mới `views/metric_cards.py`: Tab 1 có **dải thẻ kết quả phía trên đồ thị**: ERLE là thẻ lớn; độ trễ, khung nói đè, thời gian chạy, hậu lọc, nơi thực thi là các thẻ nhỏ. Vẫn là các nhãn `lbl_erle`, `lbl_delay`... cũ, `display_result` không đổi.
+  - Tab 1: nhóm "Thực thi & Kiểm chứng" cố định ở đáy cột trái, nút Chạy luôn hiện.
+  - Tên tab ngắn gọn: "1 · Phòng thí nghiệm & Biểu đồ", "2 · Gọi Desktop ↔ Mobile", "3 · Stream thời gian thực 16 ms", "4 · Kiểm tra Micro & Loa".
+  - Toast thông báo chuyển xuống góc dưới bên phải để không che dải kết quả.
+  - Nền đồ thị Matplotlib màu trắng cho khớp thẻ.
+- **Lỗi bố cục tìm ra khi kiểm thử:** bản đầu làm dải thẻ và nhóm Thực thi có chiều rộng tối thiểu quá lớn, thanh chia phải chia đôi màn hình và vùng đồ thị hẹp lại (test `test_plot_canvas_switches_2x2_and_4x1...` báo 491 px < 560 px). Đã sửa: tiêu đề thẻ được xuống dòng, hai cột có chiều rộng tối thiểu tường minh 320 px và 360 px. Ngoài ra tên tab bị cắt chữ vì Qt tính độ rộng tab theo chữ thường nhưng vẽ bằng chữ đậm, nên bỏ chữ đậm ở tab.
+- **Kiểm chứng:** chụp cả 4 tab trên Windows thật ở 1400×860 và 1100×680, trước và sau khi sửa. Ruff sạch; pyrefly còn 34 lỗi thật (ít hơn mốc 35 của code gốc); core 7/7, backend 17/17, desktop 43/44 (chỉ còn `test_tab1_sidebar_scrollable...` fail với đúng số đo như trước khi sửa: nhãn 673 × 11 px), `test_dsp_aec.py` PASS.
+
 ### 9.4. Cách kiểm chứng trước mỗi commit
 
 Chạy từ thư mục gốc repo (Windows nên đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt):
@@ -752,6 +767,7 @@ Thứ tự ưu tiên tính theo mức liên quan đến đề tài.
 - Làm server cho cuộc gọi LAN.
 - Tab 4 Kiểm tra Micro & Loa, đo trễ và độ suy hao đường tiếng vọng Loa → Micro (commit 11).
 - Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows (commit 13).
+- Giao diện theo hệ thiết kế chung, dải thẻ kết quả ERLE phía trên đồ thị (commit 15).
 
 ### 10.5. Ghi chú về Mobile (không thuộc phần việc của tôi)
 

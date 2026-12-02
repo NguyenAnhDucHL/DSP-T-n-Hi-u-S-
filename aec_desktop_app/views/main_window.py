@@ -33,6 +33,7 @@ from views.backend_server_panel import BackendServerPanel
 from views.device_test_view import DeviceTestView
 from views.lan_call_view import LanCallView
 from views.live_stream_view import LiveStreamView
+from views.metric_cards import build_result_strip
 from views.plot_canvas import AECCanvas
 from views.responsive_helpers import (
     compute_initial_window_size,
@@ -42,6 +43,7 @@ from views.responsive_helpers import (
     make_horizontal_splitter,
     make_scrollable_panel,
 )
+from views.theme import make_page_header, set_role, set_variant
 
 DEFAULT_UI_SERVER_URL = (
     os.environ.get("DSP_API_URL", "http://127.0.0.1:8780").strip()
@@ -91,11 +93,8 @@ class MainWindowView(QMainWindow):
         side_layout.setContentsMargins(0, 0, 8, 6)
         side_layout.setSpacing(8)
 
-        header = QLabel("Acoustic Echo Cancellation\nDGT501 · Desktop Thin Client (MVC)")
-        header.setWordWrap(True)
-        header.setStyleSheet(
-            "font-size: 15px; font-weight: 700; color: #FFFFFF; background: #3D1247;"
-            "padding: 10px 12px; border-radius: 8px;"
+        header = make_page_header(
+            "Phòng thí nghiệm AEC", "DGT501 · Khử tiếng vang âm học · Desktop Thin Client"
         )
         side_layout.addWidget(header)
 
@@ -148,9 +147,7 @@ class MainWindowView(QMainWindow):
         live_form.addRow("Micro vào:", self.in_dev_combo)
         live_form.addRow("Loa phát:", self.out_dev_combo)
         self.btn_live_rec = QPushButton("Phát && Thu Live (4 giây)")
-        self.btn_live_rec.setStyleSheet(
-            "background: #0F766E; color: white; font-weight: 600; padding: 6px;"
-        )
+        set_variant(self.btn_live_rec, "accent")
         self.btn_live_rec.clicked.connect(self.live_capture_requested.emit)
         live_form.addRow(self.btn_live_rec)
         self.live_panel.setVisible(False)
@@ -158,7 +155,7 @@ class MainWindowView(QMainWindow):
 
         self.src_status_lbl = QLabel("Đang khởi tạo dữ liệu...")
         configure_wrapping_label(self.src_status_lbl)
-        self.src_status_lbl.setStyleSheet("color: #334155; font-size: 11px;")
+        set_role(self.src_status_lbl, "hint")
         src_layout.addWidget(self.src_status_lbl)
         side_layout.addWidget(src_group)
 
@@ -222,10 +219,7 @@ class MainWindowView(QMainWindow):
         act_layout = QVBoxLayout(act_group)
 
         self.btn_run = QPushButton("Chạy Xử Lý AEC Ngay")
-        self.btn_run.setStyleSheet(
-            "background: #5B21B6; color: white; font-size: 13px; font-weight: 700;"
-            "padding: 8px; border-radius: 6px;"
-        )
+        set_variant(self.btn_run, "primary", size="lg")
         self.btn_run.clicked.connect(self.run_aec_requested.emit)
         act_layout.addWidget(self.btn_run)
 
@@ -250,48 +244,58 @@ class MainWindowView(QMainWindow):
         io_btn_row.addWidget(btn_export)
         act_layout.addLayout(io_btn_row)
 
-        side_layout.addWidget(act_group)
 
-        # 4. Nhóm chỉ số đánh giá chất lượng
-        met_group = QGroupBox("4. Chỉ số đánh giá chất lượng")
-        met_form = QFormLayout(met_group)
-        configure_responsive_form(met_form)
+        # Nhãn chỉ số chất lượng: hiển thị thành dải thẻ phía trên đồ thị (xem plot_area)
         self.lbl_erle = QLabel("—")
-        self.lbl_erle.setStyleSheet("font-weight: 700; color: #0F766E; font-size: 14px;")
         self.lbl_delay = QLabel("—")
-        configure_wrapping_label(self.lbl_delay)
         self.lbl_dtd = QLabel("—")
         self.lbl_time = QLabel("—")
         self.lbl_postfilter = QLabel("—")
-        configure_wrapping_label(self.lbl_postfilter)
         self.lbl_backend = QLabel("—")
         configure_wrapping_label(self.lbl_backend, selectable=True)
-        self.lbl_backend.setStyleSheet("font-size: 11px; color: #475569;")
-        met_form.addRow("ERLE (giảm vang):", self.lbl_erle)
-        met_form.addRow("Độ trễ ước lượng:", self.lbl_delay)
-        met_form.addRow("Khung nói đè (DTD):", self.lbl_dtd)
-        met_form.addRow("Thời gian chạy:", self.lbl_time)
-        met_form.addRow("Hậu lọc:", self.lbl_postfilter)
-        met_form.addRow("Nơi thực thi DSP:", self.lbl_backend)
-        side_layout.addWidget(met_group)
 
         side_layout.addStretch()
 
         self.sidebar_scroll = make_scrollable_panel(sidebar, min_width=320, max_width=560)
+        # Cột trái: phần tham số cuộn được + nhóm Thực thi cố định ở đáy (nút Chạy luôn hiện)
+        left_column = QWidget()
+        left_column.setMinimumWidth(320)
+        left_column.setMaximumWidth(560)
+        left_layout = QVBoxLayout(left_column)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(4)
+        left_layout.addWidget(self.sidebar_scroll, stretch=1)
+        left_layout.addWidget(act_group)
 
         # Khu vực hiển thị 4 đồ thị bên phải (bọc QScrollArea để chuyển mượt 2×2 ↔ 4×1 khi thu hẹp)
+        plot_area = QWidget()
+        plot_area.setMinimumWidth(360)
+        plot_area_layout = QVBoxLayout(plot_area)
+        plot_area_layout.setContentsMargins(8, 0, 0, 0)
+        plot_area_layout.setSpacing(8)
+        plot_area_layout.addWidget(
+            build_result_strip(
+                erle=self.lbl_erle,
+                delay=self.lbl_delay,
+                dtd=self.lbl_dtd,
+                elapsed=self.lbl_time,
+                postfilter=self.lbl_postfilter,
+                origin=self.lbl_backend,
+            )
+        )
         plot_frame = QFrame()
-        plot_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        plot_frame.setObjectName("Card")
         plot_frame.setMinimumWidth(360)
         plot_layout = QVBoxLayout(plot_frame)
-        plot_layout.setContentsMargins(4, 4, 4, 4)
+        plot_layout.setContentsMargins(6, 6, 6, 6)
+        plot_area_layout.addWidget(plot_frame, stretch=1)
         self.canvas = AECCanvas()
         self.plot_scroll = make_scrollable_panel(self.canvas)
         plot_layout.addWidget(self.plot_scroll)
 
         self.main_splitter = make_horizontal_splitter(
-            self.sidebar_scroll,
-            plot_frame,
+            left_column,
+            plot_area,
             initial_sizes=(400, 960),
         )
         main_layout.addWidget(self.main_splitter)
@@ -299,16 +303,16 @@ class MainWindowView(QMainWindow):
         # Tab 2: Gọi Video & Thoại LAN 2 chiều (Desktop Python <-> Mobile Flutter)
         self.lan_call_view = LanCallView()
 
-        self.tabs.addTab(dsp_tab, "1. Phòng thí nghiệm DSP && Biểu đồ")
-        self.tabs.addTab(self.lan_call_view, "2. Gọi Video / Thoại LAN (Desktop ↔ Mobile Flutter)")
+        self.tabs.addTab(dsp_tab, "1 · Phòng thí nghiệm && Biểu đồ")
+        self.tabs.addTab(self.lan_call_view, "2 · Gọi Desktop ↔ Mobile")
 
         # Tab 3: Live Streaming AEC 16 ms (Cloud WebSocket / Local) — tương đương Mobile "Live Hardware"
         self.live_stream_view = LiveStreamView()
-        self.tabs.addTab(self.live_stream_view, "3. Live Streaming 16 ms (Cloud / Local)")
+        self.tabs.addTab(self.live_stream_view, "3 · Stream thời gian thực 16 ms")
 
         # Tab 4: Kiểm tra Micro, Loa và đường tiếng vọng Loa -> Micro trước khi demo AEC
         self.device_test_view = DeviceTestView()
-        self.tabs.addTab(self.device_test_view, "4. Kiểm tra Micro && Loa")
+        self.tabs.addTab(self.device_test_view, "4 · Kiểm tra Micro && Loa")
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Phát tín hiệu trước khi đóng cửa sổ để Controller dừng sạch socket/camera/audio."""

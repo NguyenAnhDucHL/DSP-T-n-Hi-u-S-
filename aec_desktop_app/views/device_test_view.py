@@ -32,6 +32,7 @@ from views.responsive_helpers import (
     configure_wrapping_label,
     make_scrollable_panel,
 )
+from views.theme import make_page_header, set_variant
 
 _LEVEL_STYLE = {
     LEVEL_OK: "color: #047857; background: #ECFDF5; border: 1px solid #A7F3D0;",
@@ -104,6 +105,12 @@ class DeviceTestView(QWidget):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(0, 0, 6, 0)
         side.setSpacing(10)
+        side.addWidget(
+            make_page_header(
+                "Kiểm tra Micro & Loa",
+                "Chẩn đoán thiết bị âm thanh và đường tiếng vọng trước khi demo AEC",
+            )
+        )
         side.addWidget(self._build_device_group())
         side.addWidget(self._build_mic_group())
         side.addWidget(self._build_speaker_group())
@@ -150,9 +157,7 @@ class DeviceTestView(QWidget):
         box = QGroupBox("1. Micro")
         layout = QVBoxLayout(box)
         self.btn_mic_test = QPushButton("Thử Micro (nói trong 3 giây)")
-        self.btn_mic_test.setStyleSheet(
-            "background: #2563EB; color: white; font-weight: 700; padding: 8px; border-radius: 6px;"
-        )
+        set_variant(self.btn_mic_test, "primary", size="lg")
         self.btn_mic_test.clicked.connect(self.mic_test_requested.emit)
         layout.addWidget(self.btn_mic_test)
         self.bar_mic = _level_bar()
@@ -179,9 +184,7 @@ class DeviceTestView(QWidget):
         box = QGroupBox("3. Đường tiếng vọng Loa → Micro")
         layout = QVBoxLayout(box)
         self.btn_echo_test = QPushButton("Đo đường tiếng vọng (bật loa ngoài)")
-        self.btn_echo_test.setStyleSheet(
-            "background: #0F766E; color: white; font-weight: 700; padding: 8px; border-radius: 6px;"
-        )
+        set_variant(self.btn_echo_test, "accent", size="lg")
         self.btn_echo_test.clicked.connect(self.echo_test_requested.emit)
         layout.addWidget(self.btn_echo_test)
         self.lbl_echo_result = _result_label("Chưa đo.")
