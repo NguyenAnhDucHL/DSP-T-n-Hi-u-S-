@@ -567,7 +567,8 @@ Desktop hiện có 3 tab:
 | 13 | `95419b0` | feat | Cả 4 tầng | Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows |
 | 14 | `e73efa5` | docs | Tài liệu | Điền mã commit 13 |
 | 15 | `6e4f423` | style | View (+ `app.py` bật theme) | Thiết kế lại giao diện: hệ màu chung, dải thẻ kết quả Tab 1, tên tab gọn |
-| 16 | *(commit này)* | docs | View: nội dung hướng dẫn | Viết lại kịch bản demo cho người xem phổ thông, giải thích biểu đồ và chỉ số theo số đo thật |
+| 16 | `6bf957b` | docs | View: nội dung hướng dẫn | Viết lại kịch bản demo cho người xem phổ thông, giải thích biểu đồ và chỉ số theo số đo thật |
+| 17 | *(commit này)* | style | View: `theme.py` + cỡ chữ các tab | Tăng cỡ chữ toàn app, đánh số bước demo liền mạch |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -705,7 +706,7 @@ Desktop hiện có 3 tab:
 - **Lỗi bố cục tìm ra khi kiểm thử:** bản đầu làm dải thẻ và nhóm Thực thi có chiều rộng tối thiểu quá lớn, thanh chia phải chia đôi màn hình và vùng đồ thị hẹp lại (test `test_plot_canvas_switches_2x2_and_4x1...` báo 491 px < 560 px). Đã sửa: tiêu đề thẻ được xuống dòng, hai cột có chiều rộng tối thiểu tường minh 320 px và 360 px. Ngoài ra tên tab bị cắt chữ vì Qt tính độ rộng tab theo chữ thường nhưng vẽ bằng chữ đậm, nên bỏ chữ đậm ở tab.
 - **Kiểm chứng:** chụp cả 4 tab trên Windows thật ở 1400×860 và 1100×680, trước và sau khi sửa. Ruff sạch; pyrefly còn 34 lỗi thật (ít hơn mốc 35 của code gốc); core 7/7, backend 17/17, desktop 43/44 (chỉ còn `test_tab1_sidebar_scrollable...` fail với đúng số đo như trước khi sửa: nhãn 673 × 11 px), `test_dsp_aec.py` PASS.
 
-#### Commit 16 — docs(desktop): viết lại nội dung hướng dẫn cho người xem phổ thông
+#### Commit 16 — `6bf957b` docs(desktop): viết lại nội dung hướng dẫn cho người xem phổ thông
 
 - **Vấn đề:** kịch bản demo ở Tab 2 viết theo kiểu ghi chú nội bộ: gọi app là "Flutter" (tên công nghệ), dùng "gạt nút" cho nút bấm, chen thuật ngữ "PBFDAF + GCC-PHAT + Wiener" giữa các bước, không nhắc phải dùng loa ngoài. Ở chế độ Cloud Relay, mã phòng mẫu dễ đoán trong khi **ai nhập trùng mã đều vào được phòng**. Tab 1 tên "Phòng thí nghiệm" khó hiểu, không có giải thích bốn biểu đồ và các chỉ số.
 - **Thay đổi (chỉ chữ hiển thị, không đổi logic):**
@@ -726,6 +727,13 @@ Desktop hiện có 3 tab:
 
   Lúc đầu dự định ghi theo lý thuyết ("L ngắn thì ERLE giảm", "tắt căn trễ thì ERLE giảm mạnh", "μ ảnh hưởng rõ"), nhưng đo thật thì sai với tín hiệu demo nên đã sửa; phần lý thuyết cho phòng thật được ghi rõ là "theo lý thuyết".
 - **Kiểm chứng:** chụp Tab 1, Tab 2 (LAN và Cloud) và hộp thoại trên Windows thật; nhập mã phòng có ký tự `<b>` vẫn hiển thị đúng dạng chữ. Ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), desktop 43/44 (chỉ còn test responsive có sẵn), core 7/7, backend 17/17, `test_dsp_aec.py` PASS.
+
+#### Commit 17 — style(desktop): tăng cỡ chữ cho dễ đọc
+
+- **Vấn đề:** chữ toàn app 9 pt, chữ phụ chỉ 10–11 px, chữ trên đồ thị 7–8 pt nên khó đọc, nhất là khi trình chiếu. Kịch bản demo ở Tab 2 bị **đánh số lại từ 1** ở mỗi phần (bộ hiển thị chữ của Qt bỏ qua `<ol start>`).
+- **Thang chữ mới (một chỗ trong `views/theme.py`):** chữ thường 9 → 10 pt; tiêu đề nhóm 10,5 pt đậm; chữ phụ 8,5 → 9,5 pt; giá trị thẻ chỉ số 11 → 12,5 pt; ERLE lớn 22 → 26 pt; tiêu đề trang 13 → 15 pt; thanh tab 10,5 pt (đặt cho cả thanh để Qt tính đúng độ rộng, không cắt chữ). Các cỡ chữ cứng theo px trong Tab 2, 3, 4, panel máy chủ và toast tăng theo bảng 10→12, 11→13, 12→13, 14→15, 16→18 px. Chữ trên đồ thị Matplotlib tăng 1 pt ở mọi mức co giãn; chú thích 7,5 → 8,5 pt.
+- **Sửa đánh số:** các bước trong kịch bản demo đánh số thủ công, liền mạch 1 → 7. Tiêu đề Tab 2 rút gọn còn "Gọi video & thoại" để không xuống dòng.
+- **Kiểm chứng:** chụp các tab trên Windows thật ở 1400×900. Ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), core 7/7, backend 17/17, **desktop 44/44** — test `test_tab1_sidebar_scrollable...` fail từ trước nay đã đạt vì nhãn đủ cao (≥ 12 px) với cỡ chữ mới, `test_dsp_aec.py` PASS.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

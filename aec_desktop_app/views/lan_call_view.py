@@ -80,8 +80,8 @@ class LanCallView(QWidget):
         side_layout.setSpacing(10)
 
         header = make_page_header(
-            "Gọi Video & Thoại Desktop ↔ Mobile",
-            "Demo AEC trực tiếp · LAN nội bộ hoặc Cloud Relay khác mạng",
+            "Gọi video & thoại",
+            "Desktop ↔ điện thoại · demo khử tiếng vọng qua LAN hoặc Cloud Relay",
         )
         side_layout.addWidget(header)
 
@@ -109,7 +109,7 @@ class LanCallView(QWidget):
         self.lbl_lan_addr = QLabel("Đang dò IP LAN...")
         configure_wrapping_label(self.lbl_lan_addr, selectable=True)
         self.lbl_lan_addr.setStyleSheet(
-            "font-size: 14px; font-weight: 700; color: #1E3A8A; background: #EFF6FF;"
+            "font-size: 15px; font-weight: 700; color: #1E3A8A; background: #EFF6FF;"
             "padding: 6px 8px; border-radius: 6px;"
         )
         lan_form.addRow("Địa chỉ LAN:", self.lbl_lan_addr)
@@ -130,14 +130,14 @@ class LanCallView(QWidget):
         self.room_id_edit.setPlaceholderText("VD: DGT501")
         self.room_id_edit.setMaxLength(32)
         self.room_id_edit.setStyleSheet(
-            "font-size: 14px; font-weight: 700; color: #5B21B6; padding: 4px 8px;"
+            "font-size: 15px; font-weight: 700; color: #5B21B6; padding: 4px 8px;"
         )
         self.room_id_edit.textChanged.connect(lambda _txt: self._refresh_mode_copy())
         cloud_form.addRow("Mã phòng Cloud:", self.room_id_edit)
 
         self.lbl_cloud_server = QLabel("Đồng bộ từ Tab 1")
         configure_wrapping_label(self.lbl_cloud_server, selectable=True)
-        self.lbl_cloud_server.setStyleSheet("font-size: 11px; color: #475569;")
+        self.lbl_cloud_server.setStyleSheet("font-size: 13px; color: #475569;")
         cloud_form.addRow("Máy chủ Cloud:", self.lbl_cloud_server)
         self.cloud_relay_panel.setVisible(False)
         net_layout.addWidget(self.cloud_relay_panel)
@@ -236,7 +236,7 @@ class LanCallView(QWidget):
         configure_responsive_form(tel_form)
 
         self.lbl_live_erle = QLabel("0.00 dB")
-        self.lbl_live_erle.setStyleSheet("font-size: 16px; font-weight: 800; color: #059669;")
+        self.lbl_live_erle.setStyleSheet("font-size: 18px; font-weight: 800; color: #059669;")
         tel_form.addRow("ERLE Desktop:", self.lbl_live_erle)
 
         self.lbl_dtd_state = QLabel("Đang cập nhật trọng số")
@@ -252,12 +252,12 @@ class LanCallView(QWidget):
 
         self.lbl_peer_info = QLabel("Chưa có điện thoại nào kết nối")
         configure_wrapping_label(self.lbl_peer_info)
-        self.lbl_peer_info.setStyleSheet("color: #475569; font-size: 11px;")
+        self.lbl_peer_info.setStyleSheet("color: #475569; font-size: 13px;")
         tel_form.addRow("Điện thoại:", self.lbl_peer_info)
 
         self.lbl_packets = QLabel("Audio TX/RX: 0/0 · Video TX/RX: 0/0")
         configure_wrapping_label(self.lbl_packets)
-        self.lbl_packets.setStyleSheet("color: #64748B; font-size: 10px;")
+        self.lbl_packets.setStyleSheet("color: #64748B; font-size: 12px;")
         tel_form.addRow("Lưu lượng:", self.lbl_packets)
 
         side_layout.addWidget(tel_group)
@@ -278,7 +278,7 @@ class LanCallView(QWidget):
         self.lbl_call_banner = QLabel("● Phòng gọi LAN đang đóng")
         configure_wrapping_label(self.lbl_call_banner)
         self.lbl_call_banner.setStyleSheet(
-            "background: #334155; color: #F8FAFC; font-size: 12px; font-weight: 700;"
+            "background: #334155; color: #F8FAFC; font-size: 13px; font-weight: 700;"
             "padding: 6px 10px; border-radius: 6px;"
         )
         remote_v.addWidget(self.lbl_call_banner)
@@ -294,7 +294,7 @@ class LanCallView(QWidget):
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
         )
         self.remote_video_lbl.setStyleSheet(
-            "background: #0F172A; color: #CBD5E1; font-size: 14px; border-radius: 8px; padding: 16px;"
+            "background: #0F172A; color: #CBD5E1; font-size: 15px; border-radius: 8px; padding: 16px;"
         )
         remote_v.addWidget(self.remote_video_lbl, stretch=1)
         right_layout.addWidget(remote_box, stretch=3)
@@ -316,7 +316,7 @@ class LanCallView(QWidget):
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
         )
         self.local_video_lbl.setStyleSheet(
-            "background: #1E293B; color: #94A3B8; font-size: 12px; border-radius: 6px; padding: 8px;"
+            "background: #1E293B; color: #94A3B8; font-size: 13px; border-radius: 6px; padding: 8px;"
         )
         local_v.addWidget(self.local_video_lbl, stretch=1)
 
@@ -359,7 +359,7 @@ class LanCallView(QWidget):
         bar.setFixedHeight(16)
         bar.setStyleSheet(
             f"QProgressBar {{ border: 1px solid #CBD5E1; border-radius: 4px; background: #F1F5F9; "
-            f"font-size: 10px; text-align: center; }}"
+            f"font-size: 12px; text-align: center; }}"
             f"QProgressBar::chunk {{ background: {color_hex}; border-radius: 3px; }}"
         )
         return bar
@@ -508,7 +508,7 @@ class LanCallView(QWidget):
     def _set_call_banner(self, text: str, bg_hex: str) -> None:
         self.lbl_call_banner.setText(text)
         self.lbl_call_banner.setStyleSheet(
-            f"background: {bg_hex}; color: #FFFFFF; font-size: 12px; font-weight: 700;"
+            f"background: {bg_hex}; color: #FFFFFF; font-size: 13px; font-weight: 700;"
             "padding: 6px 10px; border-radius: 6px;"
         )
 
@@ -593,10 +593,10 @@ class LanCallView(QWidget):
     def update_metrics(self, metrics: LanCallMetrics) -> None:
         if metrics.local_aec_enabled:
             self.lbl_live_erle.setText(f"{metrics.local_erle_db:+.2f} dB")
-            self.lbl_live_erle.setStyleSheet("font-size: 16px; font-weight: 800; color: #059669;")
+            self.lbl_live_erle.setStyleSheet("font-size: 18px; font-weight: 800; color: #059669;")
         else:
             self.lbl_live_erle.setText("0.00 dB (AEC TẮT)")
-            self.lbl_live_erle.setStyleSheet("font-size: 15px; font-weight: 800; color: #DC2626;")
+            self.lbl_live_erle.setStyleSheet("font-size: 18px; font-weight: 800; color: #DC2626;")
 
         if metrics.dtd_active:
             dtd_text = "ĐANG NÓI ĐÈ (Khóa trọng số)"

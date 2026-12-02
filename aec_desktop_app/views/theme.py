@@ -90,6 +90,7 @@ QWidget {{ color: {TEXT}; }}
 QToolTip {{ background: {TEXT}; color: #F8FAFC; border: none; padding: 6px 8px; border-radius: 6px; }}
 
 /* ---------- Thanh tab ---------- */
+QTabBar {{ font-size: 10.5pt; }}
 QTabWidget::pane {{ border: none; border-top: 1px solid {BORDER}; background: {BG}; }}
 QTabBar::tab {{
     background: transparent; color: {MUTED}; padding: 9px 18px; margin-right: 2px;
@@ -104,9 +105,9 @@ QTabBar::tab:selected {{
 /* ---------- Thẻ nhóm chức năng ---------- */
 QGroupBox {{
     background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 10px;
-    margin-top: 24px; padding: 8px 10px 10px 10px; font-weight: 700;
+    margin-top: 26px; padding: 8px 10px 10px 10px; font-weight: 700; font-size: 10.5pt;
 }}
-QGroupBox QWidget {{ font-weight: normal; }}
+QGroupBox QWidget {{ font-weight: normal; font-size: 10pt; }}
 QGroupBox::title {{
     subcontrol-origin: margin; subcontrol-position: top left; left: 4px; top: 4px;
     padding: 0 4px; color: {TEXT};
@@ -125,11 +126,11 @@ QFrame#MetricCardHero {{
     border: 1px solid #C7D2FE; border-radius: 10px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {PRIMARY_SOFT}, stop:1 #E0E7FF);
 }}
-QLabel[role="metricTitle"] {{ color: {MUTED}; font-size: 8pt; font-weight: 700; }}
-QLabel[role="metricValue"] {{ color: {TEXT}; font-size: 11pt; font-weight: 700; }}
-QLabel[role="metricSmall"] {{ color: {NEUTRAL}; font-size: 9pt; font-weight: 600; }}
-QLabel[role="metricHero"] {{ color: {PRIMARY_HOVER}; font-size: 22pt; font-weight: 800; }}
-QLabel[role="hint"] {{ color: {MUTED}; font-size: 8.5pt; }}
+QLabel[role="metricTitle"] {{ color: {MUTED}; font-size: 9pt; font-weight: 700; }}
+QLabel[role="metricValue"] {{ color: {TEXT}; font-size: 12.5pt; font-weight: 700; }}
+QLabel[role="metricSmall"] {{ color: {NEUTRAL}; font-size: 10.5pt; font-weight: 600; }}
+QLabel[role="metricHero"] {{ color: {PRIMARY_HOVER}; font-size: 26pt; font-weight: 800; }}
+QLabel[role="hint"] {{ color: {MUTED}; font-size: 9.5pt; }}
 
 /* ---------- Nút bấm ---------- */
 QPushButton {{
@@ -141,7 +142,7 @@ QPushButton:pressed {{ background: {BORDER}; }}
 QPushButton:disabled {{ color: #94A3B8; background: {BG}; border-color: {BORDER}; }}
 {variants}
 QPushButton[variant]:disabled {{ background: {INPUT_BORDER}; border-color: {INPUT_BORDER}; color: #F8FAFC; }}
-QPushButton[size="lg"] {{ padding: 10px 14px; font-size: 10.5pt; }}
+QPushButton[size="lg"] {{ padding: 10px 14px; font-size: 11pt; }}
 
 /* ---------- Ô nhập ---------- */
 QComboBox, QLineEdit, QSpinBox {{
@@ -195,7 +196,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 def apply_app_theme(app: QApplication) -> None:
     """Áp dụng font + bảng màu + QSS cho toàn ứng dụng (gọi một lần khi khởi động)."""
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 9))
+    app.setFont(QFont("Segoe UI", 10))
     app.setStyleSheet(build_stylesheet())
 
 
@@ -225,8 +226,8 @@ def set_role(label: QLabel, role: str) -> None:
 def make_page_header(title: str, subtitle: str) -> QLabel:
     """Tiêu đề trang thống nhất cho mọi tab (nền gradient màu chính)."""
     header = QLabel(
-        f"<div style='font-size:13pt; font-weight:800;'>{title}</div>"
-        f"<div style='font-size:9pt; color:#E0E7FF; margin-top:2px;'>{subtitle}</div>"
+        f"<div style='font-size:15pt; font-weight:800;'>{title}</div>"
+        f"<div style='font-size:10pt; color:#E0E7FF; margin-top:2px;'>{subtitle}</div>"
     )
     header.setObjectName("PageHeader")
     header.setWordWrap(True)

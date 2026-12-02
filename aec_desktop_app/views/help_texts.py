@@ -26,8 +26,12 @@ def _section(title: str) -> str:
 
 
 def _steps(items: list[str], start: int = 1) -> str:
-    rows = "".join(f"<li style='margin-bottom:3px;'>{item}</li>" for item in items)
-    return f"<ol start='{start}' style='margin:0 0 0 -18px;'>{rows}</ol>"
+    # Đánh số thủ công: bộ hiển thị chữ của Qt bỏ qua thuộc tính <ol start>, nên mỗi phần sẽ
+    # bị đếm lại từ 1 nếu dùng thẻ <ol>.
+    return "".join(
+        f"<p style='margin:0 0 4px 14px;'><b>{start + i}.</b>&nbsp; {item}</p>"
+        for i, item in enumerate(items)
+    )
 
 
 _TRY_AEC = _section("Thử khử tiếng vọng — người cầm điện thoại nói vài câu") + _steps(
@@ -167,6 +171,7 @@ def show_help_dialog(parent: QWidget, title: str, body_html: str) -> None:
     layout = QVBoxLayout(dialog)
     browser = QTextBrowser()
     browser.setOpenExternalLinks(False)
+    browser.setStyleSheet("font-size: 10.5pt;")
     browser.setHtml(body_html)
     layout.addWidget(browser)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)

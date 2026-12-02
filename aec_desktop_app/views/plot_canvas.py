@@ -81,13 +81,13 @@ def _compute_typography(width_px: int, cols: int) -> tuple[float, float, float, 
     axes_w = max(160.0, (effective_w - (135.0 if cols == 2 else 85.0)) / cols)
 
     if axes_w >= 420.0:
-        title_fs, label_fs, tick_fs, legend_fs = 10.5, 9.0, 8.5, 8.0
+        title_fs, label_fs, tick_fs, legend_fs = 11.5, 10.0, 9.5, 9.0
     elif axes_w >= 310.0:
-        title_fs, label_fs, tick_fs, legend_fs = 9.5, 8.5, 8.0, 7.5
+        title_fs, label_fs, tick_fs, legend_fs = 10.5, 9.5, 9.0, 8.5
     elif axes_w >= 230.0:
-        title_fs, label_fs, tick_fs, legend_fs = 8.8, 8.0, 7.5, 7.0
+        title_fs, label_fs, tick_fs, legend_fs = 9.8, 9.0, 8.5, 8.0
     else:
-        title_fs, label_fs, tick_fs, legend_fs = 8.2, 7.5, 7.0, 6.8
+        title_fs, label_fs, tick_fs, legend_fs = 9.2, 8.5, 8.0, 7.5
 
     # Ước lượng bề rộng trung bình 1 ký tự đậm tiếng Việt để tiêu đề không bao giờ tràn biên
     px_per_char = title_fs * 0.96
@@ -206,7 +206,7 @@ class AECCanvas(FigureCanvas):
                 alpha=0.18,
                 label="Nói đè (DTD)",
             )
-        self.ax_cmp.legend(loc="upper right", fontsize=7.5, framealpha=0.85)
+        self.ax_cmp.legend(loc="upper right", fontsize=8.5, framealpha=0.85)
         self.ax_cmp.grid(True, alpha=0.25)
 
         # 3 & 4. Phổ STFT Spectrogram cùng thang màu dB để so sánh trực quan

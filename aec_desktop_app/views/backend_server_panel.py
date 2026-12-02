@@ -80,7 +80,7 @@ class BackendServerPanel(QGroupBox):
 
         self.lbl_server_status = QLabel("Đang kiểm tra máy chủ Python DSP Backend...")
         configure_wrapping_label(self.lbl_server_status)
-        self.lbl_server_status.setStyleSheet("color: #0369A1; font-size: 11px; font-weight: 600;")
+        self.lbl_server_status.setStyleSheet("color: #0369A1; font-size: 13px; font-weight: 600;")
         layout.addWidget(self.lbl_server_status)
 
     # -----------------------------------------------------------------
@@ -108,7 +108,7 @@ class BackendServerPanel(QGroupBox):
         self.lbl_server_status.setText(message)
         self.lbl_server_status.setToolTip(message)
         color = "#0F766E" if online else "#B45309"
-        self.lbl_server_status.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: 600;")
+        self.lbl_server_status.setStyleSheet(f"color: {color}; font-size: 13px; font-weight: 600;")
         self.server_status_changed.emit(online, message)
 
     def set_scanning(self, scanning: bool) -> None:

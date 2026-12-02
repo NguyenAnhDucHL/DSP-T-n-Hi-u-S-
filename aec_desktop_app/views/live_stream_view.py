@@ -47,7 +47,7 @@ def _level_bar(color_hex: str) -> QProgressBar:
     bar.setFixedHeight(16)
     bar.setStyleSheet(
         "QProgressBar { border: 1px solid #CBD5E1; border-radius: 4px; background: #F1F5F9;"
-        " font-size: 10px; text-align: center; }"
+        " font-size: 12px; text-align: center; }"
         f"QProgressBar::chunk {{ background: {color_hex}; border-radius: 3px; }}"
     )
     return bar

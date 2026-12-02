@@ -73,7 +73,7 @@ def _level_bar() -> QProgressBar:
     bar.setFixedHeight(18)
     bar.setStyleSheet(
         "QProgressBar { border: 1px solid #CBD5E1; border-radius: 4px; background: #F1F5F9;"
-        " font-size: 10px; text-align: center; }"
+        " font-size: 12px; text-align: center; }"
         "QProgressBar::chunk { background: #DC2626; border-radius: 3px; }"
     )
     return bar
@@ -121,7 +121,7 @@ class DeviceTestView(QWidget):
         guide = QLabel(GUIDE_TEXT)
         configure_wrapping_label(guide)
         guide.setStyleSheet(
-            "font-size: 12px; color: #1E293B; background: #F8FAFC; padding: 14px;"
+            "font-size: 13px; color: #1E293B; background: #F8FAFC; padding: 14px;"
             " border: 1px solid #E2E8F0; border-radius: 8px;"
         )
         guide_box = QGroupBox("Hướng dẫn đọc kết quả")
