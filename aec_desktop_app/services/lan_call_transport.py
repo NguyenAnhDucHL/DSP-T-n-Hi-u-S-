@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import queue
 import socket
 import threading
@@ -29,12 +30,14 @@ class LanTcpPeerTransport:
         on_rx_audio_pcm: Callable[[bytes], None],
         on_rx_video_jpeg: Callable[[bytes], None],
         on_rx_control_json: Callable[[bytes], None],
+        on_peer_rejected: Callable[[str], None] | None = None,
     ) -> None:
         self._on_peer_connected = on_peer_connected
         self._on_peer_disconnected = on_peer_disconnected
         self._on_rx_audio_pcm = on_rx_audio_pcm
         self._on_rx_video_jpeg = on_rx_video_jpeg
         self._on_rx_control_json = on_rx_control_json
+        self._on_peer_rejected = on_peer_rejected
 
         self._server_sock: socket.socket | None = None
         self._discovery_sock: socket.socket | None = None
@@ -206,14 +209,47 @@ class LanTcpPeerTransport:
             except OSError:
                 pass
 
-            self.close_peer(notify=False)
             peer_ip = str(addr[0])
+            with self._client_lock:
+                busy_with_other = self._client_sock is not None and self._client_ip != peer_ip
+            if busy_with_other:
+                # Phòng LAN là 1–1: báo bận cho thiết bị mới thay vì để nó treo trong hàng chờ
+                self._reject_busy(conn, peer_ip)
+                continue
+            # Cùng thiết bị kết nối lại (vd. sau khi rớt mạng): thay kết nối cũ
+            self.close_peer(notify=False)
             with self._client_lock:
                 self._client_sock = conn
                 self._client_ip = peer_ip
                 self._last_disconnect_reason = ""
             self._on_peer_connected(peer_ip, int(addr[1]))
-            self._recv_loop(conn)
+            # Nhận dữ liệu ở luồng riêng để vòng accept vẫn trả lời được thiết bị khác
+            t_rx = threading.Thread(
+                target=self._recv_loop, args=(conn,), name="LAN-RX", daemon=True
+            )
+            t_rx.start()
+            self._threads.append(t_rx)
+
+    def _reject_busy(self, conn: socket.socket, peer_ip: str) -> None:
+        payload = json.dumps(
+            {
+                "type": "room_busy",
+                "detail": "Phòng LAN đang có cuộc gọi với thiết bị khác (phòng LAN chỉ gọi 1–1). "
+                "Hãy chờ cuộc gọi kết thúc hoặc dùng phòng Cloud Relay (tối đa 8 thiết bị).",
+            }
+        ).encode("utf-8")
+        try:
+            conn.setblocking(True)
+            send_all_packet(conn, encode_packet(MSG_CONTROL_JSON, payload), timeout_s=0.5)
+        except OSError:
+            pass
+        for fn in (lambda s: s.shutdown(socket.SHUT_RDWR), lambda s: s.close()):
+            try:
+                fn(conn)
+            except OSError:
+                pass
+        if self._on_peer_rejected is not None:
+            self._on_peer_rejected(peer_ip)
 
     def _recv_loop(self, conn: socket.socket) -> None:
         disconnect_reason = ""

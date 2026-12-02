@@ -73,6 +73,7 @@ class LanCallService:
             on_rx_audio_pcm=self._on_rx_audio_pcm,
             on_rx_video_jpeg=self._on_rx_video_jpeg,
             on_rx_control_json=self._handle_control_json,
+            on_peer_rejected=self._on_lan_peer_rejected,
         )
         self._cloud_transport = CloudRelayPeerTransport(
             on_peer_connected=self._on_peer_connected,
@@ -243,6 +244,11 @@ class LanCallService:
         if self._transport.has_peer:
             bye_payload = json.dumps({"type": "bye", "reason": "desktop_closed"}).encode("utf-8")
             self._transport.send_immediate(MSG_CONTROL_JSON, bye_payload)
+            # Chờ đối phương đọc "bye" và tự đóng (tối đa 0,3 s): đóng ngay khi còn dữ liệu chưa đọc
+            # làm TCP gửi RST, đối phương có thể nhận lỗi trước khi đọc "bye" và tưởng là mất mạng.
+            deadline = time.monotonic() + 0.3
+            while self._transport.has_peer and time.monotonic() < deadline:
+                time.sleep(0.02)
         self._stop_event.set()
         self._audio_driver.stop()
         self._lan_transport.stop()
@@ -267,6 +273,11 @@ class LanCallService:
             if self._on_local_video is not None:
                 self._on_local_video(b"")
         self._emit_metrics()
+
+    def _on_lan_peer_rejected(self, peer_ip: str) -> None:
+        self._emit_status(
+            f"Đã từ chối thiết bị {peer_ip}: phòng LAN đang có cuộc gọi (chỉ gọi 1–1)."
+        )
 
     def _on_lan_join_disconnected(self, _host: str) -> None:
         """Mất kết nối tới phòng LAN đang tham gia: dừng phiên và báo lên như khi mất mạng Cloud."""
@@ -540,6 +551,12 @@ class LanCallService:
         except (UnicodeDecodeError, json.JSONDecodeError):
             return
         if not isinstance(msg, dict):
+            return
+        if msg.get("type") == "room_busy" and self._transport is self._lan_join_transport:
+            # Phòng LAN của máy kia đang bận: không tự vào lại
+            self.last_end_allows_rejoin = False
+            detail = str(msg.get("detail") or "Phòng LAN đang có cuộc gọi khác.")
+            self._transport.close_peer(notify=True, reason=detail)
             return
         if msg.get("type") == "bye":
             # Trong phòng Cloud đa người có gắn peer_id, để relay_peer_left xử lý riêng từng thành viên

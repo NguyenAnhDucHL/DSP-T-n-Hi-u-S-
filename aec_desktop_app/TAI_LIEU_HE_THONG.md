@@ -575,7 +575,8 @@ Desktop hiện có 3 tab:
 | 21 | `5f49975` | feat | Model `call_diagnosis.py` + driver/service + View Tab 2 | Chẩn đoán AEC trực tiếp trong cuộc gọi; báo lỗi micro/loa lâu dài; giải thích AEC bật/tắt |
 | 22 | `974324b` | feat | Service `call_rejoin.py` + Controller `call_rejoin_controller.py` + View/app | Tự vào lại phòng Cloud sau khi chính máy này mất mạng, có thông báo; cảnh báo không chặn màn hình |
 | 23 | `4f82699` | feat | Model + transport/service + `notification_controller.py` | Thông báo từng thiết bị vào phòng, rời phòng, hoặc bị mất kết nối mạng |
-| 24 | *(commit này)* | feat | Cả 4 tầng: `lan_join_transport.py`, `lan_join_panel.py`, service, controller | Desktop vào phòng LAN do máy khác mở: tìm phòng qua UDP, Vào/Rời phòng, tự vào lại khi rớt kết nối |
+| 24 | `1207a9e` | feat | Cả 4 tầng: `lan_join_transport.py`, `lan_join_panel.py`, service, controller | Desktop vào phòng LAN do máy khác mở: tìm phòng qua UDP, Vào/Rời phòng, tự vào lại khi rớt kết nối |
+| 25 | *(commit này)* | fix | Service `lan_call_transport.py`, `lan_call_service.py` + controller | Phòng LAN báo "đang bận" cho thiết bị thứ hai thay vì để treo; chủ phòng đóng phòng không bị hiểu nhầm là mất mạng |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -802,7 +803,7 @@ Desktop hiện có 3 tab:
   - `NotificationController` so danh sách thiết bị trước/sau: "**X đã vào phòng** (phòng hiện có N/8)", "**X bị mất kết nối mạng** (họ có thể vào lại bằng cùng mã, các thiết bị còn lại vẫn gọi)", "**X đã rời phòng**". Người cuối cùng rời vì mất mạng thì báo "Thiết bị bị mất kết nối mạng — phòng vẫn mở". Người vào lại sau khi mất mạng sẽ được báo "đã vào phòng" lần nữa.
 - **Kiểm chứng:** test mới trong `test_notifications.py` (chuỗi vào/rời/mất mạng của 3 thiết bị) và `test_call_rejoin.py` (backend thật: 2 điện thoại vào phòng, một máy ngừng gửi tín hiệu → máy chủ loại với lý do mất mạng → Desktop nhận đúng `last_left_network_lost`). Toàn bộ desktop **74/74** (chạy 2 lần), pyrefly không tăng (41).
 
-#### Commit 24 — feat(desktop): vào phòng LAN của máy khác
+#### Commit 24 — `1207a9e` feat(desktop): vào phòng LAN của máy khác
 
 - **Trước đây:** ở chế độ LAN, Desktop chỉ có "Mở Phòng Gọi LAN" (làm máy chủ TCP), chỉ điện thoại vào được phòng. Hai máy tính không gọi nhau qua LAN được.
 - **Sửa (không đổi định dạng khung nào, nên không phải sửa Mobile):**
@@ -814,6 +815,17 @@ Desktop hiện có 3 tab:
   - Kịch bản demo LAN thêm hướng dẫn gọi giữa hai máy tính.
 - **Kiểm chứng:** `tests/test_lan_join.py` (5 test, hai `LanCallService` thật gọi nhau qua TCP): đọc phản hồi tìm phòng; tìm thấy phòng đang mở qua UDP; khách vào phòng, hai bên nhận ra nhau là "Desktop Python", âm thanh từ chủ phòng tới được khách; chủ phòng kết thúc thì khách dừng và không tự vào lại; chủ phòng rớt mạng rồi mở lại phòng thì khách tự vào lại, sau đó bấm "Rời Phòng LAN" thì nút tự mở phòng được bật lại. Chụp giao diện: cột trái không tràn (nội dung 390 px = khung 390 px). Toàn bộ desktop **79/79** (2 lần), pyrefly không tăng (41).
 - **Giới hạn:** phòng LAN vẫn là cuộc gọi 1–1; phòng nhiều người (tối đa 8) dùng Cloud Relay.
+
+#### Commit 25 — fix(desktop): phòng LAN báo bận cho thiết bị thứ hai
+
+- **Lỗi có từ trước, lộ ra khi Desktop cũng vào phòng LAN được:** vòng nhận kết nối của máy chủ phòng (`_accept_loop`) chạy luôn vòng nhận dữ liệu của người đang gọi bên trong nó, nên trong lúc gọi không xử lý kết nối mới. Thiết bị thứ hai vẫn "kết nối được" (hệ điều hành xếp vào hàng chờ TCP) và tưởng đã vào phòng, nhưng không có tiếng/hình, không có thông báo; khi người đang gọi rời đi thì nó mới bất ngờ được nối vào.
+- **Sửa:**
+  - Nhận dữ liệu của người đang gọi ở luồng riêng (`LAN-RX`) để vòng nhận kết nối luôn trả lời được.
+  - Đang gọi mà **thiết bị khác** (khác IP) kết nối: gửi gói điều khiển `{"type": "room_busy", "detail": ...}` rồi đóng kết nối đó; cuộc gọi hiện tại không bị ảnh hưởng; chủ phòng thấy dòng "Đã từ chối thiết bị …". **Chính thiết bị đang gọi** kết nối lại (cùng IP, ví dụ sau khi rớt mạng) vẫn được thay kết nối cũ như trước.
+  - Desktop đang vào phòng mà nhận `room_busy`: dừng, hiện cảnh báo "Phòng LAN đang bận" kèm lý do, **không** tự thử vào lại.
+  - Đóng phòng: sau khi gửi `bye`, chờ tối đa 0,3 s cho đối phương tự đóng. Trước đây đóng ngay lúc còn dữ liệu chưa đọc làm TCP gửi RST, đối phương có thể nhận lỗi trước khi đọc `bye` và tưởng là mất mạng (test `test_host_ending_call_stops_guest_without_rejoin` lúc đạt lúc fail vì lý do này).
+- **Ghi chú cho người làm Mobile:** gói `room_busy` là loại gói điều khiển mới (khung `0x03` JSON, không đổi định dạng khung). Điện thoại nhận được sẽ bỏ qua loại gói lạ rồi thấy kết nối đóng; nếu muốn hiện đúng câu "Phòng đang bận" thì xử lý thêm `type == "room_busy"` ở `lan_call_socket_service.dart`.
+- **Kiểm chứng:** 3 test mới trong `tests/test_lan_join.py` (dùng `127.0.0.2` để giả lập thiết bị khác IP): thiết bị thứ hai nhận `room_busy`, cuộc gọi đang diễn ra không rớt; Desktop vào phòng đang bận được báo lý do và không thử lại; cùng thiết bị kết nối lại thì không bị báo bận. `test_lan_join.py` chạy 8 lần liên tiếp đều 8/8; toàn bộ desktop **82/82** (2 lần), pyrefly không tăng (41).
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

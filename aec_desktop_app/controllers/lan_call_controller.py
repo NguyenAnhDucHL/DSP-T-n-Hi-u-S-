@@ -157,7 +157,8 @@ class LanCallController(QObject):
         self.view.lan_join_panel.set_available(True)
         if not self.service.last_end_allows_rejoin:
             self.view.set_status(reason)
-            self.view.show_warning("Cuộc gọi LAN đã kết thúc", reason)
+            title = "Phòng LAN đang bận" if "đang có cuộc gọi" in reason else "Cuộc gọi LAN đã kết thúc"
+            self.view.show_warning(title, reason)
             return
         self.view.set_status(reason)
         self.view.show_warning(
