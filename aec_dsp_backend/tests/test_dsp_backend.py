@@ -258,3 +258,30 @@ def test_websocket_call_relay_room_two_peers_and_leave() -> None:
             left_msg = json.loads(left_pkt[5:].decode("utf-8"))
             assert left_msg["type"] == "relay_peer_left"
             assert left_msg["room_id"] == "DGT501"
+
+
+def test_websocket_call_relay_rejects_mobile_when_desktop_room_not_opened() -> None:
+    """Mobile không được tự tạo phòng mới khi Desktop chưa mở phòng trên Cloud Relay."""
+    from aec_dsp_backend.streaming.call_relay import PACKET_HEADER
+
+    app = create_application(BackendSettings(enable_udp_discovery=False))
+    with TestClient(app) as client:
+        # 1. Desktop chưa mở phòng NOHOST -> Mobile kết nối phải nhận room_not_found và bị đóng
+        with client.websocket_connect("/api/v1/ws/call/NOHOST?role=mobile") as ws_mobile:
+            err_pkt = ws_mobile.receive_bytes()
+            mtype, plen = PACKET_HEADER.unpack(err_pkt[:5])
+            assert mtype == 0x03
+            err_msg = json.loads(err_pkt[5 : 5 + plen].decode("utf-8"))
+            assert err_msg["type"] == "room_not_found"
+            assert err_msg["room_id"] == "NOHOST"
+
+        # Không tạo phòng rỗng sau khi từ chối Mobile
+        assert len(app.state.call_relay_hub._rooms) == 0
+
+        # 2. Sau khi Desktop mở phòng NOHOST -> Mobile vào ghép cặp thành công
+        with client.websocket_connect("/api/v1/ws/call/NOHOST?role=desktop") as ws_desktop:
+            _ = ws_desktop.receive_bytes()
+            with client.websocket_connect("/api/v1/ws/call/NOHOST?role=mobile") as ws_mobile:
+                joined = json.loads(ws_mobile.receive_bytes()[5:].decode("utf-8"))
+                assert joined["type"] == "relay_peer_joined"
+                assert joined["room_id"] == "NOHOST"

@@ -18,6 +18,7 @@ from aec_dsp_backend.streaming.call_relay import (
     MAX_RELAY_FRAME_BYTES,
     CallRelayHub,
     encode_relay_control_packet,
+    normalize_role,
     normalize_room_id,
 )
 from aec_dsp_backend.streaming.services import create_streaming_session
@@ -134,21 +135,32 @@ async def ws_call_relay_view(websocket: WebSocket, room_id: str) -> None:
         hub = CallRelayHub()
         websocket.app.state.call_relay_hub = hub
 
-    role = websocket.query_params.get("role", "peer")
+    role = normalize_role(websocket.query_params.get("role", "peer"))
     await websocket.accept()
 
-    peer, other = await hub.join(clean_room, websocket, role=role)
+    peer, other, join_error = await hub.join(
+        clean_room,
+        websocket,
+        role=role,
+        require_host=(role == "mobile"),
+    )
     if peer is None:
-        await _safe_send_bytes(
-            websocket,
-            encode_relay_control_packet(
-                {
-                    "type": "room_full",
-                    "room_id": clean_room,
-                    "detail": f"Phòng gọi {clean_room} đã đủ 2 thiết bị.",
-                }
-            ),
-        )
+        if join_error == "room_not_found":
+            err_payload = {
+                "type": "room_not_found",
+                "room_id": clean_room,
+                "detail": (
+                    f"Phòng gọi Cloud #{clean_room} chưa được mở trên Desktop. "
+                    "Hãy bấm 'Mở Phòng Cloud Relay' trên máy tính trước rồi thử lại."
+                ),
+            }
+        else:
+            err_payload = {
+                "type": "room_full",
+                "room_id": clean_room,
+                "detail": f"Phòng gọi {clean_room} đã đủ 2 thiết bị.",
+            }
+        await _safe_send_bytes(websocket, encode_relay_control_packet(err_payload))
         await websocket.close(code=WS_1008_POLICY_VIOLATION)
         return
 
