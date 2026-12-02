@@ -569,7 +569,8 @@ Desktop hiện có 3 tab:
 | 15 | `6e4f423` | style | View (+ `app.py` bật theme) | Thiết kế lại giao diện: hệ màu chung, dải thẻ kết quả Tab 1, tên tab gọn |
 | 16 | `6bf957b` | docs | View: nội dung hướng dẫn | Viết lại kịch bản demo cho người xem phổ thông, giải thích biểu đồ và chỉ số theo số đo thật |
 | 17 | `e696022` | style | View: `theme.py` + cỡ chữ các tab | Tăng cỡ chữ toàn app, đánh số bước demo liền mạch |
-| 18 | *(commit này)* | style + test | `theme.py`, `tests/test_live_stream.py` | Chữ thường 14 px theo chuẩn Windows 11; nới thời gian chờ test WebSocket |
+| 18 | `8e15c39` + `605a0e0` | style + test | `theme.py`, `tests/test_live_stream.py` | Chữ thường 14 px theo chuẩn Windows 11; nới thời gian chờ test WebSocket |
+| 19 | *(commit này)* | docs | Tài liệu | Điền mã commit 18 |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -736,7 +737,7 @@ Desktop hiện có 3 tab:
 - **Sửa đánh số:** các bước trong kịch bản demo đánh số thủ công, liền mạch 1 → 7. Tiêu đề Tab 2 rút gọn còn "Gọi video & thoại" để không xuống dòng.
 - **Kiểm chứng:** chụp các tab trên Windows thật ở 1400×900. Ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), core 7/7, backend 17/17, **desktop 44/44** — test `test_tab1_sidebar_scrollable...` fail từ trước nay đã đạt vì nhãn đủ cao (≥ 12 px) với cỡ chữ mới, `test_dsp_aec.py` PASS.
 
-#### Commit 18 — style(desktop): cỡ chữ theo chuẩn Windows 11
+#### Commit 18 — `8e15c39` + `605a0e0` style(desktop): cỡ chữ theo chuẩn Windows 11
 
 - **Đối chiếu với chuẩn:** màn hình chính 1920×1080, Windows scale 100% (96 DPI), nên 1 pt = 1,33 px. So với thang chữ Fluent Design của Windows 11 (font Segoe UI): tiêu đề nhóm và thanh tab 14 px đậm = Body Strong; chữ phụ 12–13 px ≥ Caption 12 px; tiêu đề trang 20 px = Subtitle; giá trị thẻ 16,7 px gần Body Large 18 px; ERLE 34,7 px nằm giữa Title 28 px và Title Large 40 px. **Chỉ chữ thường 13,3 px (10 pt) thấp hơn chuẩn Body 14 px.**
 - **Sửa:** chữ thường 10 → **10,5 pt = 14 px** (đặt bằng `setPointSizeF` vì `QFont` chỉ nhận cỡ nguyên). Chụp lại ở 1400×900 và 1100×700: không chữ nào bị cắt, cột trái vẫn vừa.
