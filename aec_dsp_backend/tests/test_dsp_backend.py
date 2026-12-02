@@ -450,7 +450,10 @@ def test_websocket_call_relay_ping_pong_and_silent_peer_network_loss() -> None:
     """Kiểm thử nhịp tim ping/pong và tự loại bỏ thiết bị mất mạng im lặng (`peer_network_lost`)."""
     import time
 
-    from aec_dsp_backend.streaming.call_relay import CallRelayHub, encode_relay_control_packet
+    from aec_dsp_backend.streaming.call_relay import (
+        CallRelayHub,
+        encode_relay_control_packet,
+    )
 
     app = create_application(BackendSettings(enable_udp_discovery=False))
     app.state.call_relay_hub = CallRelayHub(max_peers_per_room=4, peer_idle_timeout_s=0.35)
