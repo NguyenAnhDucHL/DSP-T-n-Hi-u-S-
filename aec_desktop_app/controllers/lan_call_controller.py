@@ -7,6 +7,7 @@ from collections.abc import Callable
 from models.lan_call_models import LanCallMetrics
 from PyQt5.QtCore import QObject, pyqtSignal
 from services.audio_io_service import AudioIOService
+from services.cloud_call_transport import CloudRoomFullError
 from services.http_api_client import DEFAULT_CLOUD_DSP_URL
 from services.lan_call_service import LanCallService, get_local_lan_ips
 from views.backend_server_panel import BackendServerPanel
@@ -94,6 +95,10 @@ class LanCallController(QObject):
             if cfg.transport_mode != "cloud_relay":
                 self.view.set_lan_addresses(ips, bound_port)
             self.view.set_server_running(True)
+        except CloudRoomFullError as exc:
+            self.view.set_server_running(False)
+            self.view.set_status(str(exc))
+            self.view.show_warning("Phòng gọi Cloud đã đầy", str(exc))
         except Exception as exc:
             self.view.set_server_running(False)
             target = (

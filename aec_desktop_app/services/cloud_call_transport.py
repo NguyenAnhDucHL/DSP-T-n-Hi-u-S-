@@ -30,6 +30,10 @@ from services.lan_call_protocol import (
 _ROOM_ID_RE = re.compile(r"^[A-Z0-9_-]{2,32}$")
 
 
+class CloudRoomFullError(RuntimeError):
+    """Ngoại lệ khi phòng gọi Cloud đã đạt tối đa số thiết bị cho phép."""
+
+
 def normalize_cloud_room_id(raw_room_id: str) -> str:
     """Chuẩn hóa và kiểm chứng mã phòng Cloud (2–32 ký tự chữ không dấu, số, `-` hoặc `_`)."""
     cleaned = raw_room_id.strip().upper()
@@ -143,6 +147,50 @@ class CloudRelayPeerTransport:
             open_timeout=open_timeout_s,
             max_size=1024 * 1024,
         )
+
+        # Kiểm tra gói bắt tay đầu tiên từ server để chặn & báo ngay nếu phòng đã đủ 8 thiết bị
+        initial_packet: bytes | None = None
+        try:
+            raw_first = ws.recv(timeout=min(open_timeout_s, 4.0))
+            if isinstance(raw_first, (bytes, bytearray)):
+                initial_packet = bytes(raw_first)
+        except TimeoutError:
+            initial_packet = None
+        except Exception as exc:
+            try:
+                ws.close()
+            except Exception:
+                pass
+            raise RuntimeError(f"Máy chủ Cloud đóng kết nối ngay khi vào phòng #{clean_room}: {exc}") from exc
+
+        if initial_packet is not None and len(initial_packet) >= HEADER_STRUCT.size:
+            mtype, plen = HEADER_STRUCT.unpack(initial_packet[: HEADER_STRUCT.size])
+            if (
+                mtype == MSG_CONTROL_JSON
+                and plen <= MAX_PACKET_SIZE
+                and len(initial_packet) >= HEADER_STRUCT.size + plen
+            ):
+                try:
+                    ctrl = json.loads(
+                        initial_packet[HEADER_STRUCT.size : HEADER_STRUCT.size + plen].decode(
+                            "utf-8"
+                        )
+                    )
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    ctrl = None
+                if isinstance(ctrl, dict) and str(ctrl.get("type", "")) == "room_full":
+                    detail = str(
+                        ctrl.get("detail")
+                        or f"Phòng gọi Cloud #{clean_room} đã đầy (tối đa 8 thiết bị)."
+                    )
+                    self._last_disconnect_reason = detail
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                    self._emit_status(detail)
+                    raise CloudRoomFullError(detail)
+
         with self._ws_lock:
             self._ws = ws
             self._room_id = clean_room
@@ -151,8 +199,14 @@ class CloudRelayPeerTransport:
             self._last_disconnect_reason = ""
         self.clear_queue()
 
-        for target, name in ((self._recv_loop, "CloudCall-RX"), (self._tx_loop, "CloudCall-TX")):
-            t = threading.Thread(target=target, name=name, daemon=True)
+        t_rx = threading.Thread(
+            target=self._recv_loop,
+            args=(initial_packet,),
+            name="CloudCall-RX",
+            daemon=True,
+        )
+        t_tx = threading.Thread(target=self._tx_loop, name="CloudCall-TX", daemon=True)
+        for t in (t_rx, t_tx):
             t.start()
             self._threads.append(t)
 
@@ -298,7 +352,39 @@ class CloudRelayPeerTransport:
 
         self._on_rx_control_json(payload)
 
-    def _recv_loop(self) -> None:
+    def _dispatch_raw_frame(self, raw: object) -> None:
+        if not isinstance(raw, (bytes, bytearray)) or len(raw) < HEADER_STRUCT.size:
+            return
+        msg_type, payload_len = HEADER_STRUCT.unpack(raw[: HEADER_STRUCT.size])
+        if payload_len > MAX_PACKET_SIZE or len(raw) < HEADER_STRUCT.size + payload_len:
+            return
+        payload = bytes(raw[HEADER_STRUCT.size : HEADER_STRUCT.size + payload_len])
+
+        if msg_type == MSG_PEER_AUDIO_PCM and payload:
+            pid, pcm = decode_peer_media_payload(payload)
+            if len(pcm) >= 2:
+                if self._on_rx_peer_audio is not None:
+                    self._on_rx_peer_audio(pid or "cloud", pcm)
+                else:
+                    self._on_rx_audio_pcm(pcm)
+        elif msg_type == MSG_PEER_VIDEO_JPEG and payload:
+            pid, jpeg = decode_peer_media_payload(payload)
+            if jpeg:
+                if self._on_rx_peer_video is not None:
+                    self._on_rx_peer_video(pid or "cloud", jpeg)
+                else:
+                    self._on_rx_video_jpeg(jpeg)
+        elif msg_type == MSG_AUDIO_PCM and len(payload) >= 2:
+            self._on_rx_audio_pcm(payload)
+        elif msg_type == MSG_VIDEO_JPEG and payload:
+            self._on_rx_video_jpeg(payload)
+        elif msg_type == MSG_CONTROL_JSON and payload:
+            self._handle_relay_control(payload)
+
+    def _recv_loop(self, initial_packet: bytes | None = None) -> None:
+        if initial_packet is not None and not self._stop_event.is_set():
+            self._dispatch_raw_frame(initial_packet)
+
         while not self._stop_event.is_set():
             with self._ws_lock:
                 ws = self._ws
@@ -314,33 +400,7 @@ class CloudRelayPeerTransport:
                     self._emit_status(f"Mất kết nối tới máy chủ Cloud Relay: {exc}")
                 break
 
-            if not isinstance(raw, (bytes, bytearray)) or len(raw) < HEADER_STRUCT.size:
-                continue
-            msg_type, payload_len = HEADER_STRUCT.unpack(raw[: HEADER_STRUCT.size])
-            if payload_len > MAX_PACKET_SIZE or len(raw) < HEADER_STRUCT.size + payload_len:
-                continue
-            payload = bytes(raw[HEADER_STRUCT.size : HEADER_STRUCT.size + payload_len])
-
-            if msg_type == MSG_PEER_AUDIO_PCM and payload:
-                pid, pcm = decode_peer_media_payload(payload)
-                if len(pcm) >= 2:
-                    if self._on_rx_peer_audio is not None:
-                        self._on_rx_peer_audio(pid or "cloud", pcm)
-                    else:
-                        self._on_rx_audio_pcm(pcm)
-            elif msg_type == MSG_PEER_VIDEO_JPEG and payload:
-                pid, jpeg = decode_peer_media_payload(payload)
-                if jpeg:
-                    if self._on_rx_peer_video is not None:
-                        self._on_rx_peer_video(pid or "cloud", jpeg)
-                    else:
-                        self._on_rx_video_jpeg(jpeg)
-            elif msg_type == MSG_AUDIO_PCM and len(payload) >= 2:
-                self._on_rx_audio_pcm(payload)
-            elif msg_type == MSG_VIDEO_JPEG and payload:
-                self._on_rx_video_jpeg(payload)
-            elif msg_type == MSG_CONTROL_JSON and payload:
-                self._handle_relay_control(payload)
+            self._dispatch_raw_frame(raw)
 
     def _tx_loop(self) -> None:
         while not self._stop_event.is_set():

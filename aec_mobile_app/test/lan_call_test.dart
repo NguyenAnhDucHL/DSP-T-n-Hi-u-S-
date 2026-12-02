@@ -573,5 +573,41 @@ void main() {
       expect(find.textContaining('Windows Host'), findsOneWidget);
       expect(find.textContaining('iPhone 15'), findsOneWidget);
     });
+
+    test('LanCallController chặn và báo cảnh báo đầy phòng khi nhận room_full (người thứ 9)',
+        () async {
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      httpServer.listen((HttpRequest req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        ws.add(
+          LanPacketCodec.encodeControlJson({
+            'type': 'room_full',
+            'room_id': 'DGT501',
+            'max_peers': 8,
+            'detail': 'Phòng gọi Cloud #DGT501 đã đủ 8 thiết bị.',
+          }),
+        );
+        await ws.close();
+      });
+
+      final cfg = AppConfig.defaults();
+      final controller = LanCallController(
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        socketService: LanCallSocketService(),
+        appConfig: cfg,
+        enableNativeMedia: false,
+      );
+      controller.setTransportMode(CallTransportMode.cloudRelay);
+      controller.setCloudServerUrl('http://127.0.0.1:${httpServer.port}');
+
+      try {
+        await controller.connectAndStartCall(roomIdOverride: 'DGT501');
+        expect(controller.state.isConnected, isFalse);
+        expect(controller.state.errorMessage, contains('đã đủ 8 thiết bị'));
+      } finally {
+        controller.dispose();
+        await httpServer.close(force: true);
+      }
+    });
   });
 }

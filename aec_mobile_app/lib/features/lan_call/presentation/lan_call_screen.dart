@@ -24,6 +24,7 @@ class _LanCallScreenState extends State<LanCallScreen> {
   late final TextEditingController _hostController;
   late final TextEditingController _portController;
   late final TextEditingController _roomController;
+  String? _lastShownError;
 
   @override
   void initState() {
@@ -33,10 +34,36 @@ class _LanCallScreenState extends State<LanCallScreen> {
       text: '${widget.controller.state.port}',
     );
     _roomController = TextEditingController(text: widget.controller.state.roomId);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    final err = widget.controller.state.errorMessage;
+    if (err == null || err.isEmpty) {
+      _lastShownError = null;
+      return;
+    }
+    if (err != _lastShownError && mounted) {
+      _lastShownError = err;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger != null) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(err),
+              backgroundColor: AppColors.stateDanger,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+      }
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _hostController.dispose();
     _portController.dispose();
     _roomController.dispose();
@@ -251,13 +278,16 @@ class _LanCallScreenState extends State<LanCallScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            Text(
-              s.statusMessage,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
+            if (s.errorMessage != null)
+              AppErrorBanner(message: s.errorMessage!)
+            else
+              Text(
+                s.statusMessage,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
               ),
-            ),
           ],
         ),
       ),

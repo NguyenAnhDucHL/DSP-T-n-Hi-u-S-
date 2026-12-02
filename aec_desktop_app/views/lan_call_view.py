@@ -5,6 +5,7 @@ Thuần hiển thị PyQt5: phát Signal sang `LanCallController`, không chứa
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime
 
@@ -20,6 +21,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -738,3 +740,9 @@ class LanCallView(QWidget):
         if not self._peer_connected:
             return
         self.remote_video_grid.update_peer_frame(peer_id, jpeg_bytes)
+
+    def show_warning(self, title: str, message: str) -> None:
+        """Hiển thị hộp thoại cảnh báo (VD: phòng đã đầy 8 thiết bị), an toàn khi chạy test offscreen."""
+        self.last_warning: tuple[str, str] | None = (title, message)
+        if os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
+            QMessageBox.warning(self, title, message)

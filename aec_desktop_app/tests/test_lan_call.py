@@ -755,3 +755,76 @@ def test_desktop_cloud_relay_multi_peer_three_devices_and_video_grid() -> None:
     )
     assert view.remote_video_grid.is_grid_mode is False
     view.close()
+
+
+def test_desktop_cloud_relay_rejects_and_warns_when_room_full() -> None:
+    """Khi phòng Cloud đã đủ số thiết bị tối đa, Desktop thứ N+1 bị chặn ngay và hiện cảnh báo đầy phòng."""
+    import uvicorn
+    from controllers.lan_call_controller import LanCallController
+    from PyQt5.QtWidgets import QApplication
+    from services.cloud_call_transport import CloudRoomFullError, build_call_relay_ws_url
+    from views.lan_call_view import LanCallView
+    from websockets.sync.client import connect as ws_connect
+
+    from aec_dsp_backend.config import BackendSettings
+    from aec_dsp_backend.config import create_application as create_backend_app
+    from aec_dsp_backend.streaming.call_relay import CallRelayHub
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        http_port = int(s.getsockname()[1])
+
+    backend_app = create_backend_app(BackendSettings(enable_udp_discovery=False))
+    backend_app.state.call_relay_hub = CallRelayHub(max_peers_per_room=2)
+    server = uvicorn.Server(
+        uvicorn.Config(backend_app, host="127.0.0.1", port=http_port, log_level="error")
+    )
+    srv_thread = threading.Thread(target=server.run, daemon=True)
+    srv_thread.start()
+    deadline = time.monotonic() + 5.0
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started
+
+    base_url = f"http://127.0.0.1:{http_port}"
+    ws_url = build_call_relay_ws_url(base_url, "FULL2", role="desktop", multi_peer=True)
+    _qapp = QApplication.instance() or QApplication([])
+    view = LanCallView()
+    service = LanCallService(enable_hardware_io=False)
+    ctrl = LanCallController(view=view, lan_service=service, enable_hardware_io=False)
+    try:
+        # Lấp đầy 2/2 thiết bị trong phòng FULL2
+        with ws_connect(ws_url, open_timeout=4.0) as ws1, ws_connect(ws_url, open_timeout=4.0) as ws2:
+            _ = ws1.recv(timeout=2.0)
+            _ = ws2.recv(timeout=2.0)
+
+            # 1. Service ném CloudRoomFullError ngay lập tức và không ở trạng thái running
+            try:
+                service.start(
+                    LanCallConfig(
+                        transport_mode="cloud_relay",
+                        cloud_server_url=base_url,
+                        cloud_room_id="FULL2",
+                        enable_video=False,
+                    )
+                )
+                raise AssertionError("Phải ném CloudRoomFullError khi phòng đã đầy!")
+            except CloudRoomFullError as exc:
+                assert "đã đủ 2 thiết bị" in str(exc)
+            assert service.is_running is False
+
+            # 2. Qua Controller -> View giữ trạng thái đóng phòng và kích hoạt show_warning rõ ràng
+            view.transport_mode_combo.setCurrentIndex(1)
+            view.room_id_edit.setText("FULL2")
+            ctrl._resolve_cloud_url = lambda: base_url  # type: ignore[method-assign]
+            ctrl.handle_toggle_server()
+
+            assert service.is_running is False
+            assert view.last_warning is not None
+            assert "đầy" in view.last_warning[0].lower()
+            assert "đã đủ 2 thiết bị" in view.last_warning[1]
+    finally:
+        ctrl.shutdown()
+        view.close()
+        server.should_exit = True
+        srv_thread.join(timeout=3.0)
