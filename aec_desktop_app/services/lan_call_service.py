@@ -174,6 +174,9 @@ class LanCallService:
 
         if self._enable_hardware_io:
             self._audio_driver.start(config)
+            if self._audio_driver.last_error:
+                with self._state_lock:
+                    self._metrics.audio_error = self._audio_driver.last_error
             if config.enable_video:
                 self._start_video_thread()
 

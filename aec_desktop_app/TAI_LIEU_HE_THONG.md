@@ -571,7 +571,8 @@ Desktop hiện có 3 tab:
 | 17 | `e696022` | style | View: `theme.py` + cỡ chữ các tab | Tăng cỡ chữ toàn app, đánh số bước demo liền mạch |
 | 18 | `8e15c39` + `605a0e0` | style + test | `theme.py`, `tests/test_live_stream.py` | Chữ thường 14 px theo chuẩn Windows 11; nới thời gian chờ test WebSocket |
 | 19 | `a0ce1fd` | docs | Tài liệu | Điền mã commit 18 |
-| 20 | *(commit này)* | feat | View: `remote_video_grid.py`, `lan_call_view.py` + model | Lưới phòng họp 8 người: ô "Bạn" trong lưới, xếp 4×2, mã phòng và số thiết bị |
+| 20 | `b492544` | feat | View: `remote_video_grid.py`, `lan_call_view.py` + model | Lưới phòng họp 8 người: ô "Bạn" trong lưới, xếp 4×2, mã phòng và số thiết bị |
+| 21 | *(commit này)* | feat | Model `call_diagnosis.py` + driver/service + View Tab 2 | Chẩn đoán AEC trực tiếp trong cuộc gọi; báo lỗi micro/loa lâu dài; giải thích AEC bật/tắt |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -745,7 +746,7 @@ Desktop hiện có 3 tab:
 - **Test không ổn định tìm thấy khi kiểm chứng:** `test_remote_stream_over_real_websocket_and_hot_params` (viết ở commit 6) đòi xử lý 150 khối qua WebSocket trong 20 s; khi máy bận (bộ test chạy 51 s thay vì 26 s) thì quá giờ. Đã nới lên 60 s trong commit riêng `test(desktop)`. Ngoài ra có 1 lần tiến trình test dừng đột ngột ở `test_notifications.py` nhưng chạy lại 6 lần không tái hiện, faulthandler không ghi nhận gì — ghi lại để theo dõi.
 - **Kiểm chứng:** ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), core 7/7, backend 17/17, desktop 44/44 ở 4/6 lần chạy liên tiếp (2 lần còn lại như mô tả ở trên).
 
-#### Commit 20 — feat(desktop): lưới video phòng họp tối đa 8 người
+#### Commit 20 — `b492544` feat(desktop): lưới video phòng họp tối đa 8 người
 
 - **Bối cảnh:** chủ repo đã nâng Cloud Relay thành phòng nhiều người (tối đa 8 thiết bị), thêm Tạo/Vào phòng, báo phòng đầy và phát hiện mất mạng (`074154c`, `9129ebc`, `2f4df1a`, `3a3b195`). Đợt này rà phía Desktop xem còn thiếu gì.
 - **Vấn đề tìm thấy khi giả lập 7 thiết bị khác cùng vào phòng:**
@@ -759,6 +760,23 @@ Desktop hiện có 3 tab:
   - `CLOUD_ROOM_CAPACITY = 8` trong `models/lan_call_models.py`, khớp `MAX_PEERS_PER_ROOM` của backend.
 - **Kiểm chứng:** chụp Tab 2 với 3 và 7 thiết bị khác; test mới `tests/test_call_grid.py` (số cột theo số người; phòng đủ 8 người xếp đúng 4×2 với ô "Bạn" đầu tiên; người rời phòng thì lưới thu lại, còn 1 người thì về chế độ 1–1). `test_lan_call.py` của chủ repo vẫn đạt (18/18).
 - **Ghi chú cho chủ repo:** test backend `test_websocket_call_relay_multi_peer_three_devices_and_room_full` lúc đạt lúc fail (đợi khoảng 12 s rồi `WebSocketDisconnect`), nhiều khả năng vì heartbeat mới loại kết nối test không gửi ping. Thuộc phần backend nên không sửa ở đây.
+
+#### Commit 21 — feat(desktop): chẩn đoán AEC trực tiếp trong cuộc gọi
+
+- **Câu hỏi:** "AEC hình như chưa hoạt động". Đã kiểm chứng bằng cách giả lập trọn cuộc gọi qua chính `FullDuplexAudioDriver` (điện thoại nói → loa máy tính phát → micro thu lại tiếng loa trễ 30 ms, nhỏ đi một nửa → AEC → gửi đi):
+
+| Tình huống | Micro thu | Gửi cho người kia | ERLE |
+|---|---|---|---|
+| AEC BẬT | −29,2 dB | −52,9 dB (tiếng vọng giảm 24 dB) | +15,1 dB |
+| AEC TẮT | −29,2 dB | −29,3 dB (tiếng vọng gửi nguyên) | 0 dB |
+| AEC bật, phía bên kia không nói | −50,5 dB | −50,5 dB | 0 dB |
+
+- **Kết luận:** thuật toán chạy đúng. Cảm giác "không hoạt động" đến từ điều kiện thử: máy không có micro (luồng âm thanh không mở được), chưa ai nói từ phía bên kia (không có tiếng vọng để khử), đeo tai nghe hoặc dùng máy ảo chung loa với máy tính. App không cho biết điều đó: lỗi mở micro chỉ là một dòng trạng thái và bị đè mất, ERLE 0 dB trông như hỏng.
+- **Sửa:**
+  - `models/call_diagnosis.py` (mới): `diagnose_call_aec(metrics)` trả về mức (ok/info/warn/fail) và câu giải thích: thiếu micro/loa; chưa vào phòng; chờ người khác; AEC TẮT thì người khác nghe giọng mình vọng về; AEC BẬT nhưng chưa ai nói (ERLE 0 là bình thường); có tiếng loa nhưng micro không thu (tai nghe?); đang nói đè; đang khử X dB; đang học.
+  - `FullDuplexAudioDriver.last_error` giữ lỗi mở thiết bị (lỗi "device -1" được đổi thành "Windows chưa có micro hoặc loa mặc định"); `LanCallService` đưa vào trường mới `LanCallMetrics.audio_error`.
+  - Tab 2: dòng chẩn đoán màu ngay dưới nút AEC, cập nhật theo từng gói chỉ số; tooltip nút AEC giải thích bật/tắt.
+- **Kiểm chứng:** `tests/test_call_aec.py` (12 test): giả lập cuộc gọi chứng minh AEC BẬT làm tín hiệu gửi đi nhỏ hơn micro ≥ 15 dB còn AEC TẮT gửi nguyên; phía bên kia im lặng thì ERLE = 0; 9 quy tắc chẩn đoán; thiếu micro (giả lập lỗi `device -1`) thì metrics mang lỗi và Tab 2 hiện dòng đỏ, dừng phòng thì lỗi được xóa. Cùng `test_lan_call.py` và `test_call_grid.py`: 30/30 đạt.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

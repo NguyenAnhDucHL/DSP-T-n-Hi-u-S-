@@ -84,5 +84,6 @@ class LanCallMetrics:
     estimated_delay_ms: float = 0.0
     tx_audio_frames: int = 0
     rx_audio_frames: int = 0
+    audio_error: str = ""  # Lỗi mở micro/loa (rỗng = âm thanh đang chạy hoặc chưa mở)
     tx_video_frames: int = 0
     rx_video_frames: int = 0

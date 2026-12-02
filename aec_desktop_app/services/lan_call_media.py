@@ -49,6 +49,7 @@ class FullDuplexAudioDriver:
         self._rx_by_peer: dict[str, deque[float]] = {}
         self._stream: Any = None
         self.mute_mic: bool = False
+        self.last_error: str = ""  # Lỗi mở thiết bị gần nhất (để UI hiển thị lâu dài)
 
     def push_remote_pcm_bytes(self, payload: bytes, *, peer_id: str = "default") -> None:
         even_len = len(payload) - (len(payload) % 2)
@@ -73,7 +74,9 @@ class FullDuplexAudioDriver:
 
     def start(self, config: LanCallConfig) -> None:
         self.mute_mic = config.mute_mic
+        self.last_error = ""
         if sd is None:
+            self.last_error = "thiếu thư viện sounddevice"
             self._on_status("Thiếu thư viện sounddevice — chỉ chạy ở chế độ Video/Mạng.")
             return
         try:
@@ -93,6 +96,7 @@ class FullDuplexAudioDriver:
             self._stream.start()
         except Exception as exc:
             self._stream = None
+            self.last_error = "Windows chưa có micro hoặc loa mặc định" if "device -1" in str(exc) else str(exc)
             self._on_status(f"Không mở được thiết bị âm thanh Full-Duplex: {exc}")
 
     def stop(self) -> None:
