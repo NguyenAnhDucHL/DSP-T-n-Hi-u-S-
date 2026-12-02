@@ -16,6 +16,7 @@ aec_desktop_app/
 │   ├── main_window.py                  # MainWindowView (Tab 1 Studio + set_processing_busy + Tab 2 LAN + Tab 3 Live + Tab 4 Thiết bị)
 │   ├── backend_server_panel.py         # BackendServerPanel (Remote/Offline, URL, nút "Tìm LAN", trạng thái)
 │   ├── lan_call_view.py                # LanCallView (Video 2 chiều, công tắc AEC nóng & Telemetry)
+│   ├── remote_video_grid.py            # Lưới video phòng họp tối đa 8 người (ô "Bạn" + 7 thiết bị, 4×2)
 │   ├── live_stream_view.py             # LiveStreamView (Tab 3: stream 16 ms, công tắc nóng, ERLE/DTD/mức âm)
 │   ├── device_test_view.py             # DeviceTestView (Tab 4: thử Micro/Loa, đo đường tiếng vọng Loa→Micro)
 │   ├── notification_widgets.py         # Toast nổi + nút 🔔 lịch sử + thông báo khay hệ thống Windows
@@ -29,6 +30,7 @@ aec_desktop_app/
 │   ├── lan_call_controller.py          # LanCallController (cầu nối thread-safe tới LanCallService)
 │   ├── live_stream_controller.py       # LiveStreamController (cầu nối thread-safe tới LiveStreamService)
 │   ├── device_test_controller.py       # DeviceTestController + DeviceTestWorker(QThread) cho Tab 4
+│   ├── call_rejoin_controller.py       # CloudRejoinCoordinator + RejoinAttemptWorker(QThread): tự vào lại phòng sau mất mạng
 │   └── notification_controller.py      # NotificationController: báo khi máy chủ/Mobile/stream/thiết bị âm thanh đổi trạng thái
 ├── services/                           # [TẦNG 3: SERVICE] Mạng, Audio I/O & Gọi LAN — CẤM import PyQt5
 │   ├── http_api_client.py              # HttpApiClient: HTTP/HTTPS JSON wrapper, chuẩn hóa URL & header Token
@@ -40,14 +42,17 @@ aec_desktop_app/
 │   ├── lan_call_transport.py           # LanTcpPeerTransport (TCP Server Accept / RX / TX Queue)
 │   ├── lan_call_service.py             # LanCallService: Nhạc trưởng điều phối phòng gọi LAN 2 chiều
 │   ├── live_stream_service.py          # LiveStreamService: khối 16 ms qua WebSocket Cloud / Local StreamingPBFDAFAEC
+│   ├── cloud_call_transport.py         # CloudRelayPeerTransport: phòng Cloud nhiều người (WS), heartbeat phát hiện mất mạng
+│   ├── call_rejoin.py                  # CloudRejoinPolicy: thử join trước, phòng trống thì create, dừng sau ~58 s
 │   └── audio_device_test_service.py    # AudioDeviceTestService: thử Micro/Loa, đo trễ Loa→Micro bằng DelayEstimator (core)
 ├── models/                             # [TẦNG 4: MODEL] Dataclass trạng thái phiên & cấu hình UI (0% PyQt5)
 │   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer, AECRunResult (+ AECConfig/AECResult từ core)
 │   ├── lan_call_models.py              # LanCallConfig, LanCallMetrics
 │   ├── live_stream_models.py           # LiveStreamConfig, LiveStreamMetrics
 │   ├── device_test_models.py           # AudioDeviceStatus, MicTestResult, EchoPathResult
+│   ├── call_diagnosis.py               # diagnose_call_aec(): giải thích trạng thái AEC trong cuộc gọi
 │   └── notification_models.py          # AppNotification, NotificationLog (lịch sử + số chưa đọc)
-└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py, test_notifications.py & test_tflite_qt_preload.py (+ conftest.py)
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py, test_notifications.py, test_call_grid.py, test_call_aec.py, test_call_rejoin.py & test_tflite_qt_preload.py (+ conftest.py)
 ```
 
 ---

@@ -13,6 +13,8 @@ from services.lan_call_service import LanCallService, get_local_lan_ips
 from views.backend_server_panel import BackendServerPanel
 from views.lan_call_view import LanCallView
 
+from controllers.call_rejoin_controller import CloudRejoinCoordinator
+
 
 class LanCallController(QObject):
     """Controller cho tab Gọi Video & Thoại LAN 2 chiều."""
@@ -24,6 +26,8 @@ class LanCallController(QObject):
     _peer_video_signal = pyqtSignal(str, bytes)
     _status_signal = pyqtSignal(str)
     _connection_lost_signal = pyqtSignal(str)
+    # Sự kiện kết nối quan trọng (mức, tiêu đề, nội dung) cho trung tâm thông báo
+    call_event = pyqtSignal(str, str, str)
 
     def __init__(
         self,
@@ -48,6 +52,13 @@ class LanCallController(QObject):
         )
         if lan_service is not None and lan_service._on_connection_lost is None:
             lan_service._on_connection_lost = self._connection_lost_signal.emit
+
+        # Tự vào lại phòng Cloud khi chính máy này mất mạng
+        self.rejoin = CloudRejoinCoordinator(self.service.start)
+        self.rejoin.notice.connect(self.call_event.emit)
+        self.rejoin.progress.connect(self.view.set_status)
+        self.rejoin.rejoined.connect(self._on_rejoined)
+        self.rejoin.gave_up.connect(self._on_rejoin_gave_up)
 
         self._connect_signals()
 
@@ -116,12 +127,32 @@ class LanCallController(QObject):
             self.view.set_status(f"Không mở được phòng tại {target}: {exc}")
 
     def _on_connection_lost(self, reason: str) -> None:
-        """Đồng bộ UI và cảnh báo người dùng ngay khi máy tính mất kết nối tới Cloud Relay."""
+        """Mất kết nối tới Cloud Relay: báo ngay (không chặn màn hình) và tự thử vào lại phòng."""
+        cfg = self.view.get_lan_call_config(cloud_server_url=self._resolve_cloud_url())
         self.view.set_server_running(False)
         self.view.set_status(reason)
-        self.view.show_warning("Mất kết nối mạng", reason)
+        self.view.show_warning(
+            "Mất kết nối mạng",
+            f"{reason}\n\nĐang tự vào lại phòng #{cfg.cloud_room_id}... Hộp này sẽ tự đóng khi vào lại được.",
+        )
+        if cfg.transport_mode == "cloud_relay":
+            self.rejoin.begin(cfg, reason)
+
+    def _on_rejoined(self, room: str) -> None:
+        self.view.set_server_running(True)
+        self.view.close_warning()
+        self.view.set_status(f"Đã vào lại phòng Cloud #{room} sau khi mất mạng.")
+
+    def _on_rejoin_gave_up(self, reason: str) -> None:
+        self.view.set_server_running(False)
+        self.view.set_status(reason)
+        self.view.show_warning(
+            "Không vào lại được phòng",
+            f"{reason}\n\nKiểm tra mạng rồi bấm 'Vào Phòng Cloud' để thử lại.",
+        )
 
     def handle_toggle_server(self) -> None:
+        self.rejoin.cancel()
         if self.service.is_running:
             self.service.stop()
             self.view.set_server_running(False)
@@ -130,6 +161,7 @@ class LanCallController(QObject):
         self._start_call_session(cloud_room_action="create")
 
     def handle_join_cloud_room(self) -> None:
+        self.rejoin.cancel()
         if self.service.is_running:
             self.service.stop()
             self.view.set_server_running(False)
@@ -161,6 +193,7 @@ class LanCallController(QObject):
 
     def shutdown(self) -> None:
         """Dừng sạch dịch vụ gọi LAN khi người dùng đóng cửa sổ ứng dụng."""
+        self.rejoin.shutdown()
         if self.service.is_running:
             self.service.stop()
         self.view.set_server_running(False)

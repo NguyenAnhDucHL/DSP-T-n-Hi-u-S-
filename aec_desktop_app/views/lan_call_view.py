@@ -795,5 +795,20 @@ class LanCallView(QWidget):
     def show_warning(self, title: str, message: str) -> None:
         """Hiển thị hộp thoại cảnh báo (VD: phòng đã đầy 8 thiết bị), an toàn khi chạy test offscreen."""
         self.last_warning: tuple[str, str] | None = (title, message)
-        if os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
-            QMessageBox.warning(self, title, message)
+        if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+            return
+        # Không chặn màn hình: cuộc gọi / tự vào lại phòng vẫn chạy khi hộp này đang mở
+        self.close_warning()
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setText(message)
+        box.setModal(False)
+        box.show()
+        self._warning_box = box
+
+    def close_warning(self) -> None:
+        """Đóng hộp cảnh báo đang mở (ví dụ khi đã vào lại phòng sau lúc mất mạng)."""
+        box = getattr(self, "_warning_box", None)
+        if box is not None:
+            box.close()
+            self._warning_box = None

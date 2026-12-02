@@ -572,7 +572,8 @@ Desktop hiện có 3 tab:
 | 18 | `8e15c39` + `605a0e0` | style + test | `theme.py`, `tests/test_live_stream.py` | Chữ thường 14 px theo chuẩn Windows 11; nới thời gian chờ test WebSocket |
 | 19 | `a0ce1fd` | docs | Tài liệu | Điền mã commit 18 |
 | 20 | `b492544` | feat | View: `remote_video_grid.py`, `lan_call_view.py` + model | Lưới phòng họp 8 người: ô "Bạn" trong lưới, xếp 4×2, mã phòng và số thiết bị |
-| 21 | *(commit này)* | feat | Model `call_diagnosis.py` + driver/service + View Tab 2 | Chẩn đoán AEC trực tiếp trong cuộc gọi; báo lỗi micro/loa lâu dài; giải thích AEC bật/tắt |
+| 21 | `5f49975` | feat | Model `call_diagnosis.py` + driver/service + View Tab 2 | Chẩn đoán AEC trực tiếp trong cuộc gọi; báo lỗi micro/loa lâu dài; giải thích AEC bật/tắt |
+| 22 | *(commit này)* | feat | Service `call_rejoin.py` + Controller `call_rejoin_controller.py` + View/app | Tự vào lại phòng Cloud sau khi chính máy này mất mạng, có thông báo; cảnh báo không chặn màn hình |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -761,7 +762,7 @@ Desktop hiện có 3 tab:
 - **Kiểm chứng:** chụp Tab 2 với 3 và 7 thiết bị khác; test mới `tests/test_call_grid.py` (số cột theo số người; phòng đủ 8 người xếp đúng 4×2 với ô "Bạn" đầu tiên; người rời phòng thì lưới thu lại, còn 1 người thì về chế độ 1–1). `test_lan_call.py` của chủ repo vẫn đạt (18/18).
 - **Ghi chú cho chủ repo:** test backend `test_websocket_call_relay_multi_peer_three_devices_and_room_full` lúc đạt lúc fail (đợi khoảng 12 s rồi `WebSocketDisconnect`), nhiều khả năng vì heartbeat mới loại kết nối test không gửi ping. Thuộc phần backend nên không sửa ở đây.
 
-#### Commit 21 — feat(desktop): chẩn đoán AEC trực tiếp trong cuộc gọi
+#### Commit 21 — `5f49975` feat(desktop): chẩn đoán AEC trực tiếp trong cuộc gọi
 
 - **Câu hỏi:** "AEC hình như chưa hoạt động". Đã kiểm chứng bằng cách giả lập trọn cuộc gọi qua chính `FullDuplexAudioDriver` (điện thoại nói → loa máy tính phát → micro thu lại tiếng loa trễ 30 ms, nhỏ đi một nửa → AEC → gửi đi):
 
@@ -777,6 +778,18 @@ Desktop hiện có 3 tab:
   - `FullDuplexAudioDriver.last_error` giữ lỗi mở thiết bị (lỗi "device -1" được đổi thành "Windows chưa có micro hoặc loa mặc định"); `LanCallService` đưa vào trường mới `LanCallMetrics.audio_error`.
   - Tab 2: dòng chẩn đoán màu ngay dưới nút AEC, cập nhật theo từng gói chỉ số; tooltip nút AEC giải thích bật/tắt.
 - **Kiểm chứng:** `tests/test_call_aec.py` (12 test): giả lập cuộc gọi chứng minh AEC BẬT làm tín hiệu gửi đi nhỏ hơn micro ≥ 15 dB còn AEC TẮT gửi nguyên; phía bên kia im lặng thì ERLE = 0; 9 quy tắc chẩn đoán; thiếu micro (giả lập lỗi `device -1`) thì metrics mang lỗi và Tab 2 hiện dòng đỏ, dừng phòng thì lỗi được xóa. Cùng `test_lan_call.py` và `test_call_grid.py`: 30/30 đạt.
+
+#### Commit 22 — feat(desktop): tự vào lại phòng Cloud sau khi mất mạng
+
+- **Trước đây:** chủ repo đã làm phần **phát hiện** mất mạng (heartbeat `3a3b195`): người khác rớt mạng thì máy chủ loại họ sau 12 s và Desktop cập nhật số người; chính máy này rớt mạng thì Desktop dừng phòng và hiện hộp cảnh báo **chặn màn hình**, người dùng phải tự bấm lại. Bấm "Tạo Phòng Cloud" lúc đó sẽ bị từ chối `room_already_exists` vì người khác vẫn đang trong phòng; vào lại ngay khi phòng đủ 8 người có thể bị `room_full` vì kết nối cũ của chính mình còn treo trên máy chủ tới 12 s.
+- **Sửa:**
+  - `services/call_rejoin.py` (mới, không PyQt5): `CloudRejoinPolicy` thử sau 1, 2, 4, 6, 8, 10, 12, 15 s (~58 s, dài hơn 12 s máy chủ dọn kết nối treo). Luôn **vào lại** (`join`) trước; máy chủ báo phòng trống (`room_not_found`) thì **mở lại** (`create`) cùng mã; phòng đầy hoặc chưa có mạng thì chờ rồi thử tiếp.
+  - `controllers/call_rejoin_controller.py` (mới): `CloudRejoinCoordinator` hẹn giờ bằng `QTimer`, mỗi lần thử chạy `LanCallService.start` trong `RejoinAttemptWorker(QThread)` nên giao diện không đứng. Thông báo (toast + 🔔 + Windows) chỉ cho 3 sự kiện: mất mạng đang tự vào lại, **đã vào lại phòng**, **không vào lại được** (sau đủ số lần). Tiến trình từng lần thử chỉ hiện ở dòng trạng thái Tab 2.
+  - `LanCallController`: mất mạng thì tự bắt đầu chuỗi vào lại; bấm Tạo/Vào/Rời phòng hoặc đóng app thì hủy chuỗi; đóng app chờ lần thử đang chạy kết thúc.
+  - Hộp cảnh báo ở Tab 2 đổi sang **không chặn màn hình** và tự đóng khi đã vào lại được.
+- **Hai lỗi sập tìm ra khi kiểm thử (đã sửa trước khi commit):** (1) đặt tên signal là `event` trùng `QObject.event()` mà Qt gọi cho mọi sự kiện → app sập ngay khi tạo controller; đổi thành `notice`. (2) bỏ tham chiếu `QThread` ngay khi nhận kết quả trong khi luồng chưa kết thúc hẳn → Qt dừng cả app; giữ tham chiếu tới khi có tín hiệu `finished`.
+- **Kiểm chứng:** `tests/test_call_rejoin.py` (5 test, dùng backend uvicorn thật): chính sách thử lại; điện thoại vẫn trong phòng khi Desktop rớt mạng → Desktop tự vào lại và hai bên gặp lại nhau; Desktop rớt mạng thật (đóng thẳng socket) khi phòng chỉ có mình → phòng trống → tự **mở lại** cùng mã; máy chủ sập hẳn → dừng sau đủ số lần và báo "Không vào lại được phòng"; người dùng tự bấm nút thì chuỗi tự vào lại bị hủy. Toàn bộ desktop **72/72** (chạy 2 lần), pyrefly không tăng (41), `test_dsp_aec.py` PASS.
+- **Giới hạn:** chế độ LAN nội bộ vẫn là gọi 1–1 (Desktop làm máy chủ TCP, chưa có heartbeat); phòng nhiều người và tự vào lại chỉ áp dụng cho Cloud Relay. Muốn phòng 8 người trong cùng Wi-Fi: chạy backend trên một máy trong LAN rồi dùng chế độ Cloud Relay trỏ tới máy đó.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

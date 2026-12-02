@@ -111,6 +111,7 @@ def create_application(
     discovery_controller.scan_finished.connect(notifier.on_scan_finished)
     lan_controller.add_metrics_listener(notifier.on_lan_metrics)
     stream_controller.add_metrics_listener(notifier.on_stream_metrics)
+    lan_controller.call_event.connect(notifier.notify)
     device_controller.devices_refreshed.connect(notifier.on_devices_refreshed)
     view.window_closing.connect(tray.hide)
 
