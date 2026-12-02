@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 
 from models.aec_models import AudioDeviceInfo
-from models.lan_call_models import LanCallConfig, LanCallMetrics
+from models.lan_call_models import CLOUD_ROOM_CAPACITY, LanCallConfig, LanCallMetrics
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (
@@ -283,7 +283,7 @@ class LanCallView(QWidget):
         right_layout.setSpacing(10)
 
         # Khung Video lớn (1 đối phương toàn khung hoặc lưới nhiều người khi phòng có 3+ máy)
-        remote_box = QGroupBox("Video phòng gọi (Desktop & Mobile)")
+        remote_box = QGroupBox("Video phòng gọi (Desktop && điện thoại)")
         remote_v = QVBoxLayout(remote_box)
         self.lbl_call_banner = QLabel("● Phòng gọi LAN đang đóng")
         configure_wrapping_label(self.lbl_call_banner)
@@ -630,6 +630,9 @@ class LanCallView(QWidget):
         self._peer_connected = metrics.connected
         self._peer_video_enabled = metrics.peer_video_enabled
 
+        self.remote_video_grid.set_self_info(
+            aec_enabled=metrics.local_aec_enabled, video_enabled=self._video_enabled
+        )
         if metrics.connected:
             self.remote_video_grid.sync_peers(metrics.remote_peers)
             peer_aec = "BẬT" if metrics.peer_aec_enabled else "TẮT"
@@ -637,11 +640,7 @@ class LanCallView(QWidget):
             remote_count = max(1, metrics.peer_count or len(metrics.remote_peers))
             total_devices = remote_count + 1
             if remote_count >= 2:
-                self._last_peer_label = (
-                    f"Phòng {total_devices} thiết bị ({metrics.peer_address})"
-                    if metrics.peer_address
-                    else f"Phòng {total_devices} thiết bị"
-                )
+                self._last_peer_label = f"{self._room_label()}{total_devices} thiết bị"
             else:
                 self._last_peer_label = (
                     f"{platform} ({metrics.peer_address})" if metrics.peer_address else platform
@@ -669,7 +668,8 @@ class LanCallView(QWidget):
             )
             if remote_count >= 2:
                 self._set_call_banner(
-                    f"● PHÒNG HỌP TRỰC TIẾP · {total_devices} thiết bị ({metrics.peer_address}) · {dur}",
+                    f"● PHÒNG HỌP TRỰC TIẾP · {self._room_label()}"
+                    f"{total_devices} thiết bị (tối đa {CLOUD_ROOM_CAPACITY}) · {dur}",
                     "#059669",
                 )
                 peer_lines = [
@@ -712,7 +712,15 @@ class LanCallView(QWidget):
             f"Video TX/RX: {metrics.tx_video_frames}/{metrics.rx_video_frames}"
         )
 
+    def _room_label(self) -> str:
+        """Tiền tố mã phòng cho dòng trạng thái (chỉ ở chế độ Cloud Relay)."""
+        if not self.is_cloud_relay_mode():
+            return ""
+        code = self.room_id_edit.text().strip().upper()
+        return f"Phòng #{code} · " if code else ""
+
     def update_local_video(self, jpeg_bytes: bytes) -> None:
+        self.remote_video_grid.set_self_frame(jpeg_bytes if self._video_enabled else b"")
         if not jpeg_bytes:
             self.local_video_lbl.setPixmap(QPixmap())
             self.local_video_lbl.setText(

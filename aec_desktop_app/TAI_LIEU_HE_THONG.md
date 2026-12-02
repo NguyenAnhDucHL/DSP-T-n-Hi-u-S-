@@ -570,7 +570,8 @@ Desktop hiện có 3 tab:
 | 16 | `6bf957b` | docs | View: nội dung hướng dẫn | Viết lại kịch bản demo cho người xem phổ thông, giải thích biểu đồ và chỉ số theo số đo thật |
 | 17 | `e696022` | style | View: `theme.py` + cỡ chữ các tab | Tăng cỡ chữ toàn app, đánh số bước demo liền mạch |
 | 18 | `8e15c39` + `605a0e0` | style + test | `theme.py`, `tests/test_live_stream.py` | Chữ thường 14 px theo chuẩn Windows 11; nới thời gian chờ test WebSocket |
-| 19 | *(commit này)* | docs | Tài liệu | Điền mã commit 18 |
+| 19 | `a0ce1fd` | docs | Tài liệu | Điền mã commit 18 |
+| 20 | *(commit này)* | feat | View: `remote_video_grid.py`, `lan_call_view.py` + model | Lưới phòng họp 8 người: ô "Bạn" trong lưới, xếp 4×2, mã phòng và số thiết bị |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -743,6 +744,21 @@ Desktop hiện có 3 tab:
 - **Sửa:** chữ thường 10 → **10,5 pt = 14 px** (đặt bằng `setPointSizeF` vì `QFont` chỉ nhận cỡ nguyên). Chụp lại ở 1400×900 và 1100×700: không chữ nào bị cắt, cột trái vẫn vừa.
 - **Test không ổn định tìm thấy khi kiểm chứng:** `test_remote_stream_over_real_websocket_and_hot_params` (viết ở commit 6) đòi xử lý 150 khối qua WebSocket trong 20 s; khi máy bận (bộ test chạy 51 s thay vì 26 s) thì quá giờ. Đã nới lên 60 s trong commit riêng `test(desktop)`. Ngoài ra có 1 lần tiến trình test dừng đột ngột ở `test_notifications.py` nhưng chạy lại 6 lần không tái hiện, faulthandler không ghi nhận gì — ghi lại để theo dõi.
 - **Kiểm chứng:** ruff sạch, pyrefly 34 lỗi thật (mốc gốc 35), core 7/7, backend 17/17, desktop 44/44 ở 4/6 lần chạy liên tiếp (2 lần còn lại như mô tả ở trên).
+
+#### Commit 20 — feat(desktop): lưới video phòng họp tối đa 8 người
+
+- **Bối cảnh:** chủ repo đã nâng Cloud Relay thành phòng nhiều người (tối đa 8 thiết bị), thêm Tạo/Vào phòng, báo phòng đầy và phát hiện mất mạng (`074154c`, `9129ebc`, `2f4df1a`, `3a3b195`). Đợt này rà phía Desktop xem còn thiếu gì.
+- **Vấn đề tìm thấy khi giả lập 7 thiết bị khác cùng vào phòng:**
+  - Lưới chỉ có 7 ô của người khác, xếp 3 cột → 3 hàng, dư 2 ô trống; bản thân mình nằm ở ô riêng phía dưới, không giống bố cục phòng họp.
+  - Tiêu đề khung "Video phòng gọi (Desktop & Mobile)" hiển thị thành "Desktop _Mobile" vì Qt coi `&` là phím tắt.
+  - Dòng trạng thái in "8 thiết bị **()**" (địa chỉ rỗng ở chế độ Cloud).
+- **Sửa (chỉ tầng View + 2 hằng số Model):**
+  - Ô **"Bạn (Desktop)"** đứng đầu lưới, hiện camera và trạng thái AEC của chính máy này; `tile_count` vẫn chỉ đếm thiết bị khác.
+  - Xếp cột theo **tổng số người**: 3–4 người 2×2, 5–6 người 3×2, **7–8 người 4×2** (lấp kín màn hình rộng).
+  - Dòng trạng thái: "PHÒNG HỌP TRỰC TIẾP · Phòng #MÃ · 8 thiết bị (tối đa 8) · 00:00".
+  - `CLOUD_ROOM_CAPACITY = 8` trong `models/lan_call_models.py`, khớp `MAX_PEERS_PER_ROOM` của backend.
+- **Kiểm chứng:** chụp Tab 2 với 3 và 7 thiết bị khác; test mới `tests/test_call_grid.py` (số cột theo số người; phòng đủ 8 người xếp đúng 4×2 với ô "Bạn" đầu tiên; người rời phòng thì lưới thu lại, còn 1 người thì về chế độ 1–1). `test_lan_call.py` của chủ repo vẫn đạt (18/18).
+- **Ghi chú cho chủ repo:** test backend `test_websocket_call_relay_multi_peer_three_devices_and_room_full` lúc đạt lúc fail (đợi khoảng 12 s rồi `WebSocketDisconnect`), nhiều khả năng vì heartbeat mới loại kết nối test không gửi ping. Thuộc phần backend nên không sửa ở đây.
 
 ### 9.4. Cách kiểm chứng trước mỗi commit
 

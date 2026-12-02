@@ -34,6 +34,10 @@ class LanCallConfig:
     cloud_room_action: str = "auto"  # "create", "join" hoặc "auto" (tương thích ngược)
 
 
+CLOUD_ROOM_CAPACITY = 8  # Khớp `MAX_PEERS_PER_ROOM` của aec_dsp_backend/streaming/call_relay.py
+SELF_TILE_ID = "__self__"
+
+
 @dataclass(frozen=True)
 class RemotePeerInfo:
     """Thông tin trạng thái thời gian thực của từng thiết bị khác đang tham gia phòng gọi."""

@@ -1,15 +1,14 @@
 """Khung lưới video nhiều người dùng cho phòng họp Cloud / LAN (`views/remote_video_grid.py`).
 
 - Khi phòng có 0 hoặc 1 đối phương: hiển thị `single_label` toàn khung (giữ nguyên trải nghiệm 1–1).
-- Khi phòng có từ 2 đối phương trở lên (tổng 3+ máy trong phòng): tự chuyển sang lưới nhiều ô
-  (2 cột cho 2–4 đối phương, 3 cột cho 5–7 đối phương) kèm tên thiết bị và trạng thái camera/AEC.
+- Khi phòng có từ 2 đối phương trở lên (tổng 3+ máy trong phòng): tự chuyển sang lưới nhiều ô,
+  ô đầu tiên là chính mình ("Bạn"), xếp theo tổng số người cho vừa màn hình rộng:
+  3–4 người 2×2, 5–6 người 3×2, 7–8 người 4×2 (phòng tối đa 8 thiết bị).
 """
 
 from __future__ import annotations
 
-import math
-
-from models.lan_call_models import RemotePeerInfo
+from models.lan_call_models import SELF_TILE_ID, RemotePeerInfo
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (
@@ -120,6 +119,12 @@ class RemoteVideoGridWidget(QWidget):
 
         self._tiles: dict[str, _PeerVideoTile] = {}
         self._last_frames: dict[str, bytes] = {}
+        self._self_info = RemotePeerInfo(
+            peer_id=SELF_TILE_ID, role="desktop", platform="Bạn (Desktop)", aec_enabled=True
+        )
+        self._self_tile: _PeerVideoTile | None = None
+        self._self_frame = b""
+        self._layout_ids: list[str] = []
         self._stack.setCurrentWidget(self.single_label)
 
     @property
@@ -128,7 +133,35 @@ class RemoteVideoGridWidget(QWidget):
 
     @property
     def tile_count(self) -> int:
+        """Số ô của các thiết bị KHÁC trong phòng (không tính ô 'Bạn')."""
         return len(self._tiles)
+
+    @staticmethod
+    def columns_for(total: int) -> int:
+        """Số cột theo tổng số người (kể cả mình): 2 cột tới 4 người, 3 cột tới 6, 4 cột tới 8."""
+        if total <= 4:
+            return 2
+        if total <= 6:
+            return 3
+        return 4
+
+    def set_self_info(self, *, aec_enabled: bool, video_enabled: bool) -> None:
+        self._self_info = RemotePeerInfo(
+            peer_id=SELF_TILE_ID,
+            role="desktop",
+            platform="Bạn (Desktop)",
+            aec_enabled=aec_enabled,
+            video_enabled=video_enabled,
+        )
+        if self._self_tile is not None:
+            self._self_tile.update_peer_info(self._self_info)
+            if video_enabled and self._self_frame:
+                self._self_tile.set_frame(self._self_frame)
+
+    def set_self_frame(self, jpeg_bytes: bytes) -> None:
+        self._self_frame = jpeg_bytes
+        if self._self_tile is not None and self._self_info.video_enabled:
+            self._self_tile.set_frame(jpeg_bytes)
 
     def _dispose_tile(self, tile: _PeerVideoTile) -> None:
         self._grid_layout.removeWidget(tile)
@@ -141,7 +174,14 @@ class RemoteVideoGridWidget(QWidget):
         for tile in self._tiles.values():
             self._dispose_tile(tile)
         self._tiles.clear()
+        self._drop_self_tile()
         self._stack.setCurrentWidget(self.single_label)
+
+    def _drop_self_tile(self) -> None:
+        if self._self_tile is not None:
+            self._dispose_tile(self._self_tile)
+            self._self_tile = None
+        self._layout_ids = []
 
     def sync_peers(self, peers: tuple[RemotePeerInfo, ...]) -> None:
         active_ids = [p.peer_id for p in peers]
@@ -155,10 +195,15 @@ class RemoteVideoGridWidget(QWidget):
                 for tile in self._tiles.values():
                     self._dispose_tile(tile)
                 self._tiles.clear()
+            self._drop_self_tile()
             self._stack.setCurrentWidget(self.single_label)
             return
 
-        need_relayout = list(self._tiles.keys()) != active_ids
+        if self._self_tile is None:
+            self._self_tile = _PeerVideoTile(self._self_info)
+            if self._self_info.video_enabled and self._self_frame:
+                self._self_tile.set_frame(self._self_frame)
+        need_relayout = self._layout_ids != [SELF_TILE_ID, *active_ids]
         for stale_id in [pid for pid in self._tiles if pid not in active_set]:
             tile = self._tiles.pop(stale_id)
             self._dispose_tile(tile)
@@ -177,12 +222,17 @@ class RemoteVideoGridWidget(QWidget):
         if need_relayout:
             while self._grid_layout.count():
                 self._grid_layout.takeAt(0)
-            cols = 2 if len(peers) <= 4 else min(3, math.ceil(math.sqrt(len(peers))))
-            for idx, peer in enumerate(peers):
+            for idx in range(8):
+                self._grid_layout.setRowStretch(idx, 0)
+                self._grid_layout.setColumnStretch(idx, 0)
+            ordered = [self._self_tile] + [self._tiles[p.peer_id] for p in peers]
+            cols = self.columns_for(len(ordered))
+            for idx, tile in enumerate(ordered):
                 row, col = divmod(idx, cols)
-                self._grid_layout.addWidget(self._tiles[peer.peer_id], row, col)
+                self._grid_layout.addWidget(tile, row, col)
                 self._grid_layout.setRowStretch(row, 1)
                 self._grid_layout.setColumnStretch(col, 1)
+            self._layout_ids = [SELF_TILE_ID, *active_ids]
 
         self._stack.setCurrentWidget(self._grid_container)
 
