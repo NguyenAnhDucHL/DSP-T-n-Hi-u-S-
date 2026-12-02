@@ -6,6 +6,8 @@ dùng chung trạng thái Python Backend cho cả Studio lẫn WS streaming.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from models.live_stream_models import LiveStreamConfig, LiveStreamMetrics
 from PyQt5.QtCore import QObject, pyqtSignal
 from services.audio_io_service import AudioIOService
@@ -104,6 +106,10 @@ class LiveStreamController(QObject):
     def _on_metrics(self, metrics: object) -> None:
         if isinstance(metrics, LiveStreamMetrics):
             self.view.update_metrics(metrics)
+
+    def add_metrics_listener(self, callback: Callable[[object], None]) -> None:
+        """Nhận chỉ số trên Qt Main Thread (dùng cho trung tâm thông báo kết nối)."""
+        self._metrics_signal.connect(callback)
 
     def shutdown(self) -> None:
         """Dừng sạch luồng DSP, WebSocket và thiết bị âm thanh khi đóng cửa sổ."""

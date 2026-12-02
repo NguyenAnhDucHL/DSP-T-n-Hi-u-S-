@@ -563,7 +563,8 @@ Desktop hiện có 3 tab:
 | 9 | `56995b7` | fix | View: `views/lan_call_view.py` | Cột trái Tab 2 (Gọi LAN) không còn bị tràn và cắt chữ |
 | 10 | `f532cc2` | docs | Tài liệu | Điền mã commit 9, ghi nhận merge commit 1–10 vào `main` |
 | 11 | `b55547a` | feat | Cả 4 tầng (Tab 4 mới) | Tab 4 Kiểm tra Micro & Loa: thử micro, thử loa, đo đường tiếng vọng Loa→Micro |
-| 12 | *(commit này)* | docs | Tài liệu | Điền mã commit 11 |
+| 12 | `adddbb4` | docs | Tài liệu | Điền mã commit 11 |
+| 13 | *(commit này)* | feat | Cả 4 tầng | Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows |
 
 > **Merge vào `main` (01/12/2026):** toàn bộ commit 1–10 được đưa vào `main` theo kiểu fast-forward (lúc merge, `main` chưa có commit mới nào sau `d1f4293`, nên không có xung đột). Trước khi merge đã đối chiếu từng byte các giao thức Desktop dùng để làm việc với Mobile: Gọi LAN `>BI` + `DGT501_AEC_DISCOVER` (TCP 8765 / UDP 8766), WebSocket `>IH` / `>IBf`, dò máy chủ `DGT501_DSP_API_DISCOVER` (UDP 8781). Cả ba khớp giữa Desktop, Backend và Mobile.
 
@@ -662,6 +663,31 @@ Desktop hiện có 3 tab:
 - **Kiểm chứng:** 8 test mới trong `tests/test_device_test.py` với thiết bị âm thanh giả lập: ngưỡng đánh giá micro, mức micro tốt, không có micro mặc định, micro im lặng, đo trễ tiếng vọng 40 ms và 180 ms (sai số ≤ 2 mẫu, suy hao ≈ −20 dB), micro không nghe thấy loa, và Tab 4 chạy thật trong app (thử micro, nghe lại, làm mới thiết bị cập nhật Tab 2). Chạy trên máy thật khi chưa cắm micro: Tab 4 báo đúng "Windows chưa có micro mặc định", loa phát được. Ruff sạch, pyrefly 35 lỗi thật = đúng bằng code gốc, core 7/7, backend 16/16, desktop 36/37, `test_dsp_aec.py` PASS.
 - **Test fail có sẵn:** `tests/test_responsive_views.py::test_tab1_sidebar_scrollable_and_no_vertical_squashing_on_compact_window` (do commit của `main` thêm). Test này fail cả khi bỏ toàn bộ thay đổi của commit này (nhãn cao 11 px < 12 px trên Windows), nên không do Tab 4 gây ra.
 
+#### Commit 13 — feat(desktop): trung tâm thông báo kết nối
+
+- **Mục tiêu:** biết ngay khi kết nối được (hoặc mất kết nối) với thiết bị nào, dù đang ở tab nào hay đang thu nhỏ cửa sổ.
+- **Ba cách hiển thị:**
+  - **Toast** góc trên bên phải: tự ẩn sau 4,5 s, tối đa 3 cái cùng lúc, bấm vào để đóng sớm. Màu theo mức: xanh lá (thành công), xanh dương (thông tin), vàng (cảnh báo), đỏ (lỗi).
+  - **Nút 🔔 Thông báo (n)** ở góc thanh tab: đếm số chưa đọc, bấm để xem lịch sử 50 thông báo gần nhất kèm giờ, có nút "Xóa tất cả".
+  - **Thông báo Windows** (khay hệ thống): chỉ hiện khi cửa sổ app đang thu nhỏ hoặc không được chọn.
+- **Các sự kiện được báo** (chỉ báo khi trạng thái thật sự thay đổi, không báo lại mỗi lần telemetry cập nhật):
+
+| Nguồn | Thông báo |
+|---|---|
+| Máy chủ DSP (Tab 1) | Đã kết nối máy chủ (tên máy, Neural, RTT); đổi sang máy chủ khác; mất kết nối và tự chuyển xử lý cục bộ; đang dùng chế độ Offline |
+| Tìm LAN | Tìm thấy N máy chủ (liệt kê); không tìm thấy; lỗi |
+| Gọi LAN / Cloud Relay (Tab 2) | Đã mở / đóng phòng gọi; **Mobile đã kết nối cuộc gọi** (nền tảng + địa chỉ); Mobile đã rời cuộc gọi |
+| Stream 16 ms (Tab 3) | Bắt đầu / dừng; đã kết nối máy chủ; mất kết nối máy chủ và chuyển xử lý cục bộ |
+| Thiết bị âm thanh (Tab 4) | Khi bấm "Làm mới thiết bị": micro/loa mới cắm, thiết bị vừa rút, hoặc không có gì thay đổi |
+
+- **Sửa ở đâu:**
+  - Model: `models/notification_models.py` (`AppNotification`, `NotificationLog`).
+  - View: `views/notification_widgets.py` (`ToastCard`, `ToastOverlay`, `NotificationBell`, `SystemTrayNotifier`, `install_notification_ui`).
+  - Controller: `controllers/notification_controller.py` (lọc thay đổi trạng thái của từng nguồn).
+  - Điểm báo sự kiện thêm vào code có sẵn (không đổi hành vi cũ): signal `server_status_changed` ở `BackendServerPanel`, signal `scan_finished` ở `BackendDiscoveryController`, hàm `add_metrics_listener` ở `LanCallController` và `LiveStreamController`. `app.py` nối tất cả **trước** khi các controller khởi động để bắt được trạng thái máy chủ lúc mở app.
+- **Lỗi tìm ra khi kiểm thử:** bản đầu dùng `QTimer.singleShot` với lambda để tự đóng toast. Khi cửa sổ bị hủy lúc toast còn hiện, hẹn giờ vẫn gọi vào đối tượng đã xóa và PyQt5 dừng cả tiến trình (bộ test chết giữa chừng). Đã sửa: mỗi toast sở hữu `QTimer` riêng, toast bị hủy thì hẹn giờ hủy theo.
+- **Kiểm chứng:** 7 test mới trong `tests/test_notifications.py`: lịch sử và số chưa đọc; máy chủ chỉ báo khi đổi (cùng máy chủ khác RTT thì không báo); Mobile kết nối / rời cuộc gọi (telemetry lặp lại không báo thêm); stream Cloud rồi chuyển cục bộ; cắm / rút thiết bị âm thanh (bỏ qua chỉ số `[n]` đổi sau khi làm mới); kết quả Tìm LAN; và app thật có nút 🔔, báo trạng thái lúc khởi động và báo Mobile kết nối. Chụp giao diện trên Windows thật: toast và nút 🔔 hiển thị đúng, khay hệ thống khả dụng. Ruff sạch, pyrefly 35 lỗi thật = đúng bằng code gốc, core 7/7, backend 16/16, desktop 43/44 (chỉ còn test responsive có sẵn), `test_dsp_aec.py` PASS. Chạy lại cả bộ 3 lần đều ổn định.
+
 ### 9.4. Cách kiểm chứng trước mỗi commit
 
 Chạy từ thư mục gốc repo (Windows nên đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt):
@@ -724,6 +750,7 @@ Thứ tự ưu tiên tính theo mức liên quan đến đề tài.
 - Chọn thiết bị loa/micro.
 - Làm server cho cuộc gọi LAN.
 - Tab 4 Kiểm tra Micro & Loa, đo trễ và độ suy hao đường tiếng vọng Loa → Micro (commit 11).
+- Trung tâm thông báo kết nối: toast, nút 🔔 lịch sử, thông báo Windows (commit 13).
 
 ### 10.5. Ghi chú về Mobile (không thuộc phần việc của tôi)
 

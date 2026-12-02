@@ -32,6 +32,7 @@ class BackendServerPanel(QGroupBox):
     backend_mode_changed = pyqtSignal(int)
     scan_requested = pyqtSignal()
     discovered_server_chosen = pyqtSignal(int)
+    server_status_changed = pyqtSignal(bool, str)  # (trực tuyến?, nội dung) cho trung tâm thông báo
 
     def __init__(self, default_server_url: str, parent: QWidget | None = None) -> None:
         super().__init__("0. Máy chủ DSP Backend (Cloud / LAN)", parent)
@@ -110,6 +111,7 @@ class BackendServerPanel(QGroupBox):
         self.lbl_server_status.setToolTip(message)
         color = "#0F766E" if online else "#B45309"
         self.lbl_server_status.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: 600;")
+        self.server_status_changed.emit(online, message)
 
     def set_scanning(self, scanning: bool) -> None:
         """Khóa nút dò trong lúc đang quét để tránh gửi chồng nhiều lượt."""

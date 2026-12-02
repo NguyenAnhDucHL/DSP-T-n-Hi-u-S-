@@ -18,13 +18,15 @@ aec_desktop_app/
 │   ├── lan_call_view.py                # LanCallView (Video 2 chiều, công tắc AEC nóng & Telemetry)
 │   ├── live_stream_view.py             # LiveStreamView (Tab 3: stream 16 ms, công tắc nóng, ERLE/DTD/mức âm)
 │   ├── device_test_view.py             # DeviceTestView (Tab 4: thử Micro/Loa, đo đường tiếng vọng Loa→Micro)
+│   ├── notification_widgets.py         # Toast nổi + nút 🔔 lịch sử + thông báo khay hệ thống Windows
 │   └── plot_canvas.py                  # AECCanvas (4 đồ thị sóng âm & phổ STFT Spectrogram)
 ├── controllers/                        # [TẦNG 2: CONTROLLER] Điều phối qua QThread & pyqtSignal
 │   ├── aec_controller.py               # AECController + LiveCaptureWorker(QThread) + RemoteTaskWorker(QThread)
 │   ├── backend_discovery_controller.py # BackendDiscoveryController + DiscoveryWorker(QThread) dò UDP 8781
 │   ├── lan_call_controller.py          # LanCallController (cầu nối thread-safe tới LanCallService)
 │   ├── live_stream_controller.py       # LiveStreamController (cầu nối thread-safe tới LiveStreamService)
-│   └── device_test_controller.py       # DeviceTestController + DeviceTestWorker(QThread) cho Tab 4
+│   ├── device_test_controller.py       # DeviceTestController + DeviceTestWorker(QThread) cho Tab 4
+│   └── notification_controller.py      # NotificationController: báo khi máy chủ/Mobile/stream/thiết bị âm thanh đổi trạng thái
 ├── services/                           # [TẦNG 3: SERVICE] Mạng, Audio I/O & Gọi LAN — CẤM import PyQt5
 │   ├── http_api_client.py              # HttpApiClient: HTTP/HTTPS JSON wrapper, chuẩn hóa URL & header Token
 │   ├── pcm_audio_codec.py              # PcmAudioCodec: PCM16 LE Base64, Float32 Base64 & DTD bit-pack
@@ -40,8 +42,9 @@ aec_desktop_app/
 │   ├── aec_models.py                   # AudioDeviceInfo, AudioSessionState, DiscoveredDspServer, AECRunResult (+ AECConfig/AECResult từ core)
 │   ├── lan_call_models.py              # LanCallConfig, LanCallMetrics
 │   ├── live_stream_models.py           # LiveStreamConfig, LiveStreamMetrics
-│   └── device_test_models.py           # AudioDeviceStatus, MicTestResult, EchoPathResult
-└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py & test_tflite_qt_preload.py (+ conftest.py)
+│   ├── device_test_models.py           # AudioDeviceStatus, MicTestResult, EchoPathResult
+│   └── notification_models.py          # AppNotification, NotificationLog (lịch sử + số chưa đọc)
+└── tests/                              # test_aec_architecture.py, test_lan_call.py, test_backend_discovery.py, test_backend_health.py, test_live_stream.py, test_device_test.py, test_notifications.py & test_tflite_qt_preload.py (+ conftest.py)
 ```
 
 ---

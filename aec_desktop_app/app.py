@@ -30,6 +30,7 @@ from controllers.backend_discovery_controller import BackendDiscoveryController 
 from controllers.device_test_controller import DeviceTestController  # noqa: E402
 from controllers.lan_call_controller import LanCallController  # noqa: E402
 from controllers.live_stream_controller import LiveStreamController  # noqa: E402
+from controllers.notification_controller import NotificationController  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402
 from services.audio_device_test_service import AudioDeviceTestService  # noqa: E402
 from services.audio_io_service import AudioIOService  # noqa: E402
@@ -37,6 +38,7 @@ from services.dsp_api_client import DspApiClient, DspLanDiscoveryService  # noqa
 from services.http_api_client import HttpApiClient  # noqa: E402
 from services.live_stream_service import LiveStreamService  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
+from views.notification_widgets import install_notification_ui  # noqa: E402
 from views.responsive_helpers import enable_high_dpi_support  # noqa: E402
 
 from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
@@ -100,10 +102,22 @@ def create_application(
     for target in (view, view.lan_call_view, view.live_stream_view):
         device_controller.devices_refreshed.connect(target.set_audio_devices)
 
+    # Trung tâm thông báo kết nối: toast + nút 🔔 + thông báo Windows (nối TRƯỚC initialize)
+    bell, toasts, tray = install_notification_ui(view, view.tabs)
+    notifier = NotificationController(bell=bell, toasts=toasts, tray=tray)
+    controller.notification_controller = notifier
+    view.server_panel.server_status_changed.connect(notifier.on_server_status)
+    discovery_controller.scan_finished.connect(notifier.on_scan_finished)
+    lan_controller.add_metrics_listener(notifier.on_lan_metrics)
+    stream_controller.add_metrics_listener(notifier.on_stream_metrics)
+    device_controller.devices_refreshed.connect(notifier.on_devices_refreshed)
+    view.window_closing.connect(tray.hide)
+
     controller.initialize()
     lan_controller.initialize()
     stream_controller.initialize()
     device_controller.initialize()
+    notifier.set_audio_baseline(*device_controller.service.list_devices())
     return view, controller
 
 

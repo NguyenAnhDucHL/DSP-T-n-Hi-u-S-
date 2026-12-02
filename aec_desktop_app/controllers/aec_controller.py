@@ -134,6 +134,7 @@ class AECController(QObject):
         self.discovery_controller: object | None = None
         self.live_stream_controller: object | None = None
         self.device_test_controller: object | None = None
+        self.notification_controller: object | None = None
 
         self._connect_signals()
 

@@ -32,6 +32,8 @@ class DiscoveryWorker(QThread):
 class BackendDiscoveryController(QObject):
     """Điều phối nút "Tìm LAN" và danh sách máy chủ DSP tìm được trên `BackendServerPanel`."""
 
+    scan_finished = pyqtSignal(object, str)  # (danh sách máy chủ, lỗi) cho trung tâm thông báo
+
     def __init__(
         self,
         view: MainWindowView,
@@ -63,6 +65,7 @@ class BackendDiscoveryController(QObject):
         self.panel.set_scanning(False)
         found = list(servers) if isinstance(servers, list) else []
         self.panel.set_discovered_servers(found)
+        self.scan_finished.emit(found, err)
         if err:
             self.panel.discovered_combo.setPlaceholderText(f"Dò LAN lỗi: {err}")
             return

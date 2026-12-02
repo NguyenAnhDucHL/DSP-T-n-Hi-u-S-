@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from models.lan_call_models import LanCallMetrics
 from PyQt5.QtCore import QObject, pyqtSignal
 from services.audio_io_service import AudioIOService
@@ -125,6 +127,10 @@ class LanCallController(QObject):
         if self.service.is_running:
             self.service.stop()
         self.view.set_server_running(False)
+
+    def add_metrics_listener(self, callback: Callable[[object], None]) -> None:
+        """Nhận chỉ số trên Qt Main Thread (dùng cho trung tâm thông báo kết nối)."""
+        self._metrics_signal.connect(callback)
 
     def get_metrics(self) -> LanCallMetrics:
         return self.service.get_metrics()
