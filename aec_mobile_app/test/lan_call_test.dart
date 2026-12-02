@@ -250,6 +250,77 @@ void main() {
         await server.close();
       }
     });
+
+    test('LanCallController từ chối vào phòng Cloud khi Desktop chưa mở và chỉ kết nối khi nhận relay_peer_joined',
+        () async {
+      var mode = 'room_not_found';
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      httpServer.listen((HttpRequest req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        if (mode == 'room_not_found') {
+          ws.add(
+            LanPacketCodec.encodeControlJson({
+              'type': 'room_not_found',
+              'room_id': 'DGT501',
+              'detail': 'Phòng gọi Cloud #DGT501 chưa được mở trên Desktop.',
+            }),
+          );
+          await ws.close();
+        } else if (mode == 'waiting_only') {
+          ws.add(
+            LanPacketCodec.encodeControlJson({
+              'type': 'relay_status',
+              'room_id': 'DGT501',
+              'peers': 1,
+              'peer_connected': false,
+            }),
+          );
+        } else {
+          ws.add(
+            LanPacketCodec.encodeControlJson({
+              'type': 'relay_peer_joined',
+              'room_id': 'DGT501',
+              'peer_role': 'desktop',
+              'peers': 2,
+            }),
+          );
+        }
+      });
+
+      final cfg = AppConfig.defaults();
+      final controller = LanCallController(
+        nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+        socketService: LanCallSocketService(),
+        appConfig: cfg,
+        enableNativeMedia: false,
+      );
+      controller.setTransportMode(CallTransportMode.cloudRelay);
+      controller.setCloudServerUrl('http://127.0.0.1:${httpServer.port}');
+
+      try {
+        // 1. Server trả room_not_found -> Mobile ở nguyên idle và báo lỗi rõ ràng
+        mode = 'room_not_found';
+        await controller.connectAndStartCall(roomIdOverride: 'DGT501');
+        expect(controller.state.isConnected, isFalse);
+        expect(controller.state.errorMessage, contains('chưa được mở'));
+
+        // 2. Server cũ trả relay_status(peer_connected: false) -> Mobile vẫn từ chối, không vào phòng rỗng
+        mode = 'waiting_only';
+        await controller.connectAndStartCall(roomIdOverride: 'DGT501');
+        expect(controller.state.isConnected, isFalse);
+        expect(controller.state.errorMessage, contains('chưa được mở'));
+
+        // 3. Desktop đã mở phòng -> Server trả relay_peer_joined -> Mobile kết nối thành công
+        mode = 'joined';
+        await controller.connectAndStartCall(roomIdOverride: 'DGT501');
+        expect(controller.state.isConnected, isTrue);
+        expect(controller.state.errorMessage, isNull);
+        await controller.disconnectCall();
+      } finally {
+        controller.dispose();
+        await httpServer.close(force: true);
+      }
+    });
   });
 
   group('LAN Call UI — AppShell Tab 3 & Nút Bật/Tắt AEC nóng', () {

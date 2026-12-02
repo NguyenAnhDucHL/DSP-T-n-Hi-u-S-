@@ -13,6 +13,7 @@ import json
 import re
 import struct
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from fastapi import WebSocket
@@ -41,9 +42,9 @@ def normalize_role(raw_role: str) -> str:
     return cleaned if cleaned in _VALID_ROLES else "peer"
 
 
-def encode_relay_control_packet(payload: dict[str, object]) -> bytes:
+def encode_relay_control_packet(payload: Mapping[str, object]) -> bytes:
     """Đóng gói bản tin điều khiển JSON vào đúng khung nhị phân `0x03` dùng chung với LAN Call."""
-    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    raw = json.dumps(dict(payload), ensure_ascii=False).encode("utf-8")
     return PACKET_HEADER.pack(MSG_CONTROL_JSON, len(raw)) + raw
 
 
@@ -69,20 +70,35 @@ class CallRelayHub:
         websocket: WebSocket,
         *,
         role: str = "peer",
-    ) -> tuple[RelayPeer | None, RelayPeer | None]:
-        """Tham gia phòng gọi; trả về `(peer_moi, peer_con_lai)` hoặc `(None, None)` nếu phòng đã đầy."""
+        require_host: bool = False,
+    ) -> tuple[RelayPeer | None, RelayPeer | None, str | None]:
+        """Tham gia phòng gọi; trả về `(peer_moi, peer_con_lai, error_code)`.
+
+        - Khi `require_host=True` (vai trò `mobile`), chỉ cho phép vào phòng đã được Desktop
+          mở sẵn; nếu phòng chưa tồn tại hoặc chưa có máy chủ Desktop thì không tự tạo phòng
+          và trả lỗi `"room_not_found"`.
+        - Nếu phòng đã đủ `MAX_PEERS_PER_ROOM` (2 thiết bị), trả lỗi `"room_full"`.
+        """
+        clean_role = normalize_role(role)
         async with self._lock:
-            peers = self._rooms.setdefault(room_id, [])
+            existing = self._rooms.get(room_id)
+            if require_host:
+                if not existing or not any(p.role == "desktop" for p in existing):
+                    return None, None, "room_not_found"
+                peers = existing
+            else:
+                peers = self._rooms.setdefault(room_id, [])
+
             if len(peers) >= MAX_PEERS_PER_ROOM:
-                return None, None
+                return None, None, "room_full"
             other = peers[0] if peers else None
             new_peer = RelayPeer(
                 peer_id=uuid.uuid4().hex[:12],
-                role=normalize_role(role),
+                role=clean_role,
                 websocket=websocket,
             )
             peers.append(new_peer)
-            return new_peer, other
+            return new_peer, other, None
 
     async def get_other_peer(self, room_id: str, peer_id: str) -> RelayPeer | None:
         """Lấy đầu cuối còn lại trong cùng phòng để chuyển tiếp khung nhị phân."""
