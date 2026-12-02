@@ -762,7 +762,10 @@ def test_desktop_cloud_relay_rejects_and_warns_when_room_full() -> None:
     import uvicorn
     from controllers.lan_call_controller import LanCallController
     from PyQt5.QtWidgets import QApplication
-    from services.cloud_call_transport import CloudRoomFullError, build_call_relay_ws_url
+    from services.cloud_call_transport import (
+        CloudRoomFullError,
+        build_call_relay_ws_url,
+    )
     from views.lan_call_view import LanCallView
     from websockets.sync.client import connect as ws_connect
 
