@@ -13,6 +13,7 @@ import json
 import re
 import struct
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from fastapi import WebSocket
@@ -41,9 +42,9 @@ def normalize_role(raw_role: str) -> str:
     return cleaned if cleaned in _VALID_ROLES else "peer"
 
 
-def encode_relay_control_packet(payload: dict[str, object]) -> bytes:
+def encode_relay_control_packet(payload: Mapping[str, object]) -> bytes:
     """Đóng gói bản tin điều khiển JSON vào đúng khung nhị phân `0x03` dùng chung với LAN Call."""
-    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    raw = json.dumps(dict(payload), ensure_ascii=False).encode("utf-8")
     return PACKET_HEADER.pack(MSG_CONTROL_JSON, len(raw)) + raw
 
 
