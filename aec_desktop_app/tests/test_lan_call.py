@@ -198,7 +198,7 @@ def test_lan_call_view_and_controller_offscreen() -> None:
     from PyQt5.QtWidgets import QApplication
 
     _qapp = QApplication.instance() or QApplication(sys.argv)
-    view, controller = create_application()
+    view, controller = create_application(prefer_remote=False, async_remote=False)
 
     # Tab 1 Studio · Tab 2 Gọi LAN · Tab 3 Live Streaming 16 ms
     assert view.tabs.count() == 4

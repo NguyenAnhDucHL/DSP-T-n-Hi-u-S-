@@ -130,11 +130,16 @@ class RemoteVideoGridWidget(QWidget):
     def tile_count(self) -> int:
         return len(self._tiles)
 
+    def _dispose_tile(self, tile: _PeerVideoTile) -> None:
+        self._grid_layout.removeWidget(tile)
+        tile.hide()
+        tile.setParent(None)
+        tile.deleteLater()
+
     def clear_all_peers(self) -> None:
         self._last_frames.clear()
         for tile in self._tiles.values():
-            self._grid_layout.removeWidget(tile)
-            tile.deleteLater()
+            self._dispose_tile(tile)
         self._tiles.clear()
         self._stack.setCurrentWidget(self.single_label)
 
@@ -148,8 +153,7 @@ class RemoteVideoGridWidget(QWidget):
         if len(peers) < 2:
             if self._tiles:
                 for tile in self._tiles.values():
-                    self._grid_layout.removeWidget(tile)
-                    tile.deleteLater()
+                    self._dispose_tile(tile)
                 self._tiles.clear()
             self._stack.setCurrentWidget(self.single_label)
             return
@@ -157,8 +161,7 @@ class RemoteVideoGridWidget(QWidget):
         need_relayout = list(self._tiles.keys()) != active_ids
         for stale_id in [pid for pid in self._tiles if pid not in active_set]:
             tile = self._tiles.pop(stale_id)
-            self._grid_layout.removeWidget(tile)
-            tile.deleteLater()
+            self._dispose_tile(tile)
 
         for peer in peers:
             existing = self._tiles.get(peer.peer_id)

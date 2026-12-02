@@ -89,17 +89,23 @@ class ToastOverlay(QObject):
 
     def __init__(self, window: QMainWindow, top_offset: int = 34) -> None:
         super().__init__(window)
-        self._window = window
         self._top = top_offset
         self._cards: list[ToastCard] = []
         window.installEventFilter(self)
+
+    def _host_window(self) -> QMainWindow | None:
+        parent = self.parent()
+        return parent if isinstance(parent, QMainWindow) else None
 
     @property
     def visible_count(self) -> int:
         return len(self._cards)
 
     def show(self, note: AppNotification) -> None:
-        card = ToastCard(self._window, note)
+        window = self._host_window()
+        if window is None:
+            return
+        card = ToastCard(window, note)
         card.closed.connect(self._remove)
         self._cards.insert(0, card)
         while len(self._cards) > MAX_TOASTS:
@@ -116,17 +122,38 @@ class ToastOverlay(QObject):
             self._layout()
 
     def _layout(self) -> None:
+        window = self._host_window()
+        if window is None:
+            return
         # Xếp từ góc DƯỚI bên phải lên trên (mới nhất ở dưới cùng), không che dải chỉ số
-        y = self._window.height() - 16
-        x = max(8, self._window.width() - TOAST_WIDTH - 16)
+        y = window.height() - 16
+        x = max(8, window.width() - TOAST_WIDTH - 16)
         for card in self._cards:
             y -= card.height()
             card.move(x, max(self._top, y))
             y -= 8
 
+    def clear_all(self) -> None:
+        """Dừng toàn bộ hẹn giờ và xóa sạch các toast đang mở (khi đóng cửa sổ)."""
+        for card in list(self._cards):
+            card._timer.stop()
+            card.hide()
+            card.deleteLater()
+        self._cards.clear()
+
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:  # noqa: N802
-        if a0 is self._window and a1 is not None and a1.type() == QEvent.Type.Resize:
-            self._layout()
+        if a1 is None:
+            return False
+        etype = a1.type()
+        if etype == QEvent.Type.Resize:
+            window = self._host_window()
+            if window is not None and a0 is window:
+                self._layout()
+        elif etype == QEvent.Type.Close:
+            window = self._host_window()
+            if window is not None and a0 is window:
+                self.clear_all()
+                window.removeEventFilter(self)
         return False
 
 
