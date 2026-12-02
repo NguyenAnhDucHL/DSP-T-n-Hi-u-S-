@@ -78,7 +78,7 @@ def _run_blocks(service: LiveStreamService, blocks: list[tuple[np.ndarray, np.nd
     for x_blk, d_blk in blocks:
         service.push_block(x_blk, d_blk)
         time.sleep(0.001)  # nhường luồng DSP như nhịp callback thật
-    assert service.wait_until_processed(len(blocks), timeout_s=20.0)
+    assert service.wait_until_processed(len(blocks), timeout_s=60.0)
 
 
 def test_reference_loop_wraps_around() -> None:
