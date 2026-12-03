@@ -322,7 +322,9 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       result(true)
 
     case "startLanCamera":
-      startLanCameraCapture(result: result)
+      let args = call.arguments as? [String: Any]
+      let frontCamera = args?["frontCamera"] as? Bool ?? true
+      startLanCameraCapture(frontCamera: frontCamera, result: result)
 
     case "stopLanCamera":
       stopLanCamera()
@@ -1159,39 +1161,86 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
     lanRingBuffer.clear()
   }
 
-  // MARK: - 3. Native Camera Capture (Tab 3)
+  // MARK: - 3. Native Camera Capture (Tab 3 — Cam trước mặc định & hỗ trợ đổi Cam trước/sau)
 
-  private func startLanCameraCapture(result: @escaping FlutterResult) {
+  private func selectCameraDevice(frontCamera: Bool) -> AVCaptureDevice? {
+    let preferredPosition: AVCaptureDevice.Position = frontCamera ? .front : .back
+    let discovery = AVCaptureDevice.DiscoverySession(
+      deviceTypes: [.builtInWideAngleCamera, .builtInTrueDepthCamera],
+      mediaType: .video,
+      position: preferredPosition
+    )
+    if let found = discovery.devices.first {
+      return found
+    }
+    if let direct = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: preferredPosition) {
+      return direct
+    }
+    return AVCaptureDevice.default(for: .video)
+  }
+
+  private func startLanCameraCapture(frontCamera: Bool = true, result: @escaping FlutterResult) {
     stopLanCamera()
 
     let status = AVCaptureDevice.authorizationStatus(for: .video)
-    if status == .denied || status == .restricted {
-      result(FlutterError(code: "CAMERA_PERMISSION_DENIED", message: "Chưa cấp quyền Camera trên iOS.", details: nil))
+    switch status {
+    case .denied, .restricted:
+      result(FlutterError(code: "CAMERA_PERMISSION_DENIED", message: "Chưa cấp quyền Camera trên iOS. Vào Cài đặt để bật quyền Camera cho AEC Mobile Studio.", details: nil))
       return
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+        DispatchQueue.main.async {
+          guard let self = self else { return }
+          if granted {
+            self.beginLanCameraSession(frontCamera: frontCamera, result: result)
+          } else {
+            result(FlutterError(code: "CAMERA_PERMISSION_DENIED", message: "Chưa cấp quyền Camera trên iOS.", details: nil))
+          }
+        }
+      }
+      return
+    case .authorized:
+      beginLanCameraSession(frontCamera: frontCamera, result: result)
+    @unknown default:
+      beginLanCameraSession(frontCamera: frontCamera, result: result)
     }
+  }
 
-    let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-      ?? AVCaptureDevice.default(for: .video)
-    guard let camDevice = device else {
+  private func beginLanCameraSession(frontCamera: Bool, result: @escaping FlutterResult) {
+    stopLanCamera()
+
+    guard let camDevice = selectCameraDevice(frontCamera: frontCamera) else {
       result(FlutterError(code: "NO_CAMERA", message: "Không tìm thấy Camera (iOS Simulator không có camera thật).", details: nil))
       return
     }
 
     do {
       let session = AVCaptureSession()
-      // Tránh AVCaptureSession tự chỉnh lại AVAudioSession đang chạy VoiceProcessingIO của cuộc gọi LAN
+      // Tránh AVCaptureSession tự chỉnh lại AVAudioSession đang chạy VoiceProcessingIO của cuộc gọi Online
       session.usesApplicationAudioSession = false
       session.automaticallyConfiguresApplicationAudioSession = false
       session.beginConfiguration()
-      if session.canSetSessionPreset(.cif352x288) {
-        session.sessionPreset = .cif352x288
-      } else if session.canSetSessionPreset(.vga640x480) {
-        session.sessionPreset = .vga640x480
-      }
 
+      // BẮT BUỘC addInput TRƯỚC khi chọn sessionPreset:
+      // Trên iPhone 15 Pro Max / iOS mới, đặt .cif352x288 trước sẽ khiến canAddInput(frontCamera) trả về false!
       let input = try AVCaptureDeviceInput(device: camDevice)
-      if session.canAddInput(input) {
-        session.addInput(input)
+      guard session.canAddInput(input) else {
+        session.commitConfiguration()
+        result(FlutterError(code: "CAMERA_INPUT_ERROR", message: "Không thể gắn nguồn Camera thiết bị vào phiên ghi hình.", details: nil))
+        return
+      }
+      session.addInput(input)
+
+      let preferredPresets: [AVCaptureSession.Preset] = [
+        .vga640x480,
+        .medium,
+        .cif352x288,
+        .low,
+        .high,
+      ]
+      for preset in preferredPresets where session.canSetSessionPreset(preset) {
+        session.sessionPreset = preset
+        break
       }
 
       let output = AVCaptureVideoDataOutput()
@@ -1200,17 +1249,27 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
       ]
       output.setSampleBufferDelegate(self, queue: videoQueue)
-      if session.canAddOutput(output) {
-        session.addOutput(output)
+      guard session.canAddOutput(output) else {
+        session.commitConfiguration()
+        result(FlutterError(code: "CAMERA_OUTPUT_ERROR", message: "Không thể gắn luồng xuất khung hình Camera.", details: nil))
+        return
       }
+      session.addOutput(output)
 
-      if let connection = output.connection(with: .video), connection.isVideoOrientationSupported {
-        connection.videoOrientation = .portrait
+      if let connection = output.connection(with: .video) {
+        if connection.isVideoOrientationSupported {
+          connection.videoOrientation = .portrait
+        }
+        if connection.isVideoMirroringSupported {
+          connection.automaticallyAdjustsVideoMirroring = false
+          connection.isVideoMirrored = (camDevice.position == .front)
+        }
       }
 
       session.commitConfiguration()
       captureSession = session
-      videoQueue.async {
+      videoQueue.async { [weak self] in
+        self?.lastVideoTimestamp = 0
         session.startRunning()
       }
       result(true)

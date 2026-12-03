@@ -378,7 +378,7 @@ void main() {
 
   group('LAN Call UI — AppShell Tab 3 & Nút Bật/Tắt AEC nóng', () {
     testWidgets(
-      'Chuyển sang tab Gọi LAN, đảo công tắc AEC nóng và chuyển sang Cloud Relay',
+      'Chuyển sang tab Gọi Online, đảo công tắc AEC nóng, đổi Cam trước/sau và chuyển sang Cloud Relay',
       (tester) async {
         final deps = await AppBootstrap.initialize(
           loadNativeCapabilities: false,
@@ -388,12 +388,13 @@ void main() {
         await tester.pumpWidget(AecMobileApp(dependencies: deps));
         await tester.pump();
 
-        // Chuyển sang tab 3: Gọi LAN
-        await tester.tap(find.text('Gọi LAN'));
+        // Chuyển sang tab 3: Gọi Online
+        await tester.tap(find.text('Gọi Online'));
         await tester.pump();
 
         expect(find.text('Điều khiển AEC nóng trong cuộc gọi'), findsOneWidget);
         expect(find.text('Mobile AEC: BẬT'), findsOneWidget);
+        expect(deps.lanCallController.state.useFrontCamera, isTrue);
 
         // Bấm công tắc tắt AEC nóng để nghe tiếng vọng
         await tester.tap(find.textContaining('AEC MOBILE ĐANG BẬT'));
@@ -412,11 +413,36 @@ void main() {
         );
         expect(find.text('Mobile AEC: BẬT'), findsOneWidget);
 
-        // Chuyển sang chế độ Cloud (Khác mạng) -> hiện ô Mã phòng Cloud
-        final lanScrollable = find.descendant(
-          of: find.byType(LanCallScreen),
-          matching: find.byType(Scrollable),
+        // Đổi sang Cam sau rồi quay lại Cam trước
+        final lanScrollable = find
+            .descendant(
+              of: find.byType(LanCallScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final camSwitchFinder = find.byKey(
+          const ValueKey<String>('call_camera_facing_toggle'),
         );
+        await tester.scrollUntilVisible(
+          camSwitchFinder,
+          120,
+          scrollable: lanScrollable,
+        );
+        await tester.ensureVisible(camSwitchFinder);
+        await tester.pump();
+        expect(find.text('Cam trước'), findsOneWidget);
+
+        await tester.tap(camSwitchFinder);
+        await tester.pump();
+        expect(deps.lanCallController.state.useFrontCamera, isFalse);
+        expect(find.text('Cam sau'), findsOneWidget);
+
+        await tester.tap(camSwitchFinder);
+        await tester.pump();
+        expect(deps.lanCallController.state.useFrontCamera, isTrue);
+        expect(find.text('Cam trước'), findsOneWidget);
+
+        // Chuyển sang chế độ Cloud (Khác mạng) -> hiện ô Mã phòng Cloud
         await tester.scrollUntilVisible(
           find.text('Cloud (Khác mạng)'),
           250,
@@ -1021,6 +1047,50 @@ void main() {
           controller.dispose();
           await serverWs?.close();
           await httpServer.close(force: true);
+        }
+      },
+    );
+
+    test(
+      'LanCallSocketService.discoverDesktops tìm thấy Desktop đang mở UDP discovery',
+      () async {
+        final responder = await RawDatagramSocket.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        final sub = responder.listen((event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = responder.receive();
+          if (dg == null) return;
+          final text = utf8.decode(dg.data);
+          if (text.contains(LanPacketCodec.discoveryProbe)) {
+            final reply = utf8.encode(
+              jsonEncode(<String, dynamic>{
+                'app': 'DGT501_AEC_DESKTOP',
+                'host': '192.168.1.32',
+                'port': 8765,
+                'name': 'MacBook-Pro-AEC',
+              }),
+            );
+            responder.send(reply, dg.address, dg.port);
+          }
+        });
+
+        final svc = LanCallSocketService();
+        try {
+          final found = await svc.discoverDesktops(
+            discoveryPort: responder.port,
+            timeout: const Duration(milliseconds: 300),
+            enableSubnetSweep: false,
+          );
+          expect(found.length, 1);
+          expect(found.first.host, '192.168.1.32');
+          expect(found.first.port, 8765);
+          expect(found.first.name, 'MacBook-Pro-AEC');
+        } finally {
+          await sub.cancel();
+          responder.close();
+          svc.dispose();
         }
       },
     );

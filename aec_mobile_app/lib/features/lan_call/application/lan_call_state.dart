@@ -3,12 +3,7 @@ import 'dart:typed_data';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 
 /// Trạng thái kết nối của tính năng Gọi Video & Thoại LAN.
-enum LanCallConnectionStatus {
-  idle,
-  discovering,
-  connecting,
-  connected,
-}
+enum LanCallConnectionStatus { idle, discovering, connecting, connected }
 
 /// Immutable State của màn hình Gọi Video & Thoại LAN (Feature 3).
 class LanCallState {
@@ -23,6 +18,7 @@ class LanCallState {
     this.aecMode = MobileAecCallMode.hardware,
     this.speakerphone = true,
     this.videoEnabled = true,
+    this.useFrontCamera = true,
     this.micMuted = false,
     this.localVideoFrame,
     this.remoteVideoFrame,
@@ -49,6 +45,7 @@ class LanCallState {
   final MobileAecCallMode aecMode;
   final bool speakerphone;
   final bool videoEnabled;
+  final bool useFrontCamera;
   final bool micMuted;
   final Uint8List? localVideoFrame;
   final Uint8List? remoteVideoFrame;
@@ -87,6 +84,7 @@ class LanCallState {
     MobileAecCallMode? aecMode,
     bool? speakerphone,
     bool? videoEnabled,
+    bool? useFrontCamera,
     bool? micMuted,
     Uint8List? localVideoFrame,
     bool clearLocalVideo = false,
@@ -115,9 +113,14 @@ class LanCallState {
       aecMode: aecMode ?? this.aecMode,
       speakerphone: speakerphone ?? this.speakerphone,
       videoEnabled: videoEnabled ?? this.videoEnabled,
+      useFrontCamera: useFrontCamera ?? this.useFrontCamera,
       micMuted: micMuted ?? this.micMuted,
-      localVideoFrame: clearLocalVideo ? null : (localVideoFrame ?? this.localVideoFrame),
-      remoteVideoFrame: clearRemoteVideo ? null : (remoteVideoFrame ?? this.remoteVideoFrame),
+      localVideoFrame: clearLocalVideo
+          ? null
+          : (localVideoFrame ?? this.localVideoFrame),
+      remoteVideoFrame: clearRemoteVideo
+          ? null
+          : (remoteVideoFrame ?? this.remoteVideoFrame),
       localMicDb: localMicDb ?? this.localMicDb,
       remoteAudioDb: remoteAudioDb ?? this.remoteAudioDb,
       peerTelemetry: peerTelemetry ?? this.peerTelemetry,

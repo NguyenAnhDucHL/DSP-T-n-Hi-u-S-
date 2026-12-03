@@ -34,7 +34,9 @@ class _LanCallScreenState extends State<LanCallScreen> {
     _portController = TextEditingController(
       text: '${widget.controller.state.port}',
     );
-    _roomController = TextEditingController(text: widget.controller.state.roomId);
+    _roomController = TextEditingController(
+      text: widget.controller.state.roomId,
+    );
     widget.controller.addListener(_onControllerChanged);
   }
 
@@ -124,7 +126,7 @@ class _LanCallScreenState extends State<LanCallScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Phòng gọi Video & Thoại (LAN / Cloud Relay)',
+              'Gọi Online Video & Thoại (Cloud / LAN)',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -180,8 +182,19 @@ class _LanCallScreenState extends State<LanCallScreen> {
                   onPressed: s.isConnected || s.isBusy
                       ? null
                       : widget.controller.discoverDesktops,
-                  icon: const Icon(Icons.radar, size: 18),
-                  label: const Text('Tìm máy tính LAN'),
+                  icon:
+                      s.connectionStatus == LanCallConnectionStatus.discovering
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.radar, size: 18),
+                  label: Text(
+                    s.connectionStatus == LanCallConnectionStatus.discovering
+                        ? 'Đang quét LAN...'
+                        : 'Tìm máy tính LAN',
+                  ),
                 ),
               ),
               if (s.discoveredDesktops.isNotEmpty) ...[
@@ -313,9 +326,7 @@ class _LanCallScreenState extends State<LanCallScreen> {
                           );
                         }
                       },
-                icon: Icon(
-                  s.isConnected ? Icons.call_end : Icons.video_call,
-                ),
+                icon: Icon(s.isConnected ? Icons.call_end : Icons.video_call),
                 label: Text(
                   s.isConnected
                       ? (isCloud

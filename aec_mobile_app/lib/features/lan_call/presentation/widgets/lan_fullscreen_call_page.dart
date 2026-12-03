@@ -64,15 +64,24 @@ class LanFullscreenCallPage extends StatelessWidget {
                         backgroundColor: s.videoEnabled
                             ? const Color(0xFF334155)
                             : AppColors.stateDanger,
-                        onTap: () => controller.setVideoEnabled(!s.videoEnabled),
+                        onTap: () =>
+                            controller.setVideoEnabled(!s.videoEnabled),
                       ),
+                      if (s.videoEnabled)
+                        _DockActionButton(
+                          icon: Icons.cameraswitch_rounded,
+                          label: s.useFrontCamera ? 'Cam trước' : 'Cam sau',
+                          backgroundColor: const Color(0xFF334155),
+                          onTap: controller.toggleCameraFacing,
+                        ),
                       _DockActionButton(
                         icon: s.speakerphone
                             ? Icons.volume_up
                             : Icons.phone_in_talk,
                         label: s.speakerphone ? 'Loa ngoài' : 'Loa trong',
                         backgroundColor: const Color(0xFF334155),
-                        onTap: () => controller.setSpeakerphone(!s.speakerphone),
+                        onTap: () =>
+                            controller.setSpeakerphone(!s.speakerphone),
                       ),
                       if (s.isConnected)
                         _DockActionButton(

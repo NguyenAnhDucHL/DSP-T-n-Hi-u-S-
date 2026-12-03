@@ -22,13 +22,16 @@ __pycache__/
 *.local.json
 docker-compose.override.yml
 venv/
+.venv/
 env/
+.build_venv/
 
-# Large archive files (GitHub blocks files > 100MB)
+# Large archive & installer files (GitHub blocks files > 100MB)
 *.zip
 *.tar.gz
 *.7z
+*.dmg
 
-# PyInstaller build output (aec_desktop_app/packaging/build_desktop.ps1)
+# PyInstaller build output (aec_desktop_app/packaging/build_desktop.ps1 & scripts/build_macos_app.sh)
 aec_desktop_app/build/
 aec_desktop_app/dist/

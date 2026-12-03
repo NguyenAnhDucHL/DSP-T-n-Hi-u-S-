@@ -18,14 +18,14 @@ class LanCallController extends ChangeNotifier {
     required LanCallSocketService socketService,
     required AppConfig appConfig,
     bool enableNativeMedia = true,
-  })  : _nativeAudio = nativeAudioService,
-        _socket = socketService,
-        _config = appConfig,
-        _enableNativeMedia = enableNativeMedia,
-        _state = LanCallState(
-          port: appConfig.defaultLanPort,
-          cloudServerUrl: appConfig.initialDspEndpoint,
-        ) {
+  }) : _nativeAudio = nativeAudioService,
+       _socket = socketService,
+       _config = appConfig,
+       _enableNativeMedia = enableNativeMedia,
+       _state = LanCallState(
+         port: appConfig.defaultLanPort,
+         cloudServerUrl: appConfig.initialDspEndpoint,
+       ) {
     _audioMixer = PeerAudioMixer(onMixedFrame: _handleMixedRemoteAudio);
     _bindSocketStreams();
   }
@@ -88,7 +88,10 @@ class LanCallController extends ChangeNotifier {
     final pid = msg['peer_id']?.toString().trim() ?? '';
     final role = msg['peer_role']?.toString() ?? 'desktop';
     if (!replaceAll && pid.isNotEmpty) {
-      next.putIfAbsent(pid, () => RemotePeerParticipant(peerId: pid, role: role));
+      next.putIfAbsent(
+        pid,
+        () => RemotePeerParticipant(peerId: pid, role: role),
+      );
     }
     return next;
   }
@@ -143,7 +146,8 @@ class LanCallController extends ChangeNotifier {
         final leftId = jsonMap['peer_id']?.toString().trim() ?? '';
         final leaveReason = jsonMap['reason']?.toString() ?? '';
         final isNetworkLost = leaveReason == 'peer_network_lost';
-        final leftName = _state.remotePeers[leftId]?.displayName ?? 'Một thành viên';
+        final leftName =
+            _state.remotePeers[leftId]?.displayName ?? 'Một thành viên';
         if (leftId.isNotEmpty) {
           _audioMixer.removePeer(leftId);
         }
@@ -256,11 +260,15 @@ class LanCallController extends ChangeNotifier {
         return;
       }
       final telemetry = PeerTelemetry.fromJson(jsonMap);
-      final pid = jsonMap['peer_id']?.toString().trim() ??
-          (_state.remotePeers.isNotEmpty ? _state.remotePeers.keys.first : 'lan');
+      final pid =
+          jsonMap['peer_id']?.toString().trim() ??
+          (_state.remotePeers.isNotEmpty
+              ? _state.remotePeers.keys.first
+              : 'lan');
       final role = jsonMap['peer_role']?.toString() ?? 'desktop';
       final peers = Map<String, RemotePeerParticipant>.of(_state.remotePeers);
-      final existing = peers[pid] ?? RemotePeerParticipant(peerId: pid, role: role);
+      final existing =
+          peers[pid] ?? RemotePeerParticipant(peerId: pid, role: role);
       peers[pid] = existing.copyWith(
         role: existing.role == 'peer' ? role : existing.role,
         telemetry: telemetry,
@@ -305,7 +313,10 @@ class LanCallController extends ChangeNotifier {
   }
 
   void setRoomId(String roomId) {
-    _state = _state.copyWith(roomId: roomId.trim().toUpperCase(), clearError: true);
+    _state = _state.copyWith(
+      roomId: roomId.trim().toUpperCase(),
+      clearError: true,
+    );
     notifyListeners();
   }
 
@@ -328,7 +339,8 @@ class LanCallController extends ChangeNotifier {
     _state = _state.copyWith(
       host: desktop.host,
       port: desktop.port,
-      statusMessage: 'Đã chọn máy tính ${desktop.displayLabel}. Bấm "Kết nối & Gọi" để bắt đầu.',
+      statusMessage:
+          'Đã chọn máy tính ${desktop.displayLabel}. Bấm "Kết nối & Gọi" để bắt đầu.',
       clearError: true,
     );
     notifyListeners();
@@ -352,7 +364,7 @@ class LanCallController extends ChangeNotifier {
         connectionStatus: LanCallConnectionStatus.idle,
         discoveredDesktops: const [],
         statusMessage:
-            'Không tự tìm thấy máy tính (Wi-Fi có thể chặn broadcast). Hãy nhập IP hiển thị trên Desktop App.',
+            'Không thấy phòng LAN — trên Desktop hãy vào Tab 2 bấm "Mở Phòng Gọi LAN" (cùng Wi-Fi) rồi quét lại, hoặc nhập IP trực tiếp.',
       );
     } else {
       final first = desktops.first;
@@ -361,7 +373,8 @@ class LanCallController extends ChangeNotifier {
         discoveredDesktops: desktops,
         host: first.host,
         port: first.port,
-        statusMessage: 'Tìm thấy ${desktops.length} máy tính LAN: ${first.displayLabel}.',
+        statusMessage:
+            'Tìm thấy ${desktops.length} máy tính LAN: ${first.displayLabel}.',
       );
     }
     notifyListeners();
@@ -476,12 +489,12 @@ class LanCallController extends ChangeNotifier {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
                 : 'Phòng gọi Cloud #$cleanRoom chưa được tạo. '
-                    'Hãy bấm "Tạo phòng Cloud" trên một thiết bị trước rồi thử lại.';
+                      'Hãy bấm "Tạo phòng Cloud" trên một thiết bị trước rồi thử lại.';
           } else if (msgType == 'room_already_exists') {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
                 : 'Phòng gọi Cloud #$cleanRoom đã có người mở. '
-                    'Hãy bấm "Vào phòng Cloud" để tham gia hoặc nhập mã phòng khác.';
+                      'Hãy bấm "Vào phòng Cloud" để tham gia hoặc nhập mã phòng khác.';
           } else if (msgType == 'room_full') {
             rejectDetail = rawDetail.isNotEmpty
                 ? rawDetail
@@ -532,7 +545,8 @@ class LanCallController extends ChangeNotifier {
 
       if (targetHost.isEmpty) {
         _state = _state.copyWith(
-          errorMessage: 'Vui lòng nhập địa chỉ IP của máy tính hoặc bấm "Tìm máy tính LAN".',
+          errorMessage:
+              'Vui lòng nhập địa chỉ IP của máy tính hoặc bấm "Tìm máy tính LAN".',
         );
         notifyListeners();
         return;
@@ -542,7 +556,8 @@ class LanCallController extends ChangeNotifier {
         host: targetHost,
         port: targetPort,
         connectionStatus: LanCallConnectionStatus.connecting,
-        statusMessage: 'Đang kết nối tới Desktop tại $targetHost:$targetPort...',
+        statusMessage:
+            'Đang kết nối tới Desktop tại $targetHost:$targetPort...',
         clearError: true,
       );
       notifyListeners();
@@ -582,14 +597,19 @@ class LanCallController extends ChangeNotifier {
       }
 
       if (_state.videoEnabled) {
-        final camRes = await _nativeAudio.startLanCamera();
+        await _localCamSub?.cancel();
+        _localCamSub = _nativeAudio.cameraJpegStream.listen(
+          _handleLocalCameraJpeg,
+        );
+        final camRes = await _nativeAudio.startLanCamera(
+          frontCamera: _state.useFrontCamera,
+        );
         if (camRes is AppError<bool>) {
+          await _localCamSub?.cancel();
+          _localCamSub = null;
           mediaWarning = mediaWarning == null
               ? 'Camera: ${camRes.failure.message} (vẫn gọi thoại bình thường)'
               : '$mediaWarning | Camera: ${camRes.failure.message}';
-        } else {
-          _localCamSub?.cancel();
-          _localCamSub = _nativeAudio.cameraJpegStream.listen(_handleLocalCameraJpeg);
         }
       }
     }
@@ -609,7 +629,10 @@ class LanCallController extends ChangeNotifier {
           : (initialPeers.isNotEmpty
                 ? initialPeers
                 : const <String, RemotePeerParticipant>{
-                    'lan': RemotePeerParticipant(peerId: 'lan', role: 'desktop'),
+                    'lan': RemotePeerParticipant(
+                      peerId: 'lan',
+                      role: 'desktop',
+                    ),
                   }),
       statusMessage: isCloud
           ? (initialPeers.isEmpty
@@ -644,7 +667,9 @@ class LanCallController extends ChangeNotifier {
 
   /// Bật / tắt AEC nóng ngay trong cuộc gọi để giảng viên nghe trực tiếp sự khác biệt.
   Future<void> setAecEnabled(bool enabled) async {
-    final nextMode = enabled ? MobileAecCallMode.hardware : MobileAecCallMode.off;
+    final nextMode = enabled
+        ? MobileAecCallMode.hardware
+        : MobileAecCallMode.off;
     _state = _state.copyWith(aecMode: nextMode, clearError: true);
     notifyListeners();
 
@@ -692,18 +717,43 @@ class LanCallController extends ChangeNotifier {
 
     if (!_enableNativeMedia) return;
     if (enabled) {
-      final res = await _nativeAudio.startLanCamera();
+      await _localCamSub?.cancel();
+      _localCamSub = _nativeAudio.cameraJpegStream.listen(
+        _handleLocalCameraJpeg,
+      );
+      final res = await _nativeAudio.startLanCamera(
+        frontCamera: _state.useFrontCamera,
+      );
       if (res is AppError<bool>) {
+        await _localCamSub?.cancel();
+        _localCamSub = null;
         _state = _state.copyWith(errorMessage: res.failure.message);
         notifyListeners();
-      } else {
-        _localCamSub?.cancel();
-        _localCamSub = _nativeAudio.cameraJpegStream.listen(_handleLocalCameraJpeg);
       }
     } else {
       await _localCamSub?.cancel();
       _localCamSub = null;
       await _nativeAudio.stopLanCamera();
+    }
+  }
+
+  /// Đảo nhanh giữa Camera trước (selfie) và Camera sau ngay trong cuộc gọi.
+  Future<void> toggleCameraFacing() async {
+    final nextFront = !_state.useFrontCamera;
+    _state = _state.copyWith(useFrontCamera: nextFront, clearError: true);
+    notifyListeners();
+
+    if (!_state.isConnected || !_state.videoEnabled || !_enableNativeMedia) {
+      return;
+    }
+    await _localCamSub?.cancel();
+    _localCamSub = _nativeAudio.cameraJpegStream.listen(_handleLocalCameraJpeg);
+    final res = await _nativeAudio.startLanCamera(frontCamera: nextFront);
+    if (res is AppError<bool>) {
+      await _localCamSub?.cancel();
+      _localCamSub = null;
+      _state = _state.copyWith(errorMessage: res.failure.message);
+      notifyListeners();
     }
   }
 
@@ -752,7 +802,9 @@ class LanCallController extends ChangeNotifier {
     if (!_socket.isConnected) return;
     final platformName = kIsWeb
         ? 'Web'
-        : (Platform.isIOS ? 'iOS (VoiceProcessingIO)' : 'Android (AcousticEchoCanceler)');
+        : (Platform.isIOS
+              ? 'iOS (VoiceProcessingIO)'
+              : 'Android (AcousticEchoCanceler)');
     _socket.sendControlJson({
       'type': 'telemetry',
       'platform': platformName,

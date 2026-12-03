@@ -34,7 +34,11 @@ class LanPacketCodec {
     return encode(msgControlJson, bytes);
   }
 
-  static Uint8List encodePeerMedia(int msgType, String peerId, Uint8List mediaBytes) {
+  static Uint8List encodePeerMedia(
+    int msgType,
+    String peerId,
+    Uint8List mediaBytes,
+  ) {
     final idBytes = utf8.encode(peerId);
     final idLen = idBytes.length > 255 ? 255 : idBytes.length;
     final body = Uint8List(1 + idLen + mediaBytes.length);
@@ -44,11 +48,16 @@ class LanPacketCodec {
     return encode(msgType, body);
   }
 
-  static ({String peerId, Uint8List data})? decodePeerMediaPayload(Uint8List body) {
+  static ({String peerId, Uint8List data})? decodePeerMediaPayload(
+    Uint8List body,
+  ) {
     if (body.isEmpty) return null;
     final idLen = body[0];
     if (body.length < 1 + idLen) return null;
-    final peerId = utf8.decode(body.sublist(1, 1 + idLen), allowMalformed: true);
+    final peerId = utf8.decode(
+      body.sublist(1, 1 + idLen),
+      allowMalformed: true,
+    );
     final data = Uint8List.sublistView(body, 1 + idLen);
     return (peerId: peerId, data: data);
   }
@@ -76,7 +85,11 @@ class LanPacketDecoder {
     var offset = 0;
 
     while (data.length - offset >= LanPacketCodec.headerSize) {
-      final header = ByteData.sublistView(data, offset, offset + LanPacketCodec.headerSize);
+      final header = ByteData.sublistView(
+        data,
+        offset,
+        offset + LanPacketCodec.headerSize,
+      );
       final msgType = header.getUint8(0);
       final payloadLen = header.getUint32(1, Endian.big);
 
@@ -143,16 +156,23 @@ class LanCallSocketService {
       _peerAudioController.stream;
   Stream<({String peerId, Uint8List jpeg})> get onPeerVideoReceived =>
       _peerVideoController.stream;
-  Stream<Map<String, dynamic>> get onControlReceived => _controlController.stream;
+  Stream<Map<String, dynamic>> get onControlReceived =>
+      _controlController.stream;
   Stream<String> get onDisconnected => _disconnectController.stream;
 
   bool get isConnected =>
       _socket != null || (_ws != null && _ws!.readyState == WebSocket.open);
 
   /// Quét tự động các máy tính đang mở phòng gọi Desktop AEC trong cùng mạng Wi-Fi LAN.
+  ///
+  /// Hoạt động tin cậy trên cả iOS và Android:
+  /// 1. Gửi broadcast tới `255.255.255.255`, `127.0.0.1` và từng địa chỉ broadcast `/24` của Wi-Fi.
+  /// 2. Nếu router hoặc iOS chặn broadcast, tự động quét nhanh unicast `/24` (`x.x.x.1..254`)
+  ///    trên cùng dải mạng Wi-Fi (tổng ~4.8 KB) để tìm ra Desktop ngay cả khi broadcast bị chặn.
   Future<List<DiscoveredDesktop>> discoverDesktops({
     int discoveryPort = 8766,
     Duration timeout = const Duration(milliseconds: 1400),
+    bool enableSubnetSweep = true,
   }) async {
     final found = <String, DiscoveredDesktop>{};
     RawDatagramSocket? udp;
@@ -166,13 +186,18 @@ class LanCallSocketService {
         if (dg == null) return;
         try {
           final parsed = jsonDecode(utf8.decode(dg.data));
-          if (parsed is Map<String, dynamic> && parsed['app'] == 'DGT501_AEC_DESKTOP') {
+          if (parsed is Map<String, dynamic> &&
+              parsed['app'] == 'DGT501_AEC_DESKTOP') {
             final host = (parsed['host']?.toString().isNotEmpty ?? false)
                 ? parsed['host'].toString()
                 : dg.address.address;
             final port = (parsed['port'] as num?)?.toInt() ?? 8765;
             final name = parsed['name']?.toString() ?? 'Desktop AEC';
-            found['$host:$port'] = DiscoveredDesktop(host: host, port: port, name: name);
+            found['$host:$port'] = DiscoveredDesktop(
+              host: host,
+              port: port,
+              name: name,
+            );
           }
         } catch (_) {
           // Bỏ qua gói UDP không đúng chuẩn
@@ -180,14 +205,70 @@ class LanCallSocketService {
       });
 
       final probeBytes = utf8.encode(LanPacketCodec.discoveryProbe);
-      udp.send(probeBytes, InternetAddress('255.255.255.255'), discoveryPort);
+      final broadcastTargets = <String>{'255.255.255.255', '127.0.0.1'};
+      final lanPrefixes = <String, String>{};
+
+      try {
+        final ifaces = await NetworkInterface.list(
+          type: InternetAddressType.IPv4,
+          includeLoopback: false,
+        );
+        for (final iface in ifaces) {
+          for (final addr in iface.addresses) {
+            final ip = addr.address;
+            final parts = ip.split('.');
+            if (parts.length != 4) continue;
+            final a = int.tryParse(parts[0]) ?? 0;
+            final b = int.tryParse(parts[1]) ?? 0;
+            final isPrivateLan =
+                a == 192 && b == 168 ||
+                a == 10 ||
+                (a == 172 && b >= 16 && b <= 31);
+            if (!isPrivateLan) continue;
+            final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+            broadcastTargets.add('$prefix.255');
+            lanPrefixes.putIfAbsent(prefix, () => ip);
+          }
+        }
+      } catch (_) {}
+
+      void sendProbeSafe(String ip) {
+        try {
+          udp?.send(probeBytes, InternetAddress(ip), discoveryPort);
+        } catch (_) {}
+      }
+
+      for (final target in broadcastTargets) {
+        sendProbeSafe(target);
+      }
+
       await Future<void>.delayed(const Duration(milliseconds: 350));
-      udp.send(probeBytes, InternetAddress('255.255.255.255'), discoveryPort);
+      for (final target in broadcastTargets) {
+        sendProbeSafe(target);
+      }
+
+      // Fallback unicast /24 trên mạng Wi-Fi nội bộ nếu iOS/router chặn gói broadcast
+      if (enableSubnetSweep && found.isEmpty && lanPrefixes.isNotEmpty) {
+        for (final entry in lanPrefixes.entries.take(2)) {
+          final prefix = entry.key;
+          final selfIp = entry.value;
+          for (var hostOctet = 1; hostOctet <= 254; hostOctet++) {
+            final candidate = '$prefix.$hostOctet';
+            if (candidate == selfIp) continue;
+            sendProbeSafe(candidate);
+            if (hostOctet % 32 == 0) {
+              await Future<void>.delayed(const Duration(milliseconds: 12));
+              if (found.isNotEmpty) break;
+            }
+          }
+          if (found.isNotEmpty) break;
+        }
+      }
 
       await Future<void>.delayed(timeout);
       await sub.cancel();
     } catch (_) {
-      // Mạng có thể chặn broadcast — người dùng vẫn nhập IP thủ công được
+      // Mạng có thể chặn UDP — người dùng vẫn nhập IP thủ công được
     } finally {
       udp?.close();
     }
@@ -299,7 +380,11 @@ class LanCallSocketService {
         if (event is! List<int>) return;
         final bytes = event is Uint8List ? event : Uint8List.fromList(event);
         if (bytes.length < LanPacketCodec.headerSize) return;
-        final header = ByteData.sublistView(bytes, 0, LanPacketCodec.headerSize);
+        final header = ByteData.sublistView(
+          bytes,
+          0,
+          LanPacketCodec.headerSize,
+        );
         final msgType = header.getUint8(0);
         final payloadLen = header.getUint32(1, Endian.big);
         if (payloadLen > LanPacketCodec.maxPacketSize ||
@@ -311,7 +396,9 @@ class LanCallSocketService {
           LanPacketCodec.headerSize,
           LanPacketCodec.headerSize + payloadLen,
         );
-        _dispatchDecodedPacket(LanDecodedPacket(msgType: msgType, payload: payload));
+        _dispatchDecodedPacket(
+          LanDecodedPacket(msgType: msgType, payload: payload),
+        );
       },
       onError: (Object error) {
         _handleRemoteClose('Mất kết nối Cloud Relay: $error');
@@ -411,10 +498,7 @@ class LanCallSocketService {
 
   void sendControlJson(Map<String, dynamic> map) {
     if (!isConnected) return;
-    _sendEncoded(
-      LanPacketCodec.encodeControlJson(map),
-      reportError: false,
-    );
+    _sendEncoded(LanPacketCodec.encodeControlJson(map), reportError: false);
   }
 
   Future<void> disconnect({bool notify = false, bool sendBye = false}) async {

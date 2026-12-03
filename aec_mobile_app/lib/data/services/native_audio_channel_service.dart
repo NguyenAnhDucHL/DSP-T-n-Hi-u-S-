@@ -9,9 +9,9 @@ import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 /// Data Service cầu nối MethodChannel & EventChannel xuống Native Android (Kotlin) & iOS (Swift).
 class NativeAudioChannelService {
   NativeAudioChannelService({required AppConfig appConfig})
-      : _channel = MethodChannel(appConfig.audioMethodChannel),
-        _audioStreamChannel = EventChannel(appConfig.audioStreamChannel),
-        _videoStreamChannel = EventChannel(appConfig.videoStreamChannel);
+    : _channel = MethodChannel(appConfig.audioMethodChannel),
+      _audioStreamChannel = EventChannel(appConfig.audioStreamChannel),
+      _videoStreamChannel = EventChannel(appConfig.videoStreamChannel);
 
   final MethodChannel _channel;
   final EventChannel _audioStreamChannel;
@@ -40,7 +40,9 @@ class NativeAudioChannelService {
 
   Future<NativeAecCapabilities> getCapabilities() async {
     try {
-      final raw = await _channel.invokeMethod<Map<Object?, Object?>>('getCapabilities');
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'getCapabilities',
+      );
       if (raw == null) return NativeAecCapabilities.fallback;
       return NativeAecCapabilities.fromMap(raw);
     } on MissingPluginException {
@@ -62,7 +64,8 @@ class NativeAudioChannelService {
 
   Future<bool> requestCameraPermission() async {
     try {
-      return await _channel.invokeMethod<bool>('requestCameraPermission') ?? false;
+      return await _channel.invokeMethod<bool>('requestCameraPermission') ??
+          false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
@@ -99,7 +102,8 @@ class NativeAudioChannelService {
       return AppError(
         AppFailure(
           code: 'MISSING_NATIVE_PLUGIN',
-          message: 'Tính năng Live Hardware AEC cần chạy trực tiếp trên thiết bị Android hoặc iOS.',
+          message:
+              'Tính năng Live Hardware AEC cần chạy trực tiếp trên thiết bị Android hoặc iOS.',
           cause: e,
         ),
       );
@@ -144,7 +148,8 @@ class NativeAudioChannelService {
       return AppError(
         AppFailure(
           code: 'MISSING_NATIVE_PLUGIN',
-          message: 'Cần chạy trên thiết bị Android hoặc iOS để mở Micro/Loa gọi LAN.',
+          message:
+              'Cần chạy trên thiết bị Android hoặc iOS để mở Micro/Loa gọi LAN.',
           cause: e,
         ),
       );
@@ -204,15 +209,18 @@ class NativeAudioChannelService {
     }
   }
 
-  Future<AppResult<bool>> startLanCamera() async {
+  Future<AppResult<bool>> startLanCamera({bool frontCamera = true}) async {
     try {
-      await _channel.invokeMethod<bool>('startLanCamera');
+      await _channel.invokeMethod<bool>('startLanCamera', {
+        'frontCamera': frontCamera,
+      });
       return const AppSuccess(true);
     } on MissingPluginException catch (e) {
       return AppError(
         AppFailure(
           code: 'MISSING_NATIVE_PLUGIN',
-          message: 'Camera Native cần chạy trên thiết bị Android hoặc iOS thật.',
+          message:
+              'Camera Native cần chạy trên thiết bị Android hoặc iOS thật.',
           cause: e,
         ),
       );
@@ -276,7 +284,8 @@ class NativeAudioChannelService {
       return AppError(
         AppFailure(
           code: 'MISSING_NATIVE_PLUGIN',
-          message: 'Tính năng thu Micro thật cần chạy trực tiếp trên điện thoại Android hoặc iOS.',
+          message:
+              'Tính năng thu Micro thật cần chạy trực tiếp trên điện thoại Android hoặc iOS.',
           cause: e,
         ),
       );
@@ -293,12 +302,15 @@ class NativeAudioChannelService {
 
   Future<AppResult<Float64List>> stopLiveProbeRecording() async {
     try {
-      final recorded = await _channel.invokeMethod<Uint8List>('stopLiveProbeRecording');
+      final recorded = await _channel.invokeMethod<Uint8List>(
+        'stopLiveProbeRecording',
+      );
       if (recorded == null || recorded.isEmpty) {
         return const AppError(
           AppFailure(
             code: 'EMPTY_CAPTURE',
-            message: 'Chưa thu được đủ dữ liệu từ Micro. Hãy thử thu ít nhất 1 giây rồi bấm Dừng.',
+            message:
+                'Chưa thu được đủ dữ liệu từ Micro. Hãy thử thu ít nhất 1 giây rồi bấm Dừng.',
           ),
         );
       }
@@ -307,7 +319,8 @@ class NativeAudioChannelService {
       return AppError(
         AppFailure(
           code: 'MISSING_NATIVE_PLUGIN',
-          message: 'Tính năng thu Micro thật cần chạy trực tiếp trên điện thoại Android hoặc iOS.',
+          message:
+              'Tính năng thu Micro thật cần chạy trực tiếp trên điện thoại Android hoặc iOS.',
           cause: e,
         ),
       );

@@ -88,7 +88,8 @@ class LanLiveControlsCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => controller.setSpeakerphone(!s.speakerphone),
+                    onPressed: () =>
+                        controller.setSpeakerphone(!s.speakerphone),
                     icon: Icon(
                       s.speakerphone ? Icons.volume_up : Icons.phone_in_talk,
                       size: 18,
@@ -102,7 +103,26 @@ class LanLiveControlsCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => controller.setVideoEnabled(!s.videoEnabled),
+                    onPressed: () => controller.setMicMuted(!s.micMuted),
+                    icon: Icon(
+                      s.micMuted ? Icons.mic_off : Icons.mic,
+                      size: 18,
+                    ),
+                    label: Text(
+                      s.micMuted ? 'Đã tắt Mic' : 'Mic MỞ',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        controller.setVideoEnabled(!s.videoEnabled),
                     icon: Icon(
                       s.videoEnabled ? Icons.videocam : Icons.videocam_off,
                       size: 18,
@@ -116,13 +136,13 @@ class LanLiveControlsCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => controller.setMicMuted(!s.micMuted),
-                    icon: Icon(
-                      s.micMuted ? Icons.mic_off : Icons.mic,
-                      size: 18,
-                    ),
+                    key: const ValueKey<String>('call_camera_facing_toggle'),
+                    onPressed: s.videoEnabled
+                        ? controller.toggleCameraFacing
+                        : null,
+                    icon: const Icon(Icons.cameraswitch_rounded, size: 18),
                     label: Text(
-                      s.micMuted ? 'Đã tắt' : 'Mic MỞ',
+                      s.useFrontCamera ? 'Cam trước' : 'Cam sau',
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),

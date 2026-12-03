@@ -25,7 +25,7 @@ class _AppShellState extends State<AppShell> {
       case 1:
         return 'Hardware AEC (Android / iOS Native)';
       default:
-        return 'Phòng gọi Video & Thoại (LAN / Cloud · tối đa 8 máy)';
+        return 'Gọi Online Video & Thoại (Cloud / LAN · tối đa 8 máy)';
     }
   }
 
@@ -74,7 +74,7 @@ class _AppShellState extends State<AppShell> {
           NavigationDestination(
             icon: Icon(Icons.video_call_outlined),
             selectedIcon: Icon(Icons.video_call),
-            label: 'Gọi LAN',
+            label: 'Gọi Online',
           ),
         ],
       ),

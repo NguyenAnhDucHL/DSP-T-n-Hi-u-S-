@@ -284,7 +284,8 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "startLanCamera" -> {
-                        startLanCameraCapture(result)
+                        val frontCamera = call.argument<Boolean>("frontCamera") ?: true
+                        startLanCameraCapture(frontCamera, result)
                     }
 
                     "stopLanCamera" -> {
@@ -583,7 +584,10 @@ class MainActivity : FlutterActivity() {
     // 3. NATIVE CAMERA2 JPEG CAPTURE CHO VIDEO CALL LAN (TAB 3)
     // =========================================================================
 
-    private fun startLanCameraCapture(result: MethodChannel.Result) {
+    private fun startLanCameraCapture(
+        frontCamera: Boolean,
+        result: MethodChannel.Result
+    ) {
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.CAMERA
@@ -602,7 +606,7 @@ class MainActivity : FlutterActivity() {
 
         try {
             val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val cameraId = selectCameraId(manager)
+            val cameraId = selectCameraId(manager, preferFront = frontCamera)
             if (cameraId == null) {
                 result.error("NO_CAMERA", "Thiết bị không có Camera khả dụng.", null)
                 return
@@ -699,12 +703,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun selectCameraId(manager: CameraManager): String? {
+    private fun selectCameraId(manager: CameraManager, preferFront: Boolean = true): String? {
+        val targetFacing = if (preferFront) {
+            CameraCharacteristics.LENS_FACING_FRONT
+        } else {
+            CameraCharacteristics.LENS_FACING_BACK
+        }
         val ids = manager.cameraIdList
         for (id in ids) {
             val facing = manager.getCameraCharacteristics(id)
                 .get(CameraCharacteristics.LENS_FACING)
-            if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
+            if (facing == targetFacing) {
                 return id
             }
         }
