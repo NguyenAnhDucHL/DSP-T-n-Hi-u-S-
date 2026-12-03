@@ -28,3 +28,7 @@ env/
 *.zip
 *.tar.gz
 *.7z
+
+# PyInstaller build output (aec_desktop_app/packaging/build_desktop.ps1)
+aec_desktop_app/build/
+aec_desktop_app/dist/
