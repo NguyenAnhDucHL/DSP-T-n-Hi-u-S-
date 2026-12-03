@@ -6,7 +6,7 @@ cho người dùng. Các ngưỡng dựa trên mức RMS (dBFS) của khối 16 
 
 from __future__ import annotations
 
-from models.lan_call_models import LanCallMetrics
+from models.lan_call_models import LanCallMetrics, RemotePeerInfo
 
 DIAG_OK = "ok"
 DIAG_INFO = "info"
@@ -104,3 +104,43 @@ class CallDiagnosisStabilizer:
         elif now - self._pending_since >= self._hold_s:
             self._shown, self._shown_is_hard, self._pending = candidate, False, None
         return self._shown
+
+
+def _is_desktop_peer(peer: RemotePeerInfo) -> bool:
+    return peer.role == "desktop" or peer.platform.lower().startswith("desktop")
+
+
+def _peer_short_name(peer: RemotePeerInfo, *, only_peer: bool) -> str:
+    if only_peer:
+        return "Desktop bên kia" if _is_desktop_peer(peer) else (peer.platform or "Điện thoại bên kia")
+    return peer.display_name
+
+
+def describe_peer_aec(metrics: LanCallMetrics) -> tuple[str, str]:
+    """AEC của (các) thiết bị KHÁC và hệ quả với chính người đang ngồi ở máy này.
+
+    Máy bên kia TẮT AEC thì chính mình (không phải họ) nghe giọng mình vọng lại từ máy đó.
+    """
+    peers = metrics.remote_peers
+    if not metrics.connected or not peers:
+        return DIAG_INFO, "AEC bên kia: chưa có ai trong cuộc gọi."
+    if len(peers) == 1:
+        peer = peers[0]
+        name = _peer_short_name(peer, only_peer=True)
+        if not peer.aec_known:
+            return DIAG_INFO, f"AEC của {name}: đang chờ thông tin..."
+        if peer.aec_enabled:
+            return DIAG_OK, f"AEC của {name}: BẬT. Bạn không bị nghe giọng mình vọng lại."
+        return DIAG_WARN, (
+            f"AEC của {name}: TẮT. Bạn sẽ nghe giọng mình vọng lại từ máy đó."
+        )
+    off = [p.display_name for p in peers if p.aec_known and not p.aec_enabled]
+    waiting = sum(1 for p in peers if not p.aec_known)
+    if off:
+        return DIAG_WARN, (
+            f"{len(off)}/{len(peers)} thiết bị khác đang TẮT AEC ({', '.join(off)}). "
+            "Bạn sẽ nghe giọng mình vọng lại từ các máy đó."
+        )
+    if waiting:
+        return DIAG_INFO, f"AEC bên kia: đang chờ thông tin từ {waiting} thiết bị..."
+    return DIAG_OK, f"Cả {len(peers)} thiết bị khác đều BẬT AEC. Bạn không bị nghe vọng."

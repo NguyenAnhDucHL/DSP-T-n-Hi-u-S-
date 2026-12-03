@@ -64,6 +64,8 @@ class RemotePeerInfo:
     aec_mode: str = "off"
     erle_db: float = 0.0
     video_enabled: bool = True
+    # False tới khi nhận gói telemetry đầu tiên có `aec_enabled` (tránh hiện nhầm "TẮT" lúc mới vào)
+    aec_known: bool = False
 
     @property
     def display_name(self) -> str:
@@ -85,6 +87,7 @@ class LanCallMetrics:
     peer_address: str = ""
     peer_platform: str = ""
     peer_aec_enabled: bool = False
+    peer_aec_known: bool = False
     peer_aec_mode: str = "off"
     peer_erle_db: float = 0.0
     peer_video_enabled: bool = True

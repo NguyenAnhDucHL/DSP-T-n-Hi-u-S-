@@ -61,7 +61,10 @@ class _PeerVideoTile(QFrame):
     def update_peer_info(self, peer: RemotePeerInfo) -> None:
         was_enabled = self._video_enabled
         self._video_enabled = peer.video_enabled
-        aec_tag = "AEC BẬT" if peer.aec_enabled else "AEC TẮT"
+        if peer.peer_id != SELF_TILE_ID and not peer.aec_known:
+            aec_tag = "AEC ..."
+        else:
+            aec_tag = "AEC BẬT" if peer.aec_enabled else "AEC TẮT"
         cam_tag = "" if peer.video_enabled else " · Cam TẮT"
         self.badge_lbl.setText(f"{peer.display_name} · {aec_tag}{cam_tag}")
         if not peer.video_enabled:

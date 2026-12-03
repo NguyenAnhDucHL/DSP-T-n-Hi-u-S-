@@ -415,12 +415,14 @@ class LanCallService:
             primary = peers_tuple[0]
             self._metrics.peer_platform = primary.platform or primary.display_name
             self._metrics.peer_aec_enabled = primary.aec_enabled
+            self._metrics.peer_aec_known = primary.aec_known
             self._metrics.peer_aec_mode = primary.aec_mode
             self._metrics.peer_erle_db = primary.erle_db
             self._metrics.peer_video_enabled = primary.video_enabled
         else:
             self._metrics.peer_platform = ""
             self._metrics.peer_aec_enabled = False
+            self._metrics.peer_aec_known = False
             self._metrics.peer_aec_mode = "off"
             self._metrics.peer_erle_db = 0.0
             self._metrics.peer_video_enabled = True
@@ -600,6 +602,7 @@ class LanCallService:
                 aec_mode=next_mode,
                 erle_db=next_erle,
                 video_enabled=next_video,
+                aec_known=current.aec_known or "aec_enabled" in msg,
             )
             self._sync_metrics_from_peers_locked()
             is_primary = next(iter(self._remote_peers), pid) == pid

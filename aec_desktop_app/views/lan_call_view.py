@@ -17,6 +17,7 @@ from models.call_diagnosis import (
     DIAG_OK,
     DIAG_WARN,
     CallDiagnosisStabilizer,
+    describe_peer_aec,
 )
 from models.lan_call_models import CLOUD_ROOM_CAPACITY, LanCallConfig, LanCallMetrics
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -206,9 +207,16 @@ class LanCallView(QWidget):
         diag_font.setPixelSize(13)
         self.lbl_aec_diag.setMinimumHeight(QFontMetrics(diag_font).lineSpacing() * 3 + 16)
         self._diag_stabilizer = CallDiagnosisStabilizer()
-        self._diag_shown: tuple[str, str] | None = None
+        self._diag_shown: dict[int, tuple[str, str]] = {}
         self._show_aec_diag(DIAG_INFO, "Chưa vào phòng. AEC sẽ chạy khi cuộc gọi bắt đầu.")
         aec_layout.addWidget(self.lbl_aec_diag)
+        # AEC của người bên kia ngay dưới AEC của mình: họ TẮT thì chính mình nghe vọng
+        self.lbl_peer_aec = QLabel()
+        configure_wrapping_label(self.lbl_peer_aec)
+        self.lbl_peer_aec.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.lbl_peer_aec.setMinimumHeight(QFontMetrics(diag_font).lineSpacing() * 2 + 16)
+        self._paint_status(self.lbl_peer_aec, *describe_peer_aec(LanCallMetrics()))
+        aec_layout.addWidget(self.lbl_peer_aec)
 
         media_row = QHBoxLayout()
         self.btn_video_toggle = QPushButton("Camera: BẬT")
@@ -282,14 +290,14 @@ class LanCallView(QWidget):
         self.bar_far = self._make_level_bar("#2563EB")
         self.bar_mic = self._make_level_bar("#DC2626")
         self.bar_out = self._make_level_bar("#059669")
-        tel_form.addRow("Loa từ điện thoại:", self.bar_far)
+        tel_form.addRow("Loa (tiếng bên kia):", self.bar_far)
         tel_form.addRow("Micro trước AEC:", self.bar_mic)
         tel_form.addRow("Sau AEC gửi đi:", self.bar_out)
 
-        self.lbl_peer_info = QLabel("Chưa có điện thoại nào kết nối")
+        self.lbl_peer_info = QLabel("Chưa có thiết bị nào kết nối")
         configure_wrapping_label(self.lbl_peer_info)
         self.lbl_peer_info.setStyleSheet("color: #475569; font-size: 13px;")
-        tel_form.addRow("Điện thoại:", self.lbl_peer_info)
+        tel_form.addRow("Bên kia:", self.lbl_peer_info)
 
         self.lbl_packets = QLabel("Audio TX/RX: 0/0 · Video TX/RX: 0/0")
         configure_wrapping_label(self.lbl_packets)
@@ -640,9 +648,12 @@ class LanCallView(QWidget):
         self.lbl_conn_status.setText(message)
 
     def _show_aec_diag(self, level: str, text: str) -> None:
-        if self._diag_shown == (level, text):
+        self._paint_status(self.lbl_aec_diag, level, text)
+
+    def _paint_status(self, label: QLabel, level: str, text: str) -> None:
+        if self._diag_shown.get(id(label)) == (level, text):
             return  # Không đổi gì: bỏ qua để Qt khỏi vẽ lại stylesheet mỗi 0,25 s
-        self._diag_shown = (level, text)
+        self._diag_shown[id(label)] = (level, text)
         colors = {
             DIAG_OK: ("#047857", "#ECFDF5", "#A7F3D0"),
             DIAG_INFO: ("#1E40AF", "#EFF6FF", "#BFDBFE"),
@@ -650,14 +661,15 @@ class LanCallView(QWidget):
             DIAG_FAIL: ("#B91C1C", "#FEF2F2", "#FECACA"),
         }
         fg, bg, border = colors.get(level, colors[DIAG_INFO])
-        self.lbl_aec_diag.setText(text)
-        self.lbl_aec_diag.setStyleSheet(
+        label.setText(text)
+        label.setStyleSheet(
             f"color: {fg}; background: {bg}; border: 1px solid {border};"
             " border-radius: 6px; padding: 6px 8px; font-size: 13px;"
         )
 
     def update_metrics(self, metrics: LanCallMetrics) -> None:
         self._show_aec_diag(*self._diag_stabilizer.update(metrics, time.monotonic()))
+        self._paint_status(self.lbl_peer_aec, *describe_peer_aec(metrics))
         if metrics.local_aec_enabled:
             self.lbl_live_erle.setText(f"{metrics.local_erle_db:+.2f} dB")
             self.lbl_live_erle.setStyleSheet("font-size: 18px; font-weight: 800; color: #059669;")
@@ -690,7 +702,11 @@ class LanCallView(QWidget):
         )
         if metrics.connected:
             self.remote_video_grid.sync_peers(metrics.remote_peers)
-            peer_aec = "BẬT" if metrics.peer_aec_enabled else "TẮT"
+            peer_aec = (
+                ("BẬT" if metrics.peer_aec_enabled else "TẮT")
+                if metrics.peer_aec_known
+                else "đang chờ"
+            )
             platform = metrics.peer_platform or "Mobile"
             remote_count = max(1, metrics.peer_count or len(metrics.remote_peers))
             total_devices = remote_count + 1
@@ -728,7 +744,8 @@ class LanCallView(QWidget):
                     "#059669",
                 )
                 peer_lines = [
-                    f"• {p.display_name} (AEC: {'BẬT' if p.aec_enabled else 'TẮT'})"
+                    f"• {p.display_name} (AEC: "
+                    f"{('BẬT' if p.aec_enabled else 'TẮT') if p.aec_known else 'đang chờ'})"
                     for p in metrics.remote_peers
                 ]
                 self.lbl_peer_info.setText(
@@ -747,7 +764,7 @@ class LanCallView(QWidget):
                 )
                 self.lbl_peer_info.setText(
                     f"{platform} ({metrics.peer_address})\n"
-                    f"AEC trên điện thoại: {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
+                    f"AEC bên kia: {peer_aec} ({metrics.peer_aec_mode}){erle_note}"
                 )
         else:
             self._peer_video_enabled = True
