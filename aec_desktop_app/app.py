@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import sys
 
-# Đảm bảo cả thư mục gốc ứng dụng và thư mục gốc monorepo nằm trong sys.path
+# Đảm bảo cả thư mục gốc ứng dụng và thư mục gốc monorepo . nằm trong sys.path
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_APP_DIR)
 for _p in (_APP_DIR, _REPO_ROOT):
