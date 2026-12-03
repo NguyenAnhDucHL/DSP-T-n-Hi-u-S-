@@ -1018,8 +1018,19 @@ private final class BinaryEventStreamHandler: NSObject, FlutterStreamHandler {
       guard convError == nil, outBuf.frameLength > 0, let int16Ptr = outBuf.int16ChannelData else {
         return
       }
-      let byteCount = Int(outBuf.frameLength) * MemoryLayout<Int16>.size
-      let data = Data(bytes: int16Ptr[0], count: byteCount)
+      // Bù độ lợi mềm +10 dB (có giới hạn tanh chống vỡ tiếng) vì isVoiceProcessingAGCEnabled = false
+      // khiến micro iPhone ở khoảng cách gọi video (~40 cm) thường chỉ đạt -44..-50 dB, quá nhỏ cho AEC phía Desktop.
+      let sampleCount = Int(outBuf.frameLength)
+      let samples = int16Ptr[0]
+      let voiceGain: Float = 3.16
+      for idx in 0..<sampleCount {
+        let normalized = (Float(samples[idx]) / 32768.0) * voiceGain
+        let limited = tanhf(normalized)
+        let scaled = max(-32767.0, min(32767.0, limited * 32767.0))
+        samples[idx] = Int16(scaled)
+      }
+      let byteCount = sampleCount * MemoryLayout<Int16>.size
+      let data = Data(bytes: samples, count: byteCount)
       DispatchQueue.main.async {
         self.audioStreamHandler.sink?(FlutterStandardTypedData(bytes: data))
       }

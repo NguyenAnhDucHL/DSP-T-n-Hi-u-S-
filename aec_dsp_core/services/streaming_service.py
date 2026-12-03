@@ -103,6 +103,8 @@ class StreamingPBFDAFAEC:
 
         self._e_prev = np.zeros(self.block_size, dtype=np.float64)
         self._y_prev = np.zeros(self.block_size, dtype=np.float64)
+        self._x_pf_prev = np.zeros(self.block_size, dtype=np.float64)
+        self._p_far_env = np.zeros(self.n_bins, dtype=np.float64)
         self._ola_tail = np.zeros(self.block_size, dtype=np.float64)
         self._prev_gain = np.ones(self.n_bins, dtype=np.float64)
 
@@ -193,10 +195,10 @@ class StreamingPBFDAFAEC:
         if not self.enable_delay_align or self._max_delay_samples <= 0:
             return
         self._blocks_since_delay_check += 1
-        check_interval = 10 if not self._delay_locked else 25
+        check_interval = 10 if not self._delay_locked else 15
         if self._blocks_since_delay_check < check_interval:
             return
-        if self._delay_locked and self._erle_db >= 5.0:
+        if self._delay_locked and self._erle_db >= 10.0:
             return
         self._blocks_since_delay_check = 0
 
@@ -318,7 +320,7 @@ class StreamingPBFDAFAEC:
                 return d_blk[:n_in].copy(), 0.0, False
 
             raw_far_rms = float(np.sqrt(np.mean(x_blk**2)))
-            if raw_far_rms > 0.004:
+            if raw_far_rms > 0.003:
                 self._maybe_update_bulk_delay()
 
             x_aligned = self._get_aligned_far_block()
@@ -342,9 +344,9 @@ class StreamingPBFDAFAEC:
             y_rms = float(np.sqrt(np.mean(y_blk**2)))
             e_rms = float(np.sqrt(np.mean(e_blk**2)))
 
-            # Chỉ coi đầu xa có tín hiệu thật khi cửa sổ bộ lọc vượt ngưỡng nhiễu nền (-46 dB RMS),
-            # tránh bộ lọc tự học nhiễu mic im lặng (-51 dB) nhưng vẫn bao phủ trọn đuôi vang trễ.
-            far_active_for_adapt = far_window_rms > 0.005 and far_peak > 0.015
+            # Chỉ coi đầu xa có tín hiệu thật khi cửa sổ bộ lọc vượt ngưỡng nhiễu nền (-49 dB RMS),
+            # tránh bộ lọc tự học nhiễu mic im lặng nhưng vẫn bắt được giọng nói nhỏ từ điện thoại.
+            far_active_for_adapt = far_window_rms > 0.0035 and far_peak > 0.010
 
             # Chốt chặn phân kỳ cứng: chỉ kích hoạt khi tín hiệu mic đủ lớn (> -36 dB) và bộ lọc
             # thực sự khuếch đại sai số (e_rms > 1.45 * d_rms và y_rms > 1.25 * d_rms), tránh đánh nhầm
@@ -377,15 +379,16 @@ class StreamingPBFDAFAEC:
             if e_rms > NEVER_LOUDER_RATIO * d_rms + 1e-6:
                 e_send = d_blk
 
-            if far_rms > 0.008:
+            if far_rms > 0.005:
                 self._active_far_blocks += 1
 
             warmup_done = self._active_far_blocks >= 25
             # Nếu bộ lọc đang triệt rõ tiếng vang (e_rms < 0.72 * d_rms) thì chắc chắn không phải nói đè
             actively_canceling = d_rms > 1e-4 and e_rms < 0.72 * d_rms
             expected_echo_rms = max(y_rms, self._echo_gain * far_window_rms)
-            # Bảo vệ ngay cả trong giai đoạn warmup: nếu micro to gấp > 3.5× đỉnh RMS đầu xa thì đầu gần đang nói
-            nearend_dominant = far_active_for_adapt and (d_rms > 3.5 * max(far_window_rms, 1e-5))
+            # Bảo vệ ngay cả trong giai đoạn warmup: chỉ chặn khi micro to gấp > 6× đỉnh RMS đầu xa
+            # (vẫn cho phép laptop Windows bật Mic Boost 3–5× học bình thường).
+            nearend_dominant = far_active_for_adapt and (d_rms > 6.0 * max(far_window_rms, 1e-5))
             dtd_active = (
                 self.enable_dtd
                 and not actively_canceling
@@ -404,8 +407,8 @@ class StreamingPBFDAFAEC:
             )
 
             if not dtd_active and not diverging and far_active_for_adapt:
-                if far_rms > 0.008:
-                    inst_gain = float(np.clip(d_rms / max(far_rms, 1e-4), 0.25, 3.0))
+                if far_rms > 0.005:
+                    inst_gain = float(np.clip(d_rms / max(far_rms, 1e-4), 0.20, 6.0))
                     self._echo_gain = 0.92 * self._echo_gain + 0.08 * inst_gain
 
                 inst_pow = np.sum(np.abs(self._X_fdl) ** 2, axis=0)
@@ -414,7 +417,7 @@ class StreamingPBFDAFAEC:
                 e_fft = np.fft.rfft(
                     np.concatenate([np.zeros(self.block_size, dtype=np.float64), e_blk])
                 )
-                eff_step = min(0.65, 1.4 * float(np.clip(self.step_size, 0.02, 0.80)))
+                eff_step = min(0.55, 1.4 * float(np.clip(self.step_size, 0.02, 0.80)))
                 norm_step = eff_step / (np.maximum(self._p_est, inst_pow) + reg_floor)
                 leakage = 0.9998
 
@@ -429,6 +432,11 @@ class StreamingPBFDAFAEC:
                 if max_w_mag > 12.0:
                     self._W *= 12.0 / max_w_mag
 
+            x_pf_frame = np.concatenate([self._x_pf_prev, x_aligned]) * self._hann
+            self._x_pf_prev = x_aligned.copy()
+            p_x_now = np.abs(np.fft.rfft(x_pf_frame)) ** 2
+            self._p_far_env = 0.65 * self._p_far_env + 0.35 * p_x_now
+
             if self.enable_postfilter:
                 e_frame = np.concatenate([self._e_prev, e_send]) * self._hann
                 y_frame = np.concatenate([self._y_prev, y_blk]) * self._hann
@@ -439,11 +447,28 @@ class StreamingPBFDAFAEC:
                 y_stft = np.fft.rfft(y_frame)
                 p_e = np.abs(e_stft) ** 2 + 1e-12
                 p_y = np.abs(y_stft) ** 2
-                echo_ratio = p_y / (p_e + p_y)
-                if dtd_active:
-                    gain = np.clip(1.0 - 0.55 * echo_ratio, 0.35, 1.0)
+                if dtd_active or not far_active_for_adapt:
+                    echo_ratio = p_y / (p_e + p_y)
+                    gain = (
+                        np.clip(1.0 - 0.50 * echo_ratio, 0.40, 1.0)
+                        if dtd_active
+                        else np.ones(self.n_bins, dtype=np.float64)
+                    )
                 else:
-                    gain = np.clip(1.0 - 1.25 * echo_ratio, 0.02, 1.0)
+                    # Tầng triệt vang dư phi tuyến kiểu WebRTC AEC3: kết hợp phổ vang tuyến tính `p_y`
+                    # và biên phổ đầu xa đã căn trễ (`_p_far_env`) để khử luôn méo loa & vang đuôi laptop
+                    # khi chắc chắn đầu gần đang im (không nói đè).
+                    echo_only = self._active_far_blocks >= 8 and (
+                        d_rms <= 1.30 * max(expected_echo_rms, 1e-5)
+                    )
+                    if echo_only:
+                        nl_scale = 0.45 * (min(self._echo_gain, 3.0) ** 2)
+                        p_echo_est = np.maximum(p_y, nl_scale * self._p_far_env)
+                        echo_ratio = p_echo_est / (p_e + p_echo_est)
+                        gain = np.clip(1.0 - 1.45 * echo_ratio, 0.015, 1.0)
+                    else:
+                        echo_ratio = p_y / (p_e + p_y)
+                        gain = np.clip(1.0 - 1.25 * echo_ratio, 0.02, 1.0)
                 alpha = np.where(gain < self._prev_gain, 0.25, 0.55)
                 self._prev_gain = alpha * self._prev_gain + (1.0 - alpha) * gain
 

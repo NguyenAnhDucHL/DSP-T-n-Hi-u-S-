@@ -47,6 +47,8 @@ class FullDuplexAudioDriver:
         self._on_status = on_status
         self._rx_lock = threading.Lock()
         self._rx_by_peer: dict[str, deque[float]] = {}
+        self._rx_burst_peer: set[str] = set()
+        self._rx_priming_peer: set[str] = set()
         self._stream: Any = None
         self.mute_mic: bool = False
         self.last_error: str = ""  # Lỗi mở thiết bị gần nhất (để UI hiển thị lâu dài)
@@ -63,15 +65,23 @@ class FullDuplexAudioDriver:
                 # 8192 mẫu (~512 ms @ 16 kHz) chịu được gói 100 ms từ iOS installTap và jitter Cloud
                 buf = deque(maxlen=8192)
                 self._rx_by_peer[key] = buf
+            if len(samples) >= 800:
+                self._rx_burst_peer.add(key)
             buf.extend(samples.tolist())
+            if key in self._rx_priming_peer and len(buf) >= 512:
+                self._rx_priming_peer.discard(key)
 
     def remove_peer_buffer(self, peer_id: str) -> None:
         with self._rx_lock:
             self._rx_by_peer.pop(peer_id, None)
+            self._rx_burst_peer.discard(peer_id)
+            self._rx_priming_peer.discard(peer_id)
 
     def clear_buffer(self) -> None:
         with self._rx_lock:
             self._rx_by_peer.clear()
+            self._rx_burst_peer.clear()
+            self._rx_priming_peer.clear()
 
     def start(self, config: LanCallConfig) -> None:
         self.mute_mic = config.mute_mic
@@ -122,7 +132,11 @@ class FullDuplexAudioDriver:
         x_far = np.zeros(frames, dtype=np.float32)
         active_sources = 0
         with self._rx_lock:
-            for buf in self._rx_by_peer.values():
+            for key, buf in self._rx_by_peer.items():
+                if key in self._rx_priming_peer:
+                    if len(buf) < 512:
+                        continue
+                    self._rx_priming_peer.discard(key)
                 take = min(frames, len(buf))
                 if take > 0:
                     active_sources += 1
@@ -131,6 +145,11 @@ class FullDuplexAudioDriver:
                         dtype=np.float32,
                         count=take,
                     )
+                    if take < frames and key in self._rx_burst_peer:
+                        # Đệm 32 ms sau khi hụt gói 4G để loa không bị ngắt đoạn làm lệch trễ AEC
+                        self._rx_priming_peer.add(key)
+                elif key in self._rx_burst_peer:
+                    self._rx_priming_peer.add(key)
         if active_sources > 1:
             # Giới hạn mềm (soft clip) khi nhiều người nói cùng lúc để loa không vỡ tiếng và giữ AEC tuyến tính
             x_far = np.tanh(x_far).astype(np.float32)
