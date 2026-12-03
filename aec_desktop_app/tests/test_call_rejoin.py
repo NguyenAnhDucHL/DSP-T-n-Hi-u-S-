@@ -265,3 +265,30 @@ def test_desktop_learns_that_another_device_lost_network(backend: tuple[str, obj
     finally:
         ctrl.shutdown()
         view.close()
+
+
+def test_short_network_lag_does_not_drop_cloud_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lag 4–8 s không được làm rớt cuộc gọi: ping websockets phải chờ bằng ngưỡng mất mạng của app."""
+    import websockets.sync.client as ws_client
+    from services.cloud_call_transport import CloudRelayPeerTransport
+
+    captured: dict[str, object] = {}
+
+    def fake_connect(*_args: object, **kwargs: object) -> object:
+        captured.update(kwargs)
+        raise OSError("không có mạng")
+
+    monkeypatch.setattr(ws_client, "connect", fake_connect)
+    transport = CloudRelayPeerTransport(
+        on_peer_connected=lambda *_: None,
+        on_peer_disconnected=lambda *_: None,
+        on_rx_audio_pcm=lambda *_: None,
+        on_rx_video_jpeg=lambda *_: None,
+        on_rx_control_json=lambda *_: None,
+    )
+    with pytest.raises(OSError):
+        transport.start(server_url="http://127.0.0.1:9", room_id="LAGTEST")
+
+    ping_timeout = captured["ping_timeout"]
+    assert isinstance(ping_timeout, float)
+    assert ping_timeout >= 10.0  # = liveness_timeout_s mặc định, vẫn dưới 12 s của máy chủ

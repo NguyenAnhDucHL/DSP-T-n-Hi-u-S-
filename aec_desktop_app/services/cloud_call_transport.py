@@ -30,6 +30,7 @@ from services.lan_call_protocol import (
 
 _ROOM_ID_RE = re.compile(r"^[A-Z0-9_-]{2,32}$")
 _PING_PACKET = encode_packet(MSG_CONTROL_JSON, b'{"type":"ping"}')
+WS_KEEPALIVE_PING_INTERVAL_S = 4.0
 
 
 class CloudRoomJoinError(RuntimeError):
@@ -182,8 +183,10 @@ class CloudRelayPeerTransport:
             ws_url,
             additional_headers=headers,
             open_timeout=open_timeout_s,
-            ping_interval=4.0,
-            ping_timeout=4.0,
+            ping_interval=WS_KEEPALIVE_PING_INTERVAL_S,
+            # Cho ping chờ phản hồi bằng ngưỡng mất mạng của chính app (10 s, máy chủ là 12 s):
+            # 4 s cũ làm cuộc gọi rớt sau một lần lag 4–8 s trên 4G/Wi-Fi chập chờn.
+            ping_timeout=self._liveness_timeout_s,
             max_size=1024 * 1024,
         )
 
