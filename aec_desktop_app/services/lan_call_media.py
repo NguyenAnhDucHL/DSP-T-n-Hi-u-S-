@@ -60,7 +60,8 @@ class FullDuplexAudioDriver:
         with self._rx_lock:
             buf = self._rx_by_peer.get(key)
             if buf is None:
-                buf = deque(maxlen=4096)
+                # 8192 mẫu (~512 ms @ 16 kHz) chịu được gói 100 ms từ iOS installTap và jitter Cloud
+                buf = deque(maxlen=8192)
                 self._rx_by_peer[key] = buf
             buf.extend(samples.tolist())
 

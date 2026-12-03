@@ -116,3 +116,51 @@ def test_neural_postfilter_is_thread_safe() -> None:
         results = list(pool.map(lambda _: svc.process(x_far, d_mic, cfg), range(4)))
 
     assert all(res.erle_db > 10.0 for res in results)
+
+
+def test_streaming_aec_no_divergence_after_quiet_farend_and_nearend_speech() -> None:
+    """Không bị nhiễm trọng số (-10 dB ERLE) khi điện thoại im lặng (-51 dB) còn Desktop nói trước."""
+    rng = np.random.default_rng(7)
+    sr, block_size = 16000, 256
+    n1, n2 = 2 * sr, 3 * sr
+
+    def speech_like(n: int) -> np.ndarray:
+        t = np.arange(n) / sr
+        env = 0.5 * (1.0 + np.sin(2.0 * np.pi * 3.2 * t)) * (np.sin(2.0 * np.pi * 0.7 * t) > -0.2)
+        sig = (
+            0.5 * np.sin(2.0 * np.pi * 220.0 * t)
+            + 0.3 * np.sin(2.0 * np.pi * 660.0 * t)
+            + 0.2 * rng.standard_normal(n)
+        ) * env
+        return 0.25 * sig / (np.max(np.abs(sig)) + 1e-9)
+
+    x_far = np.concatenate([0.0028 * rng.standard_normal(n1), speech_like(n2)])
+    delay = int(0.025 * sr)
+    rir = np.zeros(512)
+    rir[0], rir[40], rir[110] = 0.75, -0.35, 0.22
+    echo = np.convolve(np.concatenate([np.zeros(delay), x_far]), rir)[: len(x_far)]
+    near = np.concatenate([speech_like(n1), np.zeros(n2)])
+    d_mic = near + echo + 0.004 * rng.standard_normal(len(x_far))
+
+    for filter_len, mu in ((1024, 0.43), (2048, 0.30)):
+        streamer = StreamingPBFDAFAEC(
+            sample_rate=sr,
+            block_size=block_size,
+            filter_length=filter_len,
+            step_size=mu,
+        )
+        out = np.zeros_like(d_mic)
+        tail_erles: list[float] = []
+        for idx in range(0, len(d_mic) - block_size, block_size):
+            eb, erle, _ = streamer.process_block(
+                x_far[idx : idx + block_size], d_mic[idx : idx + block_size]
+            )
+            out[idx : idx + len(eb)] = eb
+            if idx >= n1 + sr:
+                tail_erles.append(erle)
+        seg = slice(n1 + sr, len(d_mic) - block_size)
+        true_erle = 10.0 * np.log10(
+            (float(np.mean(d_mic[seg] ** 2)) + 1e-12) / (float(np.mean(out[seg] ** 2)) + 1e-12)
+        )
+        assert min(tail_erles) > 0.0, f"Phân kỳ âm ERLE ở L={filter_len}, mu={mu}: {min(tail_erles)}"
+        assert true_erle > 10.0, f"ERLE thực tế quá thấp ở L={filter_len}, mu={mu}: {true_erle:.2f} dB"

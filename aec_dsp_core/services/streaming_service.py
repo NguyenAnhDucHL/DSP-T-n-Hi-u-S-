@@ -33,7 +33,7 @@ class StreamingPBFDAFAEC:
         enable_dtd: bool = True,
         enable_postfilter: bool = True,
         enable_delay_align: bool = True,
-        max_delay_ms: float = 500.0,
+        max_delay_ms: float = 600.0,
         dtd_threshold: float = 0.95,
         eps: float = 1e-5,
     ) -> None:
@@ -57,7 +57,7 @@ class StreamingPBFDAFAEC:
         self._decim = 4 if self.block_size % 4 == 0 else 1
         self._decim_blk = self.block_size // self._decim
         self._max_delay_samples = int(round(self.max_delay_ms * self.sample_rate / 1000.0))
-        self._corr_win_decim = max(2048, (self.sample_rate // self._decim))
+        self._corr_win_decim = max(2048, int(round(1.5 * self.sample_rate / self._decim)))
         self._corr_nfft = 1 << int(np.ceil(np.log2(2 * self._corr_win_decim)))
 
         self._sos = signal.butter(
@@ -68,6 +68,9 @@ class StreamingPBFDAFAEC:
             output="sos",
         )
         self._hann = signal.windows.hann(self.fft_size, sym=False).astype(np.float64)
+        self._corr_win_hann = signal.windows.tukey(self._corr_win_decim, alpha=0.10).astype(
+            np.float64
+        )
         self._init_state()
 
     def _init_state(self) -> None:
@@ -93,6 +96,7 @@ class StreamingPBFDAFAEC:
         self._x_hist = np.zeros(self.block_size, dtype=np.float64)
         self._p_est = np.full(self.n_bins, 1e-3, dtype=np.float64)
         self._far_peaks: deque[float] = deque([0.0] * self.n_parts, maxlen=self.n_parts)
+        self._far_rms_hist: deque[float] = deque([0.0] * self.n_parts, maxlen=self.n_parts)
 
         self._e_prev = np.zeros(self.block_size, dtype=np.float64)
         self._y_prev = np.zeros(self.block_size, dtype=np.float64)
@@ -104,6 +108,7 @@ class StreamingPBFDAFAEC:
         self._erle_db = 0.0
         self._echo_gain = 1.2
         self._active_far_blocks = 0
+        self._diverge_blocks = 0
         self._blocks_processed = 0
 
     @property
@@ -194,11 +199,13 @@ class StreamingPBFDAFAEC:
 
         x_rms = float(np.sqrt(np.mean(self._x_corr_buf**2)))
         d_rms = float(np.sqrt(np.mean(self._d_corr_buf**2)))
-        if x_rms < 0.005 or d_rms < 0.002:
+        if x_rms < 0.0035 or d_rms < 0.0015:
             return
 
-        x_spec = np.fft.rfft(self._x_corr_buf, n=self._corr_nfft)
-        d_spec = np.fft.rfft(self._d_corr_buf, n=self._corr_nfft)
+        x_win = self._x_corr_buf * self._corr_win_hann
+        d_win = self._d_corr_buf * self._corr_win_hann
+        x_spec = np.fft.rfft(x_win, n=self._corr_nfft)
+        d_spec = np.fft.rfft(d_win, n=self._corr_nfft)
         cross = d_spec * np.conj(x_spec)
         mag = np.abs(cross)
         # GCC-PHAT có điều chuẩn: làm sắc đỉnh trễ của giọng nói mà không khuếch đại nhiễu nền
@@ -211,8 +218,29 @@ class StreamingPBFDAFAEC:
         peak_val = float(search[peak_idx])
         noise_rms = float(np.sqrt(np.mean(search**2))) + 1e-12
         peak_ratio = peak_val / noise_rms
-        if peak_ratio < 4.5:
-            return
+
+        # Dự phòng tương quan bao năng lượng (chịu méo pha / loa laptop phi tuyến khi GCC-PHAT yếu)
+        if peak_ratio < 4.0:
+            x_env = np.abs(x_win)
+            d_env = np.abs(d_win)
+            x_env = x_env - float(np.mean(x_env))
+            d_env = d_env - float(np.mean(d_env))
+            env_denom = float(np.linalg.norm(x_env) * np.linalg.norm(d_env)) + 1e-12
+            env_corr = np.fft.irfft(
+                np.fft.rfft(d_env, n=self._corr_nfft)
+                * np.conj(np.fft.rfft(x_env, n=self._corr_nfft)),
+                n=self._corr_nfft,
+            )
+            env_search = np.maximum(0.0, env_corr[: max_lag_decim + 1]) / env_denom
+            env_idx = int(np.argmax(env_search))
+            env_peak = float(env_search[env_idx])
+            env_rms = float(np.sqrt(np.mean(env_search**2))) + 1e-12
+            env_ratio = env_peak / env_rms
+            if env_peak >= 0.42 and env_ratio >= 3.5:
+                peak_idx = env_idx
+                peak_ratio = env_ratio
+            else:
+                return
 
         est_samples = peak_idx * self._decim
         self._estimated_delay_samples = est_samples
@@ -228,10 +256,10 @@ class StreamingPBFDAFAEC:
         margin = min(192, max(64, self.filter_length // 8))
         target_bulk = max(0, min(self._max_delay_samples, est_samples - margin))
 
-        # Xác nhận ổn định (đỉnh rất mạnh >= 7.5× hoặc khớp 2 lần liên tiếp trong ±64 mẫu)
-        confirmed = peak_ratio >= 7.5 or (
+        # Xác nhận ổn định (đỉnh rất mạnh >= 6.5× hoặc khớp 2 lần liên tiếp trong ±96 mẫu)
+        confirmed = peak_ratio >= 6.5 or (
             self._pending_delay_candidate is not None
-            and abs(target_bulk - self._pending_delay_candidate) <= 64
+            and abs(target_bulk - self._pending_delay_candidate) <= 96
         )
         if not confirmed:
             self._pending_delay_candidate = target_bulk
@@ -287,7 +315,7 @@ class StreamingPBFDAFAEC:
                 return d_blk[:n_in].copy(), 0.0, False
 
             raw_far_rms = float(np.sqrt(np.mean(x_blk**2)))
-            if raw_far_rms > 0.006:
+            if raw_far_rms > 0.004:
                 self._maybe_update_bulk_delay()
 
             x_aligned = self._get_aligned_far_block()
@@ -296,18 +324,48 @@ class StreamingPBFDAFAEC:
             x_win = np.concatenate([self._x_hist, x_aligned])
             self._X_fdl[0] = np.fft.rfft(x_win)
             self._x_hist = x_aligned.copy()
+            far_rms = float(np.sqrt(np.mean(x_aligned**2)))
             self._far_peaks.append(float(np.max(np.abs(x_aligned))))
+            self._far_rms_hist.append(far_rms)
 
             y_fft = np.sum(self._W * self._X_fdl, axis=0)
             y_blk = np.fft.irfft(y_fft, n=self.fft_size)[self.block_size :]
             e_blk = d_blk - y_blk
 
             far_peak = max(self._far_peaks)
+            far_window_rms = max(self._far_rms_hist)
             mic_peak = float(np.max(np.abs(d_blk)))
-            far_rms = float(np.sqrt(np.mean(x_aligned**2)))
             d_rms = float(np.sqrt(np.mean(d_blk**2)))
             y_rms = float(np.sqrt(np.mean(y_blk**2)))
             e_rms = float(np.sqrt(np.mean(e_blk**2)))
+
+            # Chỉ coi đầu xa có tín hiệu thật khi cửa sổ bộ lọc vượt ngưỡng nhiễu nền (-46 dB RMS),
+            # tránh bộ lọc tự học nhiễu mic im lặng (-51 dB) nhưng vẫn bao phủ trọn đuôi vang trễ.
+            far_active_for_adapt = far_window_rms > 0.005 and far_peak > 0.015
+
+            # Chốt chặn phân kỳ cứng: chỉ kích hoạt khi tín hiệu mic đủ lớn (> -36 dB) và bộ lọc
+            # thực sự khuếch đại sai số (e_rms > 1.45 * d_rms và y_rms > 1.25 * d_rms), tránh đánh nhầm
+            # vào khoảng lặng giữa các âm tiết.
+            diverging = (
+                far_active_for_adapt
+                and d_rms > 0.015
+                and y_rms > 1.25 * d_rms
+                and e_rms > 1.45 * d_rms
+            )
+            if diverging:
+                self._diverge_blocks += 1
+                e_blk = d_blk.copy()
+                y_blk = np.zeros_like(y_blk)
+                e_rms = d_rms
+                y_rms = 0.0
+                if self._diverge_blocks >= 5:
+                    self._W.fill(0.0)
+                    self._p_est.fill(1e-3)
+                    self._delay_locked = False
+                    self._pending_delay_candidate = None
+                    self._diverge_blocks = 0
+            elif far_active_for_adapt:
+                self._diverge_blocks = max(0, self._diverge_blocks - 1)
 
             if far_rms > 0.008:
                 self._active_far_blocks += 1
@@ -315,19 +373,29 @@ class StreamingPBFDAFAEC:
             warmup_done = self._active_far_blocks >= 25
             # Nếu bộ lọc đang triệt rõ tiếng vang (e_rms < 0.72 * d_rms) thì chắc chắn không phải nói đè
             actively_canceling = d_rms > 1e-4 and e_rms < 0.72 * d_rms
-            expected_echo_rms = max(y_rms, self._echo_gain * far_rms)
+            expected_echo_rms = max(y_rms, self._echo_gain * far_window_rms)
+            # Bảo vệ ngay cả trong giai đoạn warmup: nếu micro to gấp > 3.5× đỉnh RMS đầu xa thì đầu gần đang nói
+            nearend_dominant = far_active_for_adapt and (d_rms > 3.5 * max(far_window_rms, 1e-5))
             dtd_active = (
                 self.enable_dtd
-                and warmup_done
                 and not actively_canceling
-                and (far_peak > 1e-4)
-                and (d_rms > 1.35 * max(expected_echo_rms, 1e-5))
-                and (mic_peak > self.dtd_threshold * max(0.85, self._echo_gain * 0.90) * far_peak)
+                and far_active_for_adapt
+                and (
+                    nearend_dominant
+                    or (
+                        warmup_done
+                        and (d_rms > 1.35 * max(expected_echo_rms, 1e-5))
+                        and (
+                            mic_peak
+                            > self.dtd_threshold * max(0.85, self._echo_gain * 0.90) * far_peak
+                        )
+                    )
+                )
             )
 
-            if not dtd_active and far_peak > 1e-4:
+            if not dtd_active and not diverging and far_active_for_adapt:
                 if far_rms > 0.008:
-                    inst_gain = float(np.clip(d_rms / max(far_rms, 1e-4), 0.25, 4.0))
+                    inst_gain = float(np.clip(d_rms / max(far_rms, 1e-4), 0.25, 3.0))
                     self._echo_gain = 0.92 * self._echo_gain + 0.08 * inst_gain
 
                 inst_pow = np.sum(np.abs(self._X_fdl) ** 2, axis=0)
@@ -336,7 +404,7 @@ class StreamingPBFDAFAEC:
                 e_fft = np.fft.rfft(
                     np.concatenate([np.zeros(self.block_size, dtype=np.float64), e_blk])
                 )
-                eff_step = min(0.75, 1.4 * float(np.clip(self.step_size, 0.02, 0.80)))
+                eff_step = min(0.65, 1.4 * float(np.clip(self.step_size, 0.02, 0.80)))
                 norm_step = eff_step / (np.maximum(self._p_est, inst_pow) + reg_floor)
                 leakage = 0.9998
 
@@ -346,6 +414,10 @@ class StreamingPBFDAFAEC:
                     self._W[p] = leakage * self._W[p] + np.fft.rfft(
                         np.concatenate([grad_time, np.zeros(self.block_size, dtype=np.float64)])
                     )
+
+                max_w_mag = float(np.max(np.abs(self._W)))
+                if max_w_mag > 12.0:
+                    self._W *= 12.0 / max_w_mag
 
             if self.enable_postfilter:
                 e_frame = np.concatenate([self._e_prev, e_blk]) * self._hann
@@ -359,9 +431,9 @@ class StreamingPBFDAFAEC:
                 p_y = np.abs(y_stft) ** 2
                 echo_ratio = p_y / (p_e + p_y)
                 if dtd_active:
-                    gain = np.clip(1.0 - 0.60 * echo_ratio, 0.30, 1.0)
+                    gain = np.clip(1.0 - 0.55 * echo_ratio, 0.35, 1.0)
                 else:
-                    gain = np.clip(1.0 - 1.18 * echo_ratio, 0.03, 1.0)
+                    gain = np.clip(1.0 - 1.25 * echo_ratio, 0.02, 1.0)
                 alpha = np.where(gain < self._prev_gain, 0.25, 0.55)
                 self._prev_gain = alpha * self._prev_gain + (1.0 - alpha) * gain
 
@@ -376,7 +448,7 @@ class StreamingPBFDAFAEC:
 
             self._blocks_processed += 1
 
-            if far_rms > 0.008 and not dtd_active:
+            if far_active_for_adapt and not dtd_active and d_rms > 0.002:
                 p_in = float(np.mean(d_blk**2))
                 p_out = float(np.mean(out_blk**2))
                 self._erle_p_in = 0.85 * self._erle_p_in + 0.15 * p_in
