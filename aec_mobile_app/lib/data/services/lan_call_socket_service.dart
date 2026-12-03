@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+
 import 'package:aec_mobile_app/core/network/http_api_client.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 
@@ -160,30 +162,174 @@ class LanCallSocketService {
       _controlController.stream;
   Stream<String> get onDisconnected => _disconnectController.stream;
 
+  String _lastDiscoveryDiagnostic = '';
+  bool _lastDiscoveryPermissionBlocked = false;
+
+  String get lastDiscoveryDiagnostic => _lastDiscoveryDiagnostic;
+  bool get lastDiscoveryPermissionBlocked => _lastDiscoveryPermissionBlocked;
+
   bool get isConnected =>
       _socket != null || (_ws != null && _ws!.readyState == WebSocket.open);
 
+  static const List<String> _excludedInterfacePrefixes = <String>[
+    'pdp_ip',
+    'rmnet',
+    'ccmni',
+    'wwan',
+    'clat',
+    'v4-rmnet',
+    'utun',
+    'tun',
+    'tap',
+    'ipsec',
+    'ppp',
+    'wg',
+    'tailscale',
+    'zt',
+    'awdl',
+    'llw',
+    'anpi',
+    'bridge',
+  ];
+
+  static const List<String> _cellularInterfacePrefixes = <String>[
+    'pdp_ip',
+    'rmnet',
+    'ccmni',
+    'wwan',
+    'clat',
+    'v4-rmnet',
+  ];
+
+  /// Lọc và ưu tiên interface Wi-Fi/LAN nội bộ (`en0`, `wlan0`, `192.168.x.x`),
+  /// loại trừ di động (`pdp_ip*`) và VPN/tunnel (`utun*`, `ipsec*`, `awdl*`) để tránh quét nhầm dải mạng.
+  @visibleForTesting
+  static List<({String name, String ip, String prefix})>
+  selectPrioritizedLanTargets(List<({String name, String ip})> candidates) {
+    final preferred =
+        <
+          ({String name, String ip, String prefix, int ifaceRank, int netRank})
+        >[];
+    final fallback =
+        <
+          ({String name, String ip, String prefix, int ifaceRank, int netRank})
+        >[];
+
+    for (final item in candidates) {
+      final parts = item.ip.split('.');
+      if (parts.length != 4) continue;
+      final a = int.tryParse(parts[0]) ?? -1;
+      final b = int.tryParse(parts[1]) ?? -1;
+      final c = int.tryParse(parts[2]) ?? -1;
+      final d = int.tryParse(parts[3]) ?? -1;
+      if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+
+      final int netRank;
+      if (a == 192 && b == 168) {
+        netRank = 0;
+      } else if (a == 172 && b >= 16 && b <= 31) {
+        netRank = 1;
+      } else if (a == 10) {
+        netRank = 2;
+      } else {
+        continue;
+      }
+
+      final lowerName = item.name.toLowerCase();
+      final prefix = '$a.$b.$c';
+      final isCellular = _cellularInterfacePrefixes.any(lowerName.startsWith);
+      final isExcluded = _excludedInterfacePrefixes.any(lowerName.startsWith);
+
+      final int ifaceRank;
+      if (lowerName == 'en0' || lowerName == 'wlan0' || lowerName == 'wifi0') {
+        ifaceRank = 0;
+      } else if (lowerName.startsWith('en') ||
+          lowerName.startsWith('wlan') ||
+          lowerName.startsWith('eth')) {
+        ifaceRank = 1;
+      } else {
+        ifaceRank = 2;
+      }
+
+      final entry = (
+        name: item.name,
+        ip: item.ip,
+        prefix: prefix,
+        ifaceRank: ifaceRank,
+        netRank: netRank,
+      );
+      if (!isExcluded) {
+        preferred.add(entry);
+      } else if (!isCellular) {
+        fallback.add(entry);
+      }
+    }
+
+    int compareEntries(
+      ({String name, String ip, String prefix, int ifaceRank, int netRank}) a,
+      ({String name, String ip, String prefix, int ifaceRank, int netRank}) b,
+    ) {
+      final ifaceCmp = a.ifaceRank.compareTo(b.ifaceRank);
+      if (ifaceCmp != 0) return ifaceCmp;
+      final netCmp = a.netRank.compareTo(b.netRank);
+      if (netCmp != 0) return netCmp;
+      return a.name.compareTo(b.name);
+    }
+
+    preferred.sort(compareEntries);
+    fallback.sort(compareEntries);
+
+    final source = preferred.isNotEmpty ? preferred : fallback;
+    final seenPrefixes = <String>{};
+    final result = <({String name, String ip, String prefix})>[];
+    for (final entry in source) {
+      if (seenPrefixes.add(entry.prefix)) {
+        result.add((name: entry.name, ip: entry.ip, prefix: entry.prefix));
+      }
+    }
+    return result;
+  }
+
   /// Quét tự động các máy tính đang mở phòng gọi Desktop AEC trong cùng mạng Wi-Fi LAN.
   ///
-  /// Hoạt động tin cậy trên cả iOS và Android:
-  /// 1. Gửi broadcast tới `255.255.255.255`, `127.0.0.1` và từng địa chỉ broadcast `/24` của Wi-Fi.
-  /// 2. Nếu router hoặc iOS chặn broadcast, tự động quét nhanh unicast `/24` (`x.x.x.1..254`)
-  ///    trên cùng dải mạng Wi-Fi (tổng ~4.8 KB) để tìm ra Desktop ngay cả khi broadcast bị chặn.
+  /// Lưu ý quan trọng trên Dart SDK + iOS:
+  /// Trong `dart:io` (`socket_patch.dart`), bất kỳ lỗi `sendto()` nào (như iOS chặn broadcast
+  /// `255.255.255.255` khi không có entitlement multicast) sẽ kích hoạt `reportError` bất đồng bộ
+  /// và **đóng vĩnh viễn** `RawDatagramSocket` đó. Vì vậy phải **tách riêng hoàn toàn** socket
+  /// broadcast, socket loopback và socket unicast Wi-Fi để lỗi broadcast không bao giờ làm chết
+  /// pha quét unicast `/24` (`192.168.x.1..254`).
   Future<List<DiscoveredDesktop>> discoverDesktops({
     int discoveryPort = 8766,
     Duration timeout = const Duration(milliseconds: 1400),
     bool enableSubnetSweep = true,
   }) async {
     final found = <String, DiscoveredDesktop>{};
-    RawDatagramSocket? udp;
-    try {
-      udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      udp.broadcastEnabled = true;
+    final firstFoundCompleter = Completer<void>();
+    _lastDiscoveryDiagnostic = '';
+    _lastDiscoveryPermissionBlocked = false;
 
-      final sub = udp.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = udp?.receive();
-        if (dg == null) return;
+    final openSockets = <RawDatagramSocket>[];
+    final openSubs = <StreamSubscription<RawSocketEvent>>[];
+
+    final rawIfaceLabels = <String>[];
+    final rawCandidates = <({String name, String ip})>[];
+    var broadcastSent = 0;
+    var broadcastErrors = 0;
+    var unicastSent = 0;
+    var unicastErrors = 0;
+    var permissionBlocked = false;
+    var lastUnicastError = '';
+
+    void handleIncoming(RawDatagramSocket sock, RawSocketEvent event) {
+      if (event != RawSocketEvent.read) return;
+      while (true) {
+        Datagram? dg;
+        try {
+          dg = sock.receive();
+        } catch (_) {
+          break;
+        }
+        if (dg == null) break;
         try {
           final parsed = jsonDecode(utf8.decode(dg.data));
           if (parsed is Map<String, dynamic> &&
@@ -198,16 +344,75 @@ class LanCallSocketService {
               port: port,
               name: name,
             );
+            if (!firstFoundCompleter.isCompleted) {
+              firstFoundCompleter.complete();
+            }
           }
         } catch (_) {
           // Bỏ qua gói UDP không đúng chuẩn
         }
-      });
+      }
+    }
 
-      final probeBytes = utf8.encode(LanPacketCodec.discoveryProbe);
-      final broadcastTargets = <String>{'255.255.255.255', '127.0.0.1'};
-      final lanPrefixes = <String, String>{};
+    void recordAsyncError(Object err, {required bool isBroadcast}) {
+      if (isBroadcast) {
+        broadcastErrors++;
+        return;
+      }
+      unicastErrors++;
+      if (err is SocketException) {
+        final code = err.osError?.errorCode;
+        lastUnicastError =
+            'errno=${code ?? "?"} (${err.osError?.message ?? err.message})';
+        // iOS/macOS: EHOSTUNREACH (65), EPERM (1), EACCES (13) thường do chưa cấp quyền Local Network
+        if (code == 65 || code == 1 || code == 13) {
+          permissionBlocked = true;
+        }
+      } else {
+        lastUnicastError = '$err';
+      }
+    }
 
+    Future<({RawDatagramSocket sock, bool Function() isDead})?> bindUdpSocket(
+      InternetAddress bindAddr, {
+      required bool enableBroadcast,
+      required bool isBroadcastChannel,
+    }) async {
+      try {
+        final sock = await RawDatagramSocket.bind(bindAddr, 0);
+        if (enableBroadcast) {
+          try {
+            sock.broadcastEnabled = true;
+          } catch (_) {}
+        }
+        var dead = false;
+        final sub = sock.listen(
+          (event) {
+            if (event == RawSocketEvent.closed) {
+              dead = true;
+              return;
+            }
+            handleIncoming(sock, event);
+          },
+          onError: (Object err, StackTrace _) {
+            dead = true;
+            recordAsyncError(err, isBroadcast: isBroadcastChannel);
+          },
+          onDone: () {
+            dead = true;
+          },
+          cancelOnError: false,
+        );
+        openSockets.add(sock);
+        openSubs.add(sub);
+        return (sock: sock, isDead: () => dead);
+      } catch (e) {
+        recordAsyncError(e, isBroadcast: isBroadcastChannel);
+        return null;
+      }
+    }
+
+    try {
       try {
         final ifaces = await NetworkInterface.list(
           type: InternetAddressType.IPv4,
@@ -215,63 +420,182 @@ class LanCallSocketService {
         );
         for (final iface in ifaces) {
           for (final addr in iface.addresses) {
-            final ip = addr.address;
-            final parts = ip.split('.');
-            if (parts.length != 4) continue;
-            final a = int.tryParse(parts[0]) ?? 0;
-            final b = int.tryParse(parts[1]) ?? 0;
-            final isPrivateLan =
-                a == 192 && b == 168 ||
-                a == 10 ||
-                (a == 172 && b >= 16 && b <= 31);
-            if (!isPrivateLan) continue;
-            final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
-            broadcastTargets.add('$prefix.255');
-            lanPrefixes.putIfAbsent(prefix, () => ip);
+            rawIfaceLabels.add('${iface.name}=${addr.address}');
+            rawCandidates.add((name: iface.name, ip: addr.address));
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        rawIfaceLabels.add('iface_err=$e');
+      }
 
-      void sendProbeSafe(String ip) {
+      final lanTargets = selectPrioritizedLanTargets(rawCandidates);
+      final probeBytes = utf8.encode(LanPacketCodec.discoveryProbe);
+
+      bool sendProbeSafe(
+        RawDatagramSocket? sock,
+        String ip, {
+        required bool isBroadcast,
+        bool countMetric = true,
+      }) {
+        if (sock == null) return false;
         try {
-          udp?.send(probeBytes, InternetAddress(ip), discoveryPort);
-        } catch (_) {}
+          final bytes = sock.send(
+            probeBytes,
+            InternetAddress(ip),
+            discoveryPort,
+          );
+          if (bytes > 0) {
+            if (countMetric) {
+              if (isBroadcast) {
+                broadcastSent++;
+              } else {
+                unicastSent++;
+              }
+            }
+            return true;
+          }
+        } catch (e) {
+          recordAsyncError(e, isBroadcast: isBroadcast);
+        }
+        return false;
       }
 
+      Future<void> waitOrFound(Duration duration) async {
+        if (found.isNotEmpty) return;
+        await Future.any<void>([
+          firstFoundCompleter.future,
+          Future<void>.delayed(duration),
+        ]);
+      }
+
+      // 1. Socket loopback riêng biệt (phục vụ kiểm thử / desktop chạy cùng máy)
+      final loopbackHandle = await bindUdpSocket(
+        InternetAddress.loopbackIPv4,
+        enableBroadcast: false,
+        isBroadcastChannel: true,
+      );
+      if (loopbackHandle != null) {
+        sendProbeSafe(
+          loopbackHandle.sock,
+          '127.0.0.1',
+          isBroadcast: false,
+          countMetric: false,
+        );
+      }
+
+      // 2. Socket broadcast tách riêng hoàn toàn (nếu iOS đóng do lỗi broadcast cũng không ảnh hưởng unicast)
+      final bcastAny = await bindUdpSocket(
+        InternetAddress.anyIPv4,
+        enableBroadcast: true,
+        isBroadcastChannel: true,
+      );
+      final bcastWifi = lanTargets.isNotEmpty
+          ? await bindUdpSocket(
+              InternetAddress(lanTargets.first.ip),
+              enableBroadcast: true,
+              isBroadcastChannel: true,
+            )
+          : null;
+
+      final broadcastTargets = <String>{
+        for (final t in lanTargets) '${t.prefix}.255',
+        '255.255.255.255',
+      };
       for (final target in broadcastTargets) {
-        sendProbeSafe(target);
+        if (bcastWifi != null && !bcastWifi.isDead()) {
+          sendProbeSafe(bcastWifi.sock, target, isBroadcast: true);
+        }
+        if (bcastAny != null && !bcastAny.isDead()) {
+          sendProbeSafe(bcastAny.sock, target, isBroadcast: true);
+        }
       }
 
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      for (final target in broadcastTargets) {
-        sendProbeSafe(target);
-      }
+      await waitOrFound(const Duration(milliseconds: 180));
 
-      // Fallback unicast /24 trên mạng Wi-Fi nội bộ nếu iOS/router chặn gói broadcast
-      if (enableSubnetSweep && found.isEmpty && lanPrefixes.isNotEmpty) {
-        for (final entry in lanPrefixes.entries.take(2)) {
-          final prefix = entry.key;
-          final selfIp = entry.value;
-          for (var hostOctet = 1; hostOctet <= 254; hostOctet++) {
-            final candidate = '$prefix.$hostOctet';
-            if (candidate == selfIp) continue;
-            sendProbeSafe(candidate);
-            if (hostOctet % 32 == 0) {
-              await Future<void>.delayed(const Duration(milliseconds: 12));
-              if (found.isNotEmpty) break;
+      // 3. Socket unicast Wi-Fi sạch 100% (KHÔNG bật broadcast, KHÔNG gửi .255/255.255.255.255)
+      if (enableSubnetSweep && found.isEmpty && lanTargets.isNotEmpty) {
+        var reopenBudget = 3;
+        Future<({RawDatagramSocket sock, bool Function() isDead})?>
+        openCleanUnicast(String bindIp) async {
+          final bound = await bindUdpSocket(
+            InternetAddress(bindIp),
+            enableBroadcast: false,
+            isBroadcastChannel: false,
+          );
+          if (bound != null) return bound;
+          return bindUdpSocket(
+            InternetAddress.anyIPv4,
+            enableBroadcast: false,
+            isBroadcastChannel: false,
+          );
+        }
+
+        for (final target in lanTargets.take(2)) {
+          var unicastHandle = await openCleanUnicast(target.ip);
+          if (unicastHandle == null) continue;
+
+          for (var pass = 0; pass < 2 && found.isEmpty; pass++) {
+            for (var hostOctet = 1; hostOctet <= 254; hostOctet++) {
+              final candidate = '${target.prefix}.$hostOctet';
+              if (candidate == target.ip) continue;
+
+              if (unicastHandle == null || unicastHandle.isDead()) {
+                if (permissionBlocked && unicastSent == 0) break;
+                if (reopenBudget <= 0) break;
+                reopenBudget--;
+                unicastHandle = await openCleanUnicast(target.ip);
+                if (unicastHandle == null) break;
+              }
+
+              sendProbeSafe(unicastHandle.sock, candidate, isBroadcast: false);
+
+              if (hostOctet % 12 == 0) {
+                await Future<void>.delayed(const Duration(milliseconds: 14));
+                if (found.isNotEmpty) break;
+                if (permissionBlocked && unicastSent == 0) break;
+              }
+            }
+            if (found.isNotEmpty) break;
+            if (permissionBlocked && unicastSent == 0) break;
+            if (pass == 0) {
+              await waitOrFound(const Duration(milliseconds: 180));
             }
           }
           if (found.isNotEmpty) break;
         }
       }
 
-      await Future<void>.delayed(timeout);
-      await sub.cancel();
-    } catch (_) {
-      // Mạng có thể chặn UDP — người dùng vẫn nhập IP thủ công được
+      if (found.isEmpty) {
+        await waitOrFound(timeout);
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+    } catch (e) {
+      lastUnicastError = '$e';
     } finally {
-      udp?.close();
+      for (final sub in openSubs) {
+        await sub.cancel();
+      }
+      for (final sock in openSockets) {
+        sock.close();
+      }
     }
+
+    _lastDiscoveryPermissionBlocked = permissionBlocked && unicastSent == 0;
+    final wifiSummary = rawCandidates.isEmpty
+        ? 'không có IPv4'
+        : selectPrioritizedLanTargets(
+            rawCandidates,
+          ).map((t) => '${t.name}:${t.ip}').join(', ');
+    _lastDiscoveryDiagnostic =
+        'LAN=[${wifiSummary.isEmpty ? "none" : wifiSummary}] '
+        'all=[${rawIfaceLabels.join(", ")}] '
+        'bcast=$broadcastSent/$broadcastErrors ucast=$unicastSent err=$unicastErrors'
+        '${lastUnicastError.isNotEmpty ? " ($lastUnicastError)" : ""}';
+    debugPrint(
+      '[LAN-DISCOVERY] found=${found.length} $_lastDiscoveryDiagnostic',
+    );
+
     return found.values.toList();
   }
 

@@ -1094,5 +1094,24 @@ void main() {
         }
       },
     );
+
+    test(
+      'selectPrioritizedLanTargets ưu tiên Wi-Fi en0/wlan0 và loại trừ 4G/VPN (pdp_ip0, utun0)',
+      () {
+        final targets = LanCallSocketService.selectPrioritizedLanTargets(const [
+          (name: 'pdp_ip0', ip: '10.12.34.56'),
+          (name: 'utun0', ip: '10.88.0.2'),
+          (name: 'utun3', ip: '172.16.4.9'),
+          (name: 'awdl0', ip: '10.200.1.5'),
+          (name: 'en0', ip: '192.168.1.22'),
+          (name: 'en2', ip: '169.254.156.145'),
+        ]);
+
+        expect(targets.length, 1);
+        expect(targets.first.name, 'en0');
+        expect(targets.first.ip, '192.168.1.22');
+        expect(targets.first.prefix, '192.168.1');
+      },
+    );
   });
 }

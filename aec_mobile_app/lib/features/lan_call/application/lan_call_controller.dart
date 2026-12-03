@@ -360,11 +360,15 @@ class LanCallController extends ChangeNotifier {
     );
 
     if (desktops.isEmpty) {
+      final diag = _socket.lastDiscoveryDiagnostic;
+      final blocked = _socket.lastDiscoveryPermissionBlocked;
+      final detailSuffix = diag.isNotEmpty ? '\nChi tiết: $diag' : '';
       _state = _state.copyWith(
         connectionStatus: LanCallConnectionStatus.idle,
         discoveredDesktops: const [],
-        statusMessage:
-            'Không thấy phòng LAN — trên Desktop hãy vào Tab 2 bấm "Mở Phòng Gọi LAN" (cùng Wi-Fi) rồi quét lại, hoặc nhập IP trực tiếp.',
+        statusMessage: blocked
+            ? 'iPhone đang chặn quyền Mạng cục bộ (Local Network) — hãy vào Cài đặt → Ứng dụng → AEC Mobile Studio → bật Mạng cục bộ rồi quét lại.$detailSuffix'
+            : 'Không thấy phòng LAN — trên Desktop hãy vào Tab 2 bấm "Mở Phòng Gọi LAN" (cùng Wi-Fi) rồi quét lại, hoặc nhập IP trực tiếp.$detailSuffix',
       );
     } else {
       final first = desktops.first;

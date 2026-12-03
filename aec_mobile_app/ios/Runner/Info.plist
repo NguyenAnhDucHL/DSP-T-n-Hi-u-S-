@@ -14,6 +14,11 @@
 	<string>Ứng dụng cần quyền Camera để truyền hình ảnh trong phiên gọi Video LAN với máy tính.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Ứng dụng cần quyền mạng nội bộ (LAN) để kết nối máy chủ xử lý Python DSP Backend và gọi Video/Thoại trực tiếp với máy tính.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_dgt501aec._tcp</string>
+		<string>_dgt501aec._udp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
