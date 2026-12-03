@@ -55,10 +55,52 @@ def diagnose_call_aec(metrics: LanCallMetrics) -> tuple[str, str]:
         )
     if metrics.dtd_active:
         return DIAG_INFO, "Hai bên đang cùng nói: AEC tạm dừng học để giữ nguyên giọng của bạn."
+    # Không ghi số ERLE vào câu: số đổi mỗi 0,25 s làm chữ nhảy liên tục (ERLE đã hiện ở mục 3).
     if metrics.local_erle_db >= ERLE_WORKING_DB:
         return DIAG_OK, (
-            f"AEC đang khử: tiếng vọng giảm {metrics.local_erle_db:.1f} dB trước khi gửi đi."
+            "AEC đang khử tiếng vọng trước khi gửi đi (mức giảm xem ở ERLE Desktop, mục 3)."
         )
-    return DIAG_INFO, (
-        f"AEC đang học đặc tính phòng (ERLE {metrics.local_erle_db:+.1f} dB), thường mất 1–2 giây."
+    return DIAG_INFO, "AEC đang học đặc tính phòng, thường mất 1–2 giây."
+
+
+def _is_hard_state(metrics: LanCallMetrics) -> bool:
+    """Trạng thái do người dùng / kết nối quyết định: phải hiện ngay, không chờ."""
+    return (
+        bool(metrics.audio_error)
+        or not metrics.server_running
+        or not metrics.connected
+        or not metrics.local_aec_enabled
     )
+
+
+DIAG_HOLD_S = 1.5  # Trạng thái phụ thuộc tiếng nói phải giữ nguyên chừng này mới được hiện
+
+
+class CallDiagnosisStabilizer:
+    """Giữ dòng chẩn đoán AEC đứng yên để người dùng đọc được.
+
+    Chỉ số được cập nhật mỗi 0,25 s từ một khối âm 16 ms, nên giữa các âm tiết mức loa / micro
+    vượt ngưỡng liên tục và câu chẩn đoán đổi qua lại 1–3 dòng (làm nhảy cả giao diện bên dưới).
+    - Trạng thái "cứng" (lỗi thiết bị, chưa vào phòng, chờ người, AEC TẮT): hiện ngay lập tức.
+    - Trạng thái theo tiếng nói (chờ tiếng, nói đè, đang học, đang khử...): chỉ thay khi câu mới
+      giữ nguyên liên tục ít nhất `hold_s` giây.
+    """
+
+    def __init__(self, hold_s: float = DIAG_HOLD_S) -> None:
+        self._hold_s = hold_s
+        self._shown: tuple[str, str] | None = None
+        self._shown_is_hard = True
+        self._pending: tuple[str, str] | None = None
+        self._pending_since = 0.0
+
+    def update(self, metrics: LanCallMetrics, now: float) -> tuple[str, str]:
+        candidate = diagnose_call_aec(metrics)
+        is_hard = _is_hard_state(metrics)
+        if self._shown is None or is_hard or self._shown_is_hard or candidate == self._shown:
+            self._shown, self._shown_is_hard, self._pending = candidate, is_hard, None
+            return candidate
+        if candidate != self._pending:
+            self._pending, self._pending_since = candidate, now
+        elif now - self._pending_since >= self._hold_s:
+            self._shown, self._shown_is_hard, self._pending = candidate, False, None
+        return self._shown

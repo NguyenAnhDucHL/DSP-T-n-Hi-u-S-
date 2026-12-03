@@ -16,11 +16,11 @@ from models.call_diagnosis import (
     DIAG_INFO,
     DIAG_OK,
     DIAG_WARN,
-    diagnose_call_aec,
+    CallDiagnosisStabilizer,
 )
 from models.lan_call_models import CLOUD_ROOM_CAPACITY, LanCallConfig, LanCallMetrics
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QPixmap
+from PyQt5.QtGui import QFont, QFontMetrics, QPixmap
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -200,6 +200,13 @@ class LanCallView(QWidget):
         aec_layout.addWidget(self.btn_aec_toggle)
         self.lbl_aec_diag = QLabel()
         configure_wrapping_label(self.lbl_aec_diag)
+        self.lbl_aec_diag.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        # Giữ chỗ sẵn 3 dòng: câu chẩn đoán dài/ngắn khác nhau không còn đẩy các nút bên dưới lên xuống
+        diag_font = QFont(self.lbl_aec_diag.font())
+        diag_font.setPixelSize(13)
+        self.lbl_aec_diag.setMinimumHeight(QFontMetrics(diag_font).lineSpacing() * 3 + 16)
+        self._diag_stabilizer = CallDiagnosisStabilizer()
+        self._diag_shown: tuple[str, str] | None = None
         self._show_aec_diag(DIAG_INFO, "Chưa vào phòng. AEC sẽ chạy khi cuộc gọi bắt đầu.")
         aec_layout.addWidget(self.lbl_aec_diag)
 
@@ -633,6 +640,9 @@ class LanCallView(QWidget):
         self.lbl_conn_status.setText(message)
 
     def _show_aec_diag(self, level: str, text: str) -> None:
+        if self._diag_shown == (level, text):
+            return  # Không đổi gì: bỏ qua để Qt khỏi vẽ lại stylesheet mỗi 0,25 s
+        self._diag_shown = (level, text)
         colors = {
             DIAG_OK: ("#047857", "#ECFDF5", "#A7F3D0"),
             DIAG_INFO: ("#1E40AF", "#EFF6FF", "#BFDBFE"),
@@ -647,7 +657,7 @@ class LanCallView(QWidget):
         )
 
     def update_metrics(self, metrics: LanCallMetrics) -> None:
-        self._show_aec_diag(*diagnose_call_aec(metrics))
+        self._show_aec_diag(*self._diag_stabilizer.update(metrics, time.monotonic()))
         if metrics.local_aec_enabled:
             self.lbl_live_erle.setText(f"{metrics.local_erle_db:+.2f} dB")
             self.lbl_live_erle.setStyleSheet("font-size: 18px; font-weight: 800; color: #059669;")

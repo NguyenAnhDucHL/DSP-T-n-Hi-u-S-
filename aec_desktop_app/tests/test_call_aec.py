@@ -7,6 +7,7 @@ import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -22,6 +23,7 @@ from models.call_diagnosis import (  # noqa: E402
     DIAG_INFO,
     DIAG_OK,
     DIAG_WARN,
+    CallDiagnosisStabilizer,
     diagnose_call_aec,
 )
 from models.lan_call_models import LanCallConfig, LanCallMetrics  # noqa: E402
@@ -116,7 +118,7 @@ def test_no_far_end_speech_means_nothing_to_cancel() -> None:
         (
             LanCallMetrics(server_running=True, connected=True, far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=15.0),
             DIAG_OK,
-            "giảm 15.0 dB",
+            "đang khử tiếng vọng",
         ),
         (
             LanCallMetrics(server_running=True, connected=True, far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=2.0),
@@ -129,6 +131,64 @@ def test_diagnosis_rules(metrics: LanCallMetrics, level: str, phrase: str) -> No
     got_level, text = diagnose_call_aec(metrics)
     assert got_level == level
     assert phrase in text
+
+
+def _in_call(**kwargs: Any) -> LanCallMetrics:
+    return LanCallMetrics(server_running=True, connected=True, **kwargs)
+
+
+def test_diagnosis_text_has_no_live_numbers() -> None:
+    """Câu chẩn đoán không chứa số ERLE: số đổi mỗi 0,25 s làm chữ nhảy liên tục."""
+    a = diagnose_call_aec(_in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=15.0))
+    b = diagnose_call_aec(_in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=22.4))
+    assert a == b
+    c = diagnose_call_aec(_in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=1.0))
+    d = diagnose_call_aec(_in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=-3.0))
+    assert c == d
+
+
+def test_stabilizer_ignores_flicker_between_syllables() -> None:
+    """Mức loa vượt ngưỡng qua lại mỗi 0,25 s (khoảng nghỉ giữa âm tiết) -> câu hiển thị đứng yên."""
+    stab = CallDiagnosisStabilizer(hold_s=1.5)
+    speaking = _in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=15.0)
+    gap = _in_call(far_rms_db=-60.0, mic_rms_db=-30.0, local_erle_db=15.0)
+    shown = stab.update(speaking, now=0.0)
+    for i in range(1, 20):
+        assert stab.update(gap if i % 2 else speaking, now=i * 0.25) == shown
+
+
+def test_stabilizer_switches_after_hold_and_hard_states_are_immediate() -> None:
+    stab = CallDiagnosisStabilizer(hold_s=1.5)
+    working = _in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=15.0)
+    silent = _in_call(far_rms_db=-60.0, mic_rms_db=-30.0)
+    assert stab.update(working, now=0.0)[0] == DIAG_OK
+    # Phía bên kia im lặng thật sự: đổi câu sau khi giữ đủ 1,5 s
+    assert stab.update(silent, now=0.25)[0] == DIAG_OK
+    assert stab.update(silent, now=1.0)[0] == DIAG_OK
+    assert "chờ tiếng" in stab.update(silent, now=1.8)[1]
+    # Bấm tắt AEC: hiện ngay, không chờ
+    level, text = stab.update(_in_call(local_aec_enabled=False), now=1.9)
+    assert level == DIAG_WARN and "AEC đang TẮT" in text
+    # Bật lại AEC: rời trạng thái cứng cũng hiện ngay (không giữ cảnh báo "AEC TẮT" đã sai)
+    assert stab.update(working, now=2.0)[0] == DIAG_OK
+    # Mất kết nối: hiện ngay
+    assert "Đang chờ người khác" in stab.update(LanCallMetrics(server_running=True), now=2.1)[1]
+
+
+def test_aec_diag_label_reserves_height_so_controls_do_not_jump() -> None:
+    from PyQt5.QtWidgets import QApplication
+    from views.lan_call_view import LanCallView
+
+    _qapp = QApplication.instance() or QApplication([])
+    view = LanCallView()
+    try:
+        assert view.lbl_aec_diag.minimumHeight() >= 3 * view.lbl_aec_diag.fontMetrics().lineSpacing()
+        view.update_metrics(_in_call(far_rms_db=-20.0, mic_rms_db=-30.0, local_erle_db=15.0))
+        first = view.lbl_aec_diag.text()
+        view.update_metrics(_in_call(far_rms_db=-60.0, mic_rms_db=-30.0, local_erle_db=15.0))
+        assert view.lbl_aec_diag.text() == first
+    finally:
+        view.close()
 
 
 def _free_port(kind: int) -> int:
