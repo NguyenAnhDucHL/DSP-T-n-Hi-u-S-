@@ -18,6 +18,9 @@ from scipy import signal
 
 from aec_dsp_core.constants import DEFAULT_HIGHPASS_CUTOFF_HZ, DEFAULT_SAMPLE_RATE
 
+# Khối nào bộ lọc làm tín hiệu to hơn chừng này lần micro gốc thì gửi micro gốc thay vì e = d - y
+NEVER_LOUDER_RATIO = 1.05
+
 
 class StreamingPBFDAFAEC:
     """Bộ khử tiếng vang thời gian thực theo khối `block_size` (mặc định 256 mẫu = 16 ms @ 16 kHz)."""
@@ -367,6 +370,13 @@ class StreamingPBFDAFAEC:
             elif far_active_for_adapt:
                 self._diverge_blocks = max(0, self._diverge_blocks - 1)
 
+            # Chốt "không bao giờ to hơn micro gốc", kể cả khi micro nhỏ (dưới ngưỡng phân kỳ cứng):
+            # khử vang của OS/driver Realtek đã xóa tiếng vọng thì y là bản sao giọng người bên kia
+            # và d - y lại BƠM tiếng vọng vào. Gửi d (hậu lọc vẫn dùng y); bộ lọc vẫn học bằng e thật.
+            e_send = e_blk
+            if e_rms > NEVER_LOUDER_RATIO * d_rms + 1e-6:
+                e_send = d_blk
+
             if far_rms > 0.008:
                 self._active_far_blocks += 1
 
@@ -420,9 +430,9 @@ class StreamingPBFDAFAEC:
                     self._W *= 12.0 / max_w_mag
 
             if self.enable_postfilter:
-                e_frame = np.concatenate([self._e_prev, e_blk]) * self._hann
+                e_frame = np.concatenate([self._e_prev, e_send]) * self._hann
                 y_frame = np.concatenate([self._y_prev, y_blk]) * self._hann
-                self._e_prev = e_blk.copy()
+                self._e_prev = e_send.copy()
                 self._y_prev = y_blk.copy()
 
                 e_stft = np.fft.rfft(e_frame)
@@ -441,10 +451,10 @@ class StreamingPBFDAFAEC:
                 out_blk = self._ola_tail + cleaned[: self.block_size]
                 self._ola_tail = cleaned[self.block_size :].copy()
             else:
-                self._e_prev = e_blk.copy()
+                self._e_prev = e_send.copy()
                 self._y_prev = y_blk.copy()
                 self._ola_tail.fill(0.0)
-                out_blk = e_blk
+                out_blk = e_send
 
             self._blocks_processed += 1
 

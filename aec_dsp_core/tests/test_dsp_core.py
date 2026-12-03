@@ -164,3 +164,25 @@ def test_streaming_aec_no_divergence_after_quiet_farend_and_nearend_speech() -> 
         )
         assert min(tail_erles) > 0.0, f"Phân kỳ âm ERLE ở L={filter_len}, mu={mu}: {min(tail_erles)}"
         assert true_erle > 10.0, f"ERLE thực tế quá thấp ở L={filter_len}, mu={mu}: {true_erle:.2f} dB"
+
+
+def test_streaming_aec_never_injects_echo_when_mic_has_none() -> None:
+    """Khử vang của OS/driver đã xóa tiếng vọng: bộ lọc mang trọng số cũ không được bơm vọng vào."""
+    sr, block = 16000, 256
+    rng = np.random.default_rng(11)
+    n = 4 * sr // block * block
+    t = np.arange(n) / sr
+    far = 0.3 * np.sin(2 * np.pi * 220 * t) + 0.05 * rng.standard_normal(n)
+    mic = 0.002 * rng.standard_normal(n)  # micro sạch tiếng vọng
+
+    aec = StreamingPBFDAFAEC(sample_rate=sr, block_size=block, filter_length=2048,
+                             enable_delay_align=False)
+    aec._W[0] = 0.8  # trọng số cũ học từ lúc còn tiếng vọng (giả lập)
+    out = np.zeros(n)
+    for k in range(n // block):
+        sl = slice(k * block, (k + 1) * block)
+        out[sl], _, _ = aec.process_block(far[sl], mic[sl])
+
+    for k in range(n // block):
+        sl = slice(k * block, (k + 1) * block)
+        assert np.mean(out[sl] ** 2) <= 1.2 * np.mean(mic[sl] ** 2) + 1e-9, f"khối {k}"
