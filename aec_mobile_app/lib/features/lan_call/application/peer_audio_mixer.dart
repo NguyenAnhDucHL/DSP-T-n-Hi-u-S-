@@ -10,7 +10,7 @@ import 'dart:typed_data';
 ///   (để Hardware AEC trên iOS/Android lấy tổng tín hiệu phát làm tham chiếu khử vọng).
 class PeerAudioMixer {
   PeerAudioMixer({required void Function(Uint8List mixedPcm) onMixedFrame})
-      : _onMixedFrame = onMixedFrame;
+    : _onMixedFrame = onMixedFrame;
 
   static const int _frameSamples = 320; // 20 ms @ 16 kHz
   static const int _maxBufferedSamplesPerPeer = 3200; // ~200 ms
@@ -26,7 +26,8 @@ class PeerAudioMixer {
     if (sampleCount <= 0) return;
 
     final key = peerId.isEmpty ? 'lan' : peerId;
-    if (_buffers.isEmpty || (_buffers.length == 1 && _buffers.containsKey(key))) {
+    if (_buffers.isEmpty ||
+        (_buffers.length == 1 && _buffers.containsKey(key))) {
       _buffers.putIfAbsent(key, Queue<int>.new);
       if (_mixTimer == null) {
         _onMixedFrame(pcmBytes);

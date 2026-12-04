@@ -14,7 +14,6 @@ import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_controller.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
 import 'package:aec_mobile_app/features/lan_call/application/peer_audio_mixer.dart';
-import 'package:aec_mobile_app/features/lan_call/application/return_echo_guard.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/lan_call_screen.dart';
 import 'package:aec_mobile_app/features/lan_call/presentation/widgets/lan_video_stage.dart';
@@ -1117,238 +1116,69 @@ void main() {
     );
 
     test(
-      'MobileReturnEchoGuard triệt tiếng vọng dội ngược từ Desktop nhưng giữ nguyên giọng đối phương khác',
-      () {
-        const sr = 16000;
-        const frameSamples = 256;
-        const totalFrames = 320; // 5.12 s
-        const totalSamples = totalFrames * frameSamples;
+      'LanCallController giữ nguyên âm thanh RX khi Mobile BẬT AEC và Desktop TẮT AEC (không tự dập chiều loa nhận)',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        Socket? serverPeer;
+        final peerConnected = Completer<void>();
 
-        Float64List makeSpeech(double f0, int seed) {
-          final rng = math.Random(seed);
-          final out = Float64List(totalSamples);
-          var pos = (0.05 * sr).round();
-          while (pos < totalSamples) {
-            final dur = ((0.08 + rng.nextDouble() * 0.14) * sr).round();
-            final gap = ((0.06 + rng.nextDouble() * 0.22) * sr).round();
-            final amp = 0.4 + rng.nextDouble() * 0.6;
-            final end = math.min(totalSamples, pos + dur);
-            for (var i = pos; i < end; i++) {
-              final t = i / sr;
-              final tone =
-                  0.5 * math.sin(2 * math.pi * f0 * t) +
-                  0.35 * math.sin(2 * math.pi * (2.1 * f0) * t) +
-                  0.25 * (rng.nextDouble() * 2 - 1);
-              out[i] = 0.22 * amp * tone;
-            }
-            pos = end + gap;
-          }
-          return out;
-        }
+        server.listen((client) {
+          serverPeer = client;
+          if (!peerConnected.isCompleted) peerConnected.complete();
+        });
 
-        Uint8List slicePcm16(Float64List src, int frameIdx) {
-          final bytes = Uint8List(frameSamples * 2);
-          final bd = ByteData.sublistView(bytes);
-          final start = frameIdx * frameSamples;
-          for (var j = 0; j < frameSamples; j++) {
-            final v = (src[start + j] * 32767.0).round().clamp(-32767, 32767);
-            bd.setInt16(j * 2, v, Endian.little);
-          }
-          return bytes;
-        }
+        final cfg = AppConfig.defaults();
+        final controller = LanCallController(
+          nativeAudioService: NativeAudioChannelService(appConfig: cfg),
+          socketService: LanCallSocketService(),
+          appConfig: cfg,
+          enableNativeMedia: false,
+        );
 
-        double energyOf(Uint8List pcm) {
-          final bd = ByteData.sublistView(pcm);
-          var sum = 0.0;
-          final n = pcm.length ~/ 2;
-          for (var j = 0; j < n; j++) {
-            final s = bd.getInt16(j * 2, Endian.little) / 32768.0;
-            sum += s * s;
-          }
-          return sum / math.max(1, n);
-        }
-
-        final tx = makeSpeech(180.0, 1);
-        final other = makeSpeech(135.0, 99);
-        const delaySamples = 20 * frameSamples; // 320 ms
-        final echo = Float64List(totalSamples);
-        for (var i = delaySamples; i < totalSamples; i++) {
-          final s = tx[i - delaySamples];
-          echo[i] = 0.45 * (s / (1.0 + 0.5 * s.abs()));
-        }
-
-        final guardEcho = MobileReturnEchoGuard();
-        final guardOther = MobileReturnEchoGuard();
-        final guardBypass = MobileReturnEchoGuard();
-
-        var echoInPow = 0.0;
-        var echoOutPow = 0.0;
-        var otherInPow = 0.0;
-        var otherOutPow = 0.0;
-        var bypassOutPow = 0.0;
-
-        for (var k = 0; k < totalFrames; k++) {
-          final txBytes = slicePcm16(tx, k);
-          final echoBytes = slicePcm16(echo, k);
-          final otherBytes = slicePcm16(other, k);
-
-          guardEcho.recordLocalTx(txBytes);
-          guardOther.recordLocalTx(txBytes);
-          guardBypass.recordLocalTx(txBytes);
-
-          final outEcho = guardEcho.filterRemoteRx(
-            'desk1',
-            echoBytes,
-            enabled: true,
+        try {
+          await controller.connectAndStartCall(
+            hostOverride: '127.0.0.1',
+            portOverride: server.port,
           );
-          final outOther = guardOther.filterRemoteRx(
-            'desk2',
-            otherBytes,
-            enabled: true,
-          );
-          final outBypass = guardBypass.filterRemoteRx(
-            'desk1',
-            echoBytes,
-            enabled: false,
+          await peerConnected.future.timeout(const Duration(seconds: 3));
+          expect(controller.state.aecMode, MobileAecCallMode.hardware);
+
+          // Desktop báo đang TẮT AEC
+          serverPeer!.add(
+            LanPacketCodec.encodeControlJson({
+              'platform': 'Desktop Python (PBFDAF)',
+              'aec_enabled': false,
+              'erle_db': 0.0,
+            }),
           );
 
-          if (k >= 120) {
-            echoInPow += energyOf(echoBytes);
-            echoOutPow += energyOf(outEcho);
-            otherInPow += energyOf(otherBytes);
-            otherOutPow += energyOf(outOther);
-            bypassOutPow += energyOf(outBypass);
+          // Desktop gửi 256 mẫu PCM16 (16 ms @ 16 kHz) biên độ ~0.5 (~ -9 dBFS)
+          const frameSamples = 256;
+          final rxPcm = Uint8List(frameSamples * 2);
+          final bd = ByteData.sublistView(rxPcm);
+          for (var i = 0; i < frameSamples; i++) {
+            final sample =
+                (16384.0 * math.sin(2.0 * math.pi * 1000.0 * i / 16000.0))
+                    .round();
+            bd.setInt16(i * 2, sample, Endian.little);
           }
-        }
 
-        final echoAttDb =
-            10.0 *
-            math.log((echoInPow + 1e-12) / (echoOutPow + 1e-12)) /
-            math.ln10;
-        final otherAttDb =
-            10.0 *
-            math.log((otherInPow + 1e-12) / (otherOutPow + 1e-12)) /
-            math.ln10;
-
-        expect(echoAttDb, greaterThan(12.0));
-        expect(otherAttDb, lessThan(1.0));
-        expect(bypassOutPow, closeTo(echoInPow, 1e-6));
-      },
-    );
-
-    test(
-      'MobileReturnEchoGuard triệt tiếng vọng dội ngược từ Desktop nhưng giữ nguyên giọng đối phương khác',
-      () {
-        const sr = 16000;
-        const frameSamples = 256;
-        const totalFrames = 320; // 5.12 s
-        const totalSamples = totalFrames * frameSamples;
-
-        Float64List makeSpeech(double f0, int seed) {
-          final rng = math.Random(seed);
-          final out = Float64List(totalSamples);
-          var pos = (0.05 * sr).round();
-          while (pos < totalSamples) {
-            final dur = ((0.08 + rng.nextDouble() * 0.14) * sr).round();
-            final gap = ((0.06 + rng.nextDouble() * 0.22) * sr).round();
-            final amp = 0.4 + rng.nextDouble() * 0.6;
-            final end = math.min(totalSamples, pos + dur);
-            for (var i = pos; i < end; i++) {
-              final t = i / sr;
-              final tone =
-                  0.5 * math.sin(2 * math.pi * f0 * t) +
-                  0.35 * math.sin(2 * math.pi * (2.1 * f0) * t) +
-                  0.25 * (rng.nextDouble() * 2 - 1);
-              out[i] = 0.22 * amp * tone;
-            }
-            pos = end + gap;
+          for (var k = 0; k < 5; k++) {
+            serverPeer!.add(
+              LanPacketCodec.encode(LanPacketCodec.msgAudioPcm, rxPcm),
+            );
           }
-          return out;
+
+          // Chờ bộ đếm telemetry (300 ms) cập nhật state.remoteAudioDb
+          await Future<void>.delayed(const Duration(milliseconds: 380));
+          expect(controller.state.peerTelemetry.aecEnabled, isFalse);
+          expect(controller.state.rxAudioFrames, greaterThanOrEqualTo(5));
+          expect(controller.state.remoteAudioDb, greaterThan(-12.0));
+        } finally {
+          controller.dispose();
+          await serverPeer?.close();
+          await server.close();
         }
-
-        Uint8List slicePcm16(Float64List src, int frameIdx) {
-          final bytes = Uint8List(frameSamples * 2);
-          final bd = ByteData.sublistView(bytes);
-          final start = frameIdx * frameSamples;
-          for (var j = 0; j < frameSamples; j++) {
-            final v = (src[start + j] * 32767.0).round().clamp(-32767, 32767);
-            bd.setInt16(j * 2, v, Endian.little);
-          }
-          return bytes;
-        }
-
-        double energyOf(Uint8List pcm) {
-          final bd = ByteData.sublistView(pcm);
-          var sum = 0.0;
-          final n = pcm.length ~/ 2;
-          for (var j = 0; j < n; j++) {
-            final s = bd.getInt16(j * 2, Endian.little) / 32768.0;
-            sum += s * s;
-          }
-          return sum / math.max(1, n);
-        }
-
-        final tx = makeSpeech(180.0, 1);
-        final other = makeSpeech(135.0, 99);
-        const delaySamples = 20 * frameSamples; // 320 ms
-        final echo = Float64List(totalSamples);
-        for (var i = delaySamples; i < totalSamples; i++) {
-          final s = tx[i - delaySamples];
-          echo[i] = 0.45 * (s / (1.0 + 0.5 * s.abs()));
-        }
-
-        final guardEcho = MobileReturnEchoGuard();
-        final guardOther = MobileReturnEchoGuard();
-        final guardBypass = MobileReturnEchoGuard();
-
-        var echoInPow = 0.0;
-        var echoOutPow = 0.0;
-        var otherInPow = 0.0;
-        var otherOutPow = 0.0;
-        var bypassOutPow = 0.0;
-
-        for (var k = 0; k < totalFrames; k++) {
-          final txBytes = slicePcm16(tx, k);
-          final echoBytes = slicePcm16(echo, k);
-          final otherBytes = slicePcm16(other, k);
-
-          guardEcho.recordLocalTx(txBytes);
-          guardOther.recordLocalTx(txBytes);
-          guardBypass.recordLocalTx(txBytes);
-
-          final outEcho = guardEcho.filterRemoteRx(
-            'desk1',
-            echoBytes,
-            enabled: true,
-          );
-          final outOther = guardOther.filterRemoteRx(
-            'desk2',
-            otherBytes,
-            enabled: true,
-          );
-          final outBypass = guardBypass.filterRemoteRx(
-            'desk1',
-            echoBytes,
-            enabled: false,
-          );
-
-          if (k >= 120) {
-            echoInPow += energyOf(echoBytes);
-            echoOutPow += energyOf(outEcho);
-            otherInPow += energyOf(otherBytes);
-            otherOutPow += energyOf(outOther);
-            bypassOutPow += energyOf(outBypass);
-          }
-        }
-
-        final echoAttDb =
-            10.0 * math.log((echoInPow + 1e-12) / (echoOutPow + 1e-12)) / math.ln10;
-        final otherAttDb =
-            10.0 * math.log((otherInPow + 1e-12) / (otherOutPow + 1e-12)) / math.ln10;
-
-        expect(echoAttDb, greaterThan(12.0));
-        expect(otherAttDb, lessThan(1.0));
-        expect(bypassOutPow, closeTo(echoInPow, 1e-6));
       },
     );
   });

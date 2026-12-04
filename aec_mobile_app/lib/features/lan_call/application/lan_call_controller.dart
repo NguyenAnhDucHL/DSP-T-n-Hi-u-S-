@@ -9,7 +9,6 @@ import 'package:aec_mobile_app/data/services/native_audio_channel_service.dart';
 import 'package:aec_mobile_app/features/aec_studio/domain/aec_models.dart';
 import 'package:aec_mobile_app/features/lan_call/application/lan_call_state.dart';
 import 'package:aec_mobile_app/features/lan_call/application/peer_audio_mixer.dart';
-import 'package:aec_mobile_app/features/lan_call/application/return_echo_guard.dart';
 import 'package:aec_mobile_app/features/lan_call/domain/lan_call_models.dart';
 
 /// Controller quản lý phiên Gọi Video & Thoại LAN 2 chiều (Desktop <-> Mobile).
@@ -36,7 +35,6 @@ class LanCallController extends ChangeNotifier {
   final AppConfig _config;
   final bool _enableNativeMedia;
   late final PeerAudioMixer _audioMixer;
-  final MobileReturnEchoGuard _returnEchoGuard = MobileReturnEchoGuard();
 
   LanCallState _state;
   LanCallState get state => _state;
@@ -101,12 +99,7 @@ class LanCallController extends ChangeNotifier {
   void _bindSocketStreams() {
     _remoteAudioSub = _socket.onPeerAudioReceived.listen((frame) {
       _rxAudioCount++;
-      final cleaned = _returnEchoGuard.filterRemoteRx(
-        frame.peerId,
-        frame.pcm,
-        enabled: _state.aecMode.isEnabled,
-      );
-      _audioMixer.pushPcm16(frame.peerId, cleaned);
+      _audioMixer.pushPcm16(frame.peerId, frame.pcm);
     });
 
     _remoteVideoSub = _socket.onPeerVideoReceived.listen((frame) {
@@ -157,7 +150,6 @@ class LanCallController extends ChangeNotifier {
             _state.remotePeers[leftId]?.displayName ?? 'Một thành viên';
         if (leftId.isNotEmpty) {
           _audioMixer.removePeer(leftId);
-          _returnEchoGuard.removePeer(leftId);
         }
         final nextPeers = jsonMap.containsKey('peer_list')
             ? _mergePeerRoster(_state.remotePeers, jsonMap, replaceAll: true)
@@ -778,7 +770,6 @@ class LanCallController extends ChangeNotifier {
     if (!_state.isConnected) return;
     _lastLocalMicDb = _state.micMuted ? -60.0 : computePcm16RmsDb(pcmBytes);
     final payload = _state.micMuted ? Uint8List(pcmBytes.length) : pcmBytes;
-    _returnEchoGuard.recordLocalTx(payload);
     _socket.sendAudioPcm(payload);
     _txAudioCount++;
   }
@@ -837,7 +828,6 @@ class LanCallController extends ChangeNotifier {
     _localCamSub?.cancel();
     _localCamSub = null;
     _audioMixer.clear();
-    _returnEchoGuard.clear();
     if (_enableNativeMedia) {
       _nativeAudio.stopLanAudio();
       _nativeAudio.stopLanCamera();
