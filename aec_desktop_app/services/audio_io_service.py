@@ -90,6 +90,19 @@ class AudioIOService:
         if sd is not None:
             sd.stop()
 
+    def record(
+        self, duration_s: float, sample_rate: int, in_device: int | None = None
+    ) -> np.ndarray:
+        """Ghi âm micro `duration_s` giây (chặn tới khi xong: gọi từ luồng nền)."""
+        if sd is None:
+            raise RuntimeError("Thư viện sounddevice chưa sẵn sàng.")
+        frames = max(1, int(round(duration_s * sample_rate)))
+        recorded = sd.rec(
+            frames, samplerate=sample_rate, channels=1, dtype="float32", device=in_device
+        )
+        sd.wait()
+        return np.asarray(recorded[:, 0], dtype=np.float64)
+
     def play_and_record_loopback(
         self,
         probe_signal: np.ndarray,

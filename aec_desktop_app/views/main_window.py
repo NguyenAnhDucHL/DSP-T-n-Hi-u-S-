@@ -33,6 +33,7 @@ from views.backend_server_panel import BackendServerPanel
 from views.device_test_view import DeviceTestView
 from views.help_texts import CHART_GUIDE_HTML, show_help_dialog
 from views.lan_call_view import LanCallView
+from views.live_source_panel import LiveSourcePanel
 from views.live_stream_view import LiveStreamView
 from views.metric_cards import build_result_strip
 from views.plot_canvas import AECCanvas
@@ -148,7 +149,10 @@ class MainWindowView(QMainWindow):
         configure_responsive_combo(self.out_dev_combo, min_chars=10)
         live_form.addRow("Micro vào:", self.in_dev_combo)
         live_form.addRow("Loa phát:", self.out_dev_combo)
-        self.btn_live_rec = QPushButton("Phát && Thu Live (4 giây)")
+        # Tiếng phát ra loa: âm mẫu, giọng người dùng tự ghi âm, hoặc file WAV
+        self.live_source_panel = LiveSourcePanel()
+        live_form.addRow(self.live_source_panel)
+        self.btn_live_rec = QPushButton("Phát && Thu Live")
         set_variant(self.btn_live_rec, "accent")
         self.btn_live_rec.clicked.connect(self.live_capture_requested.emit)
         live_form.addRow(self.btn_live_rec)

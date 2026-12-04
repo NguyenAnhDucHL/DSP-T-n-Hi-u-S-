@@ -32,6 +32,7 @@ from services.dsp_api_client import DspApiClient  # noqa: E402
 from views.main_window import MainWindowView  # noqa: E402
 
 from aec_dsp_core import AECService, DemoGeneratorService  # noqa: E402
+from controllers.live_probe_controller import LiveProbeController  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -135,6 +136,15 @@ class AECController(QObject):
         self.live_stream_controller: object | None = None
         self.device_test_controller: object | None = None
         self.notification_controller: object | None = None
+
+        self.live_probe = LiveProbeController(
+            self.view.live_source_panel,
+            self.audio_service,
+            sample_rate=self.state.sample_rate,
+            get_in_device=lambda: self.view.get_selected_devices()[0],
+            ask_wav_path=self.view.ask_open_wav_path,
+            show_error=self.view.show_error,
+        )
 
         self._connect_signals()
 
@@ -343,12 +353,23 @@ class AECController(QObject):
         if self._live_worker is not None and self._live_worker.isRunning():
             return
 
-        x_probe, _, _ = self.demo_service.generate(
-            sample_rate=self.state.sample_rate, duration_s=4.0, delay_ms=0.0
-        )
+        x_probe, probe_name, err = self.live_probe.probe_for_live()
+        if err:
+            self.view.show_warning("Chưa có tiếng phát ra loa", err)
+            return
+        if x_probe is None:
+            x_probe, _, _ = self.demo_service.generate(
+                sample_rate=self.state.sample_rate,
+                duration_s=self.view.live_source_panel.duration_s(),
+                delay_ms=0.0,
+            )
+        secs = len(x_probe) / self.state.sample_rate
         in_dev, out_dev = self.view.get_selected_devices()
         self.view.set_live_busy(True)
-        self.view.set_status("Đang phát loa & thu microphone 4 giây... Hãy thử nói đè vào mic!")
+        self.view.set_status(
+            f"Đang phát {probe_name} ra loa & thu micro {secs:.0f} giây... "
+            "Muốn thử nói đè thì nói vào mic ngay lúc này."
+        )
 
         self._live_worker = LiveCaptureWorker(
             audio_service=self.audio_service,
@@ -369,7 +390,10 @@ class AECController(QObject):
         if isinstance(x_far, np.ndarray) and isinstance(d_mic, np.ndarray):
             self.state.x_far = x_far
             self.state.d_mic = d_mic
-            self.view.set_status("Đã thu Live xong (4s)! Đang chạy bộ lọc AEC...")
+            self.view.set_status(
+                f"Đã thu Live xong ({len(d_mic) / self.state.sample_rate:.0f}s)! "
+                "Đang chạy bộ lọc AEC..."
+            )
             self.handle_run_aec()
 
     def handle_run_aec(self) -> None:

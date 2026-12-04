@@ -128,7 +128,8 @@ METRIC_TOOLTIPS = {
 CHART_GUIDE_HTML = """
 <h3 style='margin:0 0 6px 0;'>Tab này dùng để làm gì?</h3>
 <p>Chạy chuỗi khử tiếng vang trên <b>một đoạn âm thanh</b> (tín hiệu mô phỏng, cặp file WAV, hoặc thu
-trực tiếp 4 giây), rồi so sánh <b>trước</b> và <b>sau</b> khi xử lý. Đây là nơi thử nghiệm thuật toán
+trực tiếp 4–20 giây: phát ra loa âm mẫu, <b>giọng bạn tự ghi âm</b> hoặc một file WAV), rồi so
+sánh <b>trước</b> và <b>sau</b> khi xử lý. Đây là nơi thử nghiệm thuật toán
 và tham số; cuộc gọi thật nằm ở tab 2, xử lý liên tục từng khối 16 ms nằm ở tab 3.</p>
 
 <h3 style='margin:12px 0 6px 0;'>Bốn biểu đồ</h3>
